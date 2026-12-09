@@ -37,7 +37,14 @@ const { loadObservations, verifyMap } = await import(path.join(ROOT, 'v3/run-ver
 
 const val = f => f == null ? null : f.stringValue ?? f.booleanValue ?? (f.timestampValue ? Date.parse(f.timestampValue) : null)
   ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
-const docOf = d => Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
+// "DD/MM/YYYY HH:MM" (UTC) as used by runs made before validFrom/validTo existed
+const hocoTime = s => { const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(s || ''); return m ? Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5]) : null; };
+const docOf = d => {
+  const o = Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
+  o.validFrom ??= hocoTime(o.startTime);
+  o.validTo ??= hocoTime(o.endTime);
+  return o;
+};
 const r5 = x => x == null ? null : Math.round(x * 1e5) / 1e5;
 
 async function listRuns(fromMs, toMs) {
@@ -47,7 +54,7 @@ async function listRuns(fromMs, toMs) {
   for (;;) {
     const body = { structuredQuery: {
       from: [{ collectionId: 'hoco_requests' }],
-      select: { fields: ['id', 'region', 'type', 'geojsonUrl', 'geojsonPath', 'validFrom', 'validTo', 'aiRunId', 'status'].map(fieldPath => ({ fieldPath })) },
+      select: { fields: ['id', 'region', 'type', 'geojsonUrl', 'geojsonPath', 'validFrom', 'validTo', 'startTime', 'endTime', 'aiRunId', 'status'].map(fieldPath => ({ fieldPath })) },
       where: { compositeFilter: { op: 'AND', filters: [
         { fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } },
         { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: ref(after) } },
@@ -83,7 +90,7 @@ async function score(run, region) {
   const res = await realFetch(mapUrl(run));
   if (!res.ok) throw Error(`map ${res.status}`);
   const geo = await res.json();
-  const obs = await loadObservations(run.validFrom, run.validTo + 60e3);
+  const obs = await loadObservations(run.validFrom, run.validTo);   // same window as the Verify button
   const s = verifyMap(geo, REGIONS[region], obs.points);
   return { id: run.id, cells: s.cells, brier: r5(s.brier), forecast: r5(s.forecast), observed: r5(s.observed),
     bins: s.bins.map(b => [b.count, r5(b.forecast), r5(b.observed)]) };

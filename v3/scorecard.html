@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en-GB" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How accurate is HOCO? · Handry Outlook</title>
+<meta name="description" content="Every HOCO thunderstorm forecast is checked against real lightning, automatically. See how often it got it right.">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>try { const t = localStorage.getItem('hocoTheme') || 'auto'; document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t; } catch (e) {}</script>
+<style>
+:root{--bg:#eef2f7;--surface:rgba(255,255,255,.94);--solid:#fff;--text:#0f1b2d;--muted:#55657a;--border:rgba(15,27,45,.10);--chip:#f2f5f9;--accent:#2f5fe0;--accent-soft:rgba(47,95,224,.10);--trad:#8a5cf6;--ai:#0ea371;--obs:#f59e0b;--bad:#d64545}
+[data-theme="dark"]{--bg:#070d16;--surface:rgba(13,21,33,.9);--solid:#0f1826;--text:#e8eef6;--muted:#9aabc0;--border:rgba(255,255,255,.09);--chip:#182334;--accent:#6f9cff;--accent-soft:rgba(111,156,255,.12);--trad:#a98bff;--ai:#34d39e;--obs:#fbbf24;--bad:#ff7a7a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+.kicker{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}
+.top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);backdrop-filter:blur(14px)}
+.top-in{max-width:1100px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.brand img{width:34px;height:34px;border-radius:10px}.brand b{font-size:16px;font-weight:800;display:block}.brand small{font-size:11px;color:var(--muted)}
+.sp{flex:1}
+.btn{height:38px;padding:0 13px;border-radius:10px;border:1px solid var(--border);background:var(--chip);font-weight:600;font-size:13.5px;display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+main{max-width:1100px;margin:0 auto;padding:24px 20px 80px;display:flex;flex-direction:column;gap:22px}
+.hero{padding:26px;border-radius:22px;background:linear-gradient(135deg,var(--accent-soft),transparent 60%),var(--solid);border:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
+.hero h1{margin:0;font-size:clamp(28px,4vw,40px);letter-spacing:-.025em;line-height:1.08}
+.hero p{margin:0;color:var(--muted);font-size:16px;line-height:1.55;max-width:720px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select{height:40px;border-radius:10px;border:1px solid var(--border);background:var(--chip);padding:0 10px;font-size:15px}
+.seg{display:inline-flex;background:var(--chip);border:1px solid var(--border);border-radius:11px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:7px 12px;border-radius:8px;font-weight:600;font-size:14px;cursor:pointer;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--solid);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.card{background:var(--solid);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.card h3{margin:0;font-size:14px;font-weight:600;color:var(--muted)}
+.pair{display:flex;gap:18px;flex-wrap:wrap}
+.pair div{display:flex;flex-direction:column}
+.pair small{font-size:12px;font-weight:700}
+.pair b{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.t small{color:var(--trad)}.a small{color:var(--ai)}
+.card p{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.big{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.good{color:var(--ai)}.badc{color:var(--bad)}
+.panel{background:var(--solid);border:1px solid var(--border);border-radius:16px;padding:18px}
+.panel h2{margin:0 0 4px;font-size:19px}
+.panel>p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.5}
+.rel{display:flex;flex-direction:column;gap:8px}
+.relrow{display:grid;grid-template-columns:76px minmax(0,1fr) 120px;gap:10px;align-items:center;font-size:13px}
+.relrow .lbl{font-weight:600;font-variant-numeric:tabular-nums}
+.bars{display:flex;flex-direction:column;gap:3px}
+.bar{height:9px;border-radius:5px;background:var(--chip);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:5px}
+.relrow .vals{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;text-align:right}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:12px;height:8px;border-radius:3px;display:inline-block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--border)}
+td{padding:9px 6px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+td.num,th.num{text-align:right}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.scroll{overflow-x:auto}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);line-height:1.55}
+@media (max-width:600px){.relrow{grid-template-columns:60px minmax(0,1fr)}.relrow .vals{grid-column:2;text-align:left}.pair b{font-size:26px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <a class="brand" href="./"><img src="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png" alt=""><span><b>HOCO</b><small>Thunderstorm outlook</small></span></a>
+  <span class="sp"></span>
+  <a class="btn" href="./">Back to the map</a>
+</div></header>
+<main>
+  <section class="hero">
+    <span class="kicker">Accuracy scorecard</span>
+    <h1>How accurate is HOCO?</h1>
+    <p>Every forecast is checked against real lightning, automatically, the day after. No hand-picked examples: these are all the forecasts for the period you choose.</p>
+    <div class="controls">
+      <select id="region" aria-label="Region"></select>
+      <div class="seg" role="group" aria-label="Forecast" id="lead">
+        <button data-v="day0" aria-pressed="true">Same day</button><button data-v="day1" aria-pressed="false">1 day ahead</button><button data-v="day2" aria-pressed="false">2 days ahead</button>
+      </div>
+      <div class="seg" role="group" aria-label="Period" id="period">
+        <button data-v="30" aria-pressed="true">30 days</button><button data-v="90" aria-pressed="false">90 days</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="body"><div class="empty">Loading the scorecard…</div></div>
+
+  <p class="note" id="method"></p>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (x, d = 0) => x == null || !isFinite(x) ? '–' : `${(x * 100).toFixed(d)}%`;
+const HIGH = 2;   // bins 2..9 = forecasts of 20% or more
+const state = { region: 'England', lead: 'day0', days: 30 };
+try { Object.assign(state, JSON.parse(localStorage.getItem('hocoScorecard') || '{}')); } catch (e) { /* storage off */ }
+let data = null;
+
+function stats(rows, key) {
+  let cells = 0, brier = 0, obs = 0, obsHigh = 0, cntHigh = 0;
+  const bins = Array.from({ length: 10 }, () => ({ n: 0, f: 0, o: 0 }));
+  for (const r of rows) {
+    const s = r[key]; if (!s) continue;
+    cells += s.cells; brier += s.brier * s.cells;
+    s.bins.forEach(([n, f, o], i) => {
+      if (!n) return;
+      bins[i].n += n; bins[i].f += f * n; bins[i].o += o * n;
+      obs += o * n;
+      if (i >= HIGH) { obsHigh += o * n; cntHigh += n; }
+    });
+  }
+  if (!cells) return null;
+  return { cells, brier: brier / cells, caught: obs ? obsHigh / obs : null, hitRate: cntHigh ? obsHigh / cntHigh : null,
+    bins: bins.map(b => ({ n: b.n, f: b.n ? b.f / b.n : null, o: b.n ? b.o / b.n : null })) };
+}
+
+function render() {
+  try { localStorage.setItem('hocoScorecard', JSON.stringify(state)); } catch (e) { /* storage off */ }
+  for (const [id, v] of [['lead', state.lead], ['period', String(state.days)]])
+    $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  const all = data.regions?.[state.region]?.[state.lead] || [];
+  const cutoff = new Date(Date.now() - state.days * 864e5).toISOString().slice(0, 10);
+  const rows = all.filter(r => r.date >= cutoff).sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) { $('body').innerHTML = '<div class="panel empty">No checked forecasts for this region and period yet.</div>'; return; }
+  const both = rows.filter(r => r.trad && r.ai);
+  const T = stats(rows, 'trad'), A = stats(rows, 'ai');
+  const Tp = stats(both, 'trad'), Ap = stats(both, 'ai');
+  const skill = Tp && Ap && Tp.brier > 0 ? 1 - Ap.brier / Tp.brier : null;
+  const stormDays = rows.filter(r => r.trad?.observed > 0).length;
+  const lead = { day0: 'same-day', day1: '1-day-ahead', day2: '2-day-ahead' }[state.lead];
+
+  const card = (title, t, a, text) => `<div class="card"><h3>${title}</h3><div class="pair">
+      <div class="t"><small>Traditional</small><b>${t}</b></div>${A ? `<div class="a"><small>AI HOCO</small><b>${a}</b></div>` : ''}</div><p>${text}</p></div>`;
+
+  const relRows = T.bins.map((b, i) => {
+    const ab = A?.bins[i];
+    if (!b.n && !ab?.n) return '';
+    const w = x => x == null ? 0 : Math.min(100, x * 100);
+    return `<div class="relrow"><span class="lbl">${i * 10}–${i * 10 + 10}%</span>
+      <div class="bars"><div class="bar" title="Traditional: lightning happened ${pct(b.o)}"><i style="width:${w(b.o)}%;background:var(--trad)"></i></div>
+      ${A ? `<div class="bar" title="AI HOCO: lightning happened ${pct(ab?.o)}"><i style="width:${w(ab?.o)}%;background:var(--ai)"></i></div>` : ''}</div>
+      <span class="vals">happened ${pct(b.o)}${A ? ` · ${pct(ab?.o)}` : ''}</span></div>`;
+  }).join('');
+
+  const verdict = r => {
+    if (!r.trad || !r.ai) return '<span class="muted">–</span>';
+    if (Math.abs(r.ai.brier - r.trad.brier) < 1e-5) return '<span class="muted">Same</span>';
+    return r.ai.brier < r.trad.brier ? '<span class="good">AI closer</span>' : '<span style="color:var(--trad)">Traditional closer</span>';
+  };
+
+  $('body').innerHTML = `
+  <div class="kpis">
+    ${card('Lightning inside our 20%+ areas', pct(T.caught), pct(A?.caught),
+      `Of all the places that got lightning, the share HOCO had marked 20% or higher.`)}
+    ${card('When we said 20% or more', pct(T.hitRate), pct(A?.hitRate),
+      `How often lightning actually came within 20 km of places HOCO marked 20%+. Matching the forecast number is the goal.`)}
+    <div class="card"><h3>AI HOCO vs Traditional</h3>
+      <span class="big ${skill == null ? '' : skill >= 0 ? 'good' : 'badc'}">${skill == null ? '–' : `${skill >= 0 ? '' : '−'}${Math.abs(skill * 100).toFixed(1)}% ${skill >= 0 ? 'better' : 'worse'}`}</span>
+      <p>Overall forecast error (Brier score) on the ${both.length} days where both forecasts exist.</p></div>
+    <div class="card"><h3>Days checked</h3><span class="big">${rows.length}</span>
+      <p>${stormDays} of them had lightning in ${esc(state.region)}. Quiet days count too: a forecast that stays low on a quiet day is right.</p></div>
+  </div>
+
+  <section class="panel">
+    <h2>Are the percentages honest?</h2>
+    <p>For each forecast band, how often lightning really happened. An honest forecast lands inside its own band: of places marked 30–40%, about a third should get lightning.</p>
+    <div class="rel">${relRows}</div>
+    <div class="legend"><span><i style="background:var(--trad)"></i>Traditional</span>${A ? '<span><i style="background:var(--ai)"></i>AI HOCO</span>' : ''}</div>
+  </section>
+
+  <section class="panel">
+    <h2>Day by day</h2>
+    <p>Every ${lead} forecast for ${esc(state.region)} in this period.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Day</th><th class="num">Area with lightning</th><th class="num">Forecast (average)</th><th class="num">Error · Trad</th><th class="num">Error · AI</th><th>Closer to reality</th></tr></thead>
+      <tbody>${rows.map(r => `<tr>
+        <td><span class="dot" style="background:${r.trad?.observed > 0 ? 'var(--obs)' : 'var(--chip)'}"></span>${esc(new Date(r.date + 'T12:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</td>
+        <td class="num">${pct(r.trad?.observed, 1)}</td><td class="num">${pct(r.trad?.forecast, 1)}</td>
+        <td class="num">${r.trad ? r.trad.brier.toFixed(4) : '–'}</td><td class="num">${r.ai ? r.ai.brier.toFixed(4) : '–'}</td><td>${verdict(r)}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </section>`;
+}
+
+fetch('data/scorecard.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(d => {
+  data = d;
+  const regions = Object.keys(d.regions || {});
+  if (!regions.includes(state.region)) state.region = regions[0] || 'England';
+  $('region').innerHTML = regions.map(r => `<option${r === state.region ? ' selected' : ''}>${esc(r)}</option>`).join('');
+  $('method').textContent = `How it's checked: each forecast map is compared with UKWX lightning observations on a 15 km grid; a place counts as "lightning" if a strike fell within 20 km during the forecast period. Lightning observations start on 1 April 2026. Updated ${new Date(d.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.`;
+  render();
+}).catch(() => { $('body').innerHTML = '<div class="panel empty">The scorecard could not be loaded. Please try again later.</div>'; });
+
+$('region').onchange = e => { state.region = e.target.value; render(); };
+$('lead').onclick = e => { const b = e.target.closest('button'); if (b) { state.lead = b.dataset.v; render(); } };
+$('period').onclick = e => { const b = e.target.closest('button'); if (b) { state.days = +b.dataset.v; render(); } };
+}
+</script>
+</body>
+</html>
