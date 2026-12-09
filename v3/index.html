@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -156,7 +156,7 @@
         <div><b>Exclusive</b><span>Custom scenarios and weights, 15 runs a day, no ads</span><em>By request</em></div>
         <div><b>External developer</b><span>API access and GeoJSON downloads</span><em>By request</em></div>
       </div></div>
-    <div class="wlinks"><button class="linkbtn" id="wTour">Quick tutorial</button><button class="linkbtn" id="wAcc">How accurate is HOCO?</button><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
+    <div class="wlinks"><button class="linkbtn" id="wTour">Quick tutorial</button><a href="scorecard.html" id="wAcc">How accurate is HOCO?</a><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
   </section>
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
@@ -1111,6 +1111,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
     <button class="item" id="acctApi">API access</button>
     <button class="item" id="acctSettings">Settings</button>
     <button class="item" id="acctAlerts">Storm alerts</button>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="scorecard.html">Accuracy scorecard</a>
     <button class="item" id="acctAcc">Accuracy &amp; AI performance</button>
     ${Stage4.canInstall() ? '<button class="item" id="acctInstall">Install the HOCO app</button>' : ''}
     <button class="item" id="acctTour">Quick tutorial</button>
@@ -1268,7 +1269,7 @@ $('welcomeClose').onclick = () => { $('welcome').classList.add('hidden'); Extras
 document.querySelectorAll('[data-signin]').forEach(b => b.onclick = () => showWelcome('signin'));
 document.querySelectorAll('[data-register]').forEach(b => b.onclick = () => showWelcome('register'));
 $('wTour').onclick = () => { onboardingDone = true; enterGuest(); $('cookieBar').classList.add('hidden'); setTimeout(() => Stage4.startTutorial(true), 1500); };
-$('wAcc').onclick = () => Stage4.openAccuracy();
+/* wAcc now links to the public scorecard page */
 if (EMBED) { $('welcome').classList.add('hidden'); const u = new URL(location.href); u.searchParams.delete('embed'); u.searchParams.delete('theme'); u.searchParams.delete('layers'); $('embedCredit').href = u.href; startData(); }
 onAuthStateChanged(auth, async (user) => {
   if (EMBED) return;
@@ -1294,7 +1295,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=33').then((m) => {
+import('./extras.js?v=34').then((m) => {
   m.initExtras({ baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),

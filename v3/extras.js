@@ -483,6 +483,36 @@ async function dayRisk(p) {   // chance at a place for Day 0, 1, 2 (latest run o
   return Promise.all([0, 1, 2].map(async d => { const r = X.runsFor(d, type).at(-1); if (!r) return null; try { return X.riskAtGeo(await X.fetchGeo(r), p.lon, p.lat); } catch (e) { return null; } }));
 }
 const pctTxt = (r) => r == null ? '–' : r < 5 ? '<5%' : Math.round(r) + '%';
+// When in the day: the chance at a place for each Hourcast window of the latest run (today, else tomorrow)
+async function placeTiming(p) {
+  if (!X.hourcastWindows) return null;
+  for (const d of [0, 1]) {
+    const run = X.runsFor(d, 'automated').at(-1);
+    if (!run?.stormHour) continue;
+    let wins; try { wins = await X.hourcastWindows(run); } catch (e) { continue; }
+    const now = Date.now();
+    wins = (wins || []).filter(w => w.validTo?.toMillis?.() > now);
+    if (!wins.length) continue;
+    const rows = await Promise.all(wins.slice(0, 24).map(async w => {
+      try { return { w, r: X.riskAtGeo(await X.fetchGeo(w), p.lon, p.lat) }; } catch (e) { return { w, r: null }; }
+    }));
+    return { day: d, rows };
+  }
+  return null;
+}
+function timingHtml(tm) {
+  if (!tm) return '';
+  const known = tm.rows.filter(x => x.r != null);
+  if (!known.length) return '';
+  const peak = known.reduce((a, b) => (b.r > a.r ? b : a));
+  const max = Math.max(10, peak.r);
+  const when = tm.day === 0 ? 'Today' : 'Tomorrow';
+  const head = peak.r < 5 ? `${when}: no storm window stands out` : `${when}: most likely <b>${esc(peak.w.windowLabel)}</b> (${pctTxt(peak.r)})`;
+  return `<div class="pl-time" role="img" aria-label="${esc(head.replace(/<[^>]+>/g, ''))}"><small>${head}</small>
+    <div class="pl-bars">${tm.rows.map(x => { const bb = x.r != null ? X.bandFor(x.r) : null;
+      return `<i title="${esc(x.w.windowLabel)}: ${pctTxt(x.r)}" style="height:${x.r == null ? 4 : Math.max(4, x.r / max * 100)}%;background:${bb ? bb.fill : 'var(--track)'}"></i>`; }).join('')}</div>
+    <div class="pl-axis"><span>${esc(tm.rows[0].w.windowLabel.split(/[–-]/)[0].trim())}</span><span>${esc(tm.rows.at(-1).w.windowLabel.split(/[–-]/).pop().trim())}</span></div></div>`;
+}
 async function search(q) {
   const list = $('searchList');
   const locRow = `<button class="item" id="useLoc"><span class="locico">◎</span><span><b>Use my location</b></span></button>`;
@@ -521,12 +551,12 @@ async function renderPlace() {
   const els = document.querySelectorAll('[data-place]'), tok = ++placeTok;
   if (!place) { els.forEach(el => el.classList.add('hidden')); X.measureDock(); return; }
   const saved = loadPlaces().find(x => samePlace(x, place));
-  const html = (days) => `<div class="pl-top"><span class="pin-s" aria-hidden="true"></span><b class="pl-name">${esc(place.name)}</b>
+  const html = (days, tm = null) => `<div class="pl-top"><span class="pin-s" aria-hidden="true"></span><b class="pl-name">${esc(place.name)}</b>
       <button class="btn icon sm" data-pl-save aria-label="${saved ? 'Remove from saved places' : 'Save place'}" title="${saved ? 'Saved' : 'Save place'}">${saved ? '★' : '☆'}</button>
       <button class="btn icon sm${saved?.alertAt ? ' on' : ''}" data-pl-alert aria-label="Storm alert" title="${saved?.alertAt ? `Alert at ${saved.alertAt}%+` : 'Set an alert'}">🔔</button>
       <button class="btn icon sm" data-pl-x aria-label="Close place">✕</button></div>
     <div class="pl-days">${X.S.timing ? `<div><small>${esc(O.run?.windowLabel || 'Selected window')}</small><b>${pctTxt(O.run ? X.riskAtGeo(X.S.geo, place.lon, place.lat) : null)}</b></div>` : [0, 1, 2].map(d => { const dt = X.addDays(X.baseDay(), d), r = days?.[d], bb = r != null ? X.bandFor(r) : null;
-      return `<div><small>${d === 0 ? 'Today' : X.dayName(dt)}</small><b><i style="background:${bb ? bb.fill : 'var(--track)'}"></i>${days ? pctTxt(r) : '…'}</b></div>`; }).join('')}</div>`;
+      return `<div><small>${d === 0 ? 'Today' : X.dayName(dt)}</small><b><i style="background:${bb ? bb.fill : 'var(--track)'}"></i>${days ? pctTxt(r) : '…'}</b></div>`; }).join('')}</div>${timingHtml(tm)}`;
   const wire = () => els.forEach(el => { el.classList.remove('hidden');
     el.querySelector('[data-pl-x]').onclick = () => setPlace(null);
     el.querySelector('[data-pl-save]').onclick = () => { const s = loadPlaces(); const i = s.findIndex(x => samePlace(x, place)); if (i >= 0) s.splice(i, 1); else s.push({ ...place, alertAt: null }); savePlaces(s); renderPlace(); X.toast(i >= 0 ? 'Removed from saved places' : 'Place saved'); };
@@ -535,6 +565,8 @@ async function renderPlace() {
   if (X.S.timing) return;
   const days = await dayRisk(place); if (tok !== placeTok) return;
   els.forEach(el => el.innerHTML = html(days)); wire(); X.measureDock();
+  const tm = await placeTiming(place); if (tok !== placeTok || !tm) return;
+  els.forEach(el => el.innerHTML = html(days, tm)); wire(); X.measureDock();
 }
 let addingAlert = false;
 function pickPlace(p) { $('searchPop').classList.add('hidden'); setPlace(p); X.openSummary?.(); if (addingAlert) { addingAlert = false; openAlerts(p); } }
