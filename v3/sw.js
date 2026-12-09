@@ -1,7 +1,7 @@
 // HOCO v3 service worker: makes the app installable and lets the page open offline.
 // Network first for our own files (so updates show straight away), cache as the fallback.
 // Forecast data, maps, radar and sign-in always go to the network and are never cached here.
-const CACHE = 'hoco-v3-shell-19';
+const CACHE = 'hoco-v3-shell-20';
 // Storm-alert push messages (Firebase Cloud Messaging). Messages carry a notification, which the SDK shows
 // itself, and a link that opens HOCO when tapped. If the SDK cannot load, the rest of the worker still runs.
 try {

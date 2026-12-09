@@ -479,7 +479,7 @@ const loadPlaces = () => { try { return JSON.parse(localStorage.getItem('hocoPla
 const savePlaces = (list) => { try { localStorage.setItem('hocoPlaces', JSON.stringify(list)); } catch (e) { } syncPush(); };
 // ---- push alerts: phone/browser notifications even when HOCO is closed (Firebase Cloud Messaging) ----
 // Web Push certificate (public key) from Firebase console > Project settings > Cloud Messaging.
-const PUSH_VAPID_KEY = '';
+const PUSH_VAPID_KEY = 'BFQ_VEdknYKsVfmxd_eFvka9BLgWDAP1n8irnPPzjDH5k4m8-Vew1_fcaZD8lRYAcHANTttAZ4iHltPeJacarp0';
 const pushOn = () => { try { return !!localStorage.getItem('hocoPushToken'); } catch (e) { return false; } };
 const pushSupported = () => !!PUSH_VAPID_KEY && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!window.__hocoApp;
 async function pushCall(data) {
