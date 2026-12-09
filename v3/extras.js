@@ -476,7 +476,51 @@ export function openExport(opts) { return Exp?.openExport(opts); }
 // ------------------------------------------------------------------ places: search, saved places, place card, alerts
 let placeMarker = null, place = null;
 const loadPlaces = () => { try { return JSON.parse(localStorage.getItem('hocoPlaces') || 'null') || []; } catch (e) { return []; } };
-const savePlaces = (list) => { try { localStorage.setItem('hocoPlaces', JSON.stringify(list)); } catch (e) { } };
+const savePlaces = (list) => { try { localStorage.setItem('hocoPlaces', JSON.stringify(list)); } catch (e) { } syncPush(); };
+// ---- push alerts: phone/browser notifications even when HOCO is closed (Firebase Cloud Messaging) ----
+// Web Push certificate (public key) from Firebase console > Project settings > Cloud Messaging.
+const PUSH_VAPID_KEY = '';
+const pushOn = () => { try { return !!localStorage.getItem('hocoPushToken'); } catch (e) { return false; } };
+const pushSupported = () => !!PUSH_VAPID_KEY && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!window.__hocoApp;
+async function pushCall(data) {
+  const f = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js');
+  return f.httpsCallable(f.getFunctions(window.__hocoApp, 'us-central1'), 'registerPush')(data);
+}
+async function pushToken() {
+  const m = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js');
+  if (!(await m.isSupported())) throw Error('unsupported');
+  const reg = await navigator.serviceWorker.register('sw.js');
+  return m.getToken(m.getMessaging(window.__hocoApp), { vapidKey: PUSH_VAPID_KEY, serviceWorkerRegistration: reg });
+}
+let pushTimer = null;
+function syncPush() {
+  if (!pushOn() || !pushSupported()) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(async () => {
+    try {
+      const token = localStorage.getItem('hocoPushToken');
+      const places = loadPlaces().filter(p => p.alertAt).map(({ name, lon, lat, alertAt }) => ({ name, lon, lat, alertAt }));
+      await pushCall({ token, places, product: X.S.product === 'ai' ? 'ai' : 'automated' });
+    } catch (e) { /* try again next change */ }
+  }, 600);
+}
+async function setPush(on) {
+  if (!on) {
+    const token = (() => { try { return localStorage.getItem('hocoPushToken'); } catch (e) { return null; } })();
+    try { localStorage.removeItem('hocoPushToken'); } catch (e) { }
+    if (token) { try { await pushCall({ token, remove: true }); } catch (e) { } }
+    return true;
+  }
+  if (await Notification.requestPermission() !== 'granted') { X.toast('Notifications are blocked for this site in your browser settings'); return false; }
+  try {
+    const token = await pushToken();
+    if (!token) throw Error('no token');
+    localStorage.setItem('hocoPushToken', token);
+    syncPush();
+    return true;
+  } catch (e) { X.toast(isIos() ? 'On iPhone, add HOCO to your home screen first, then turn this on there' : 'Push alerts are not available in this browser'); return false; }
+}
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const samePlace = (a, b) => a && b && Math.abs(a.lon - b.lon) < 0.01 && Math.abs(a.lat - b.lat) < 0.01;
 async function dayRisk(p) {   // chance at a place for Day 0, 1, 2 (latest run of each)
   const type = X.S.product === 'ai' ? 'ai' : 'automated';
@@ -582,7 +626,9 @@ export function openAlerts(focus) {
       <div class="alist">${list.length ? list.map((p, i) => `<button class="arow" data-sel="${i}" aria-pressed="${i === sel}"><span><b>${esc(p.name)}</b><small>${p.alertAt ? `alert at ${p.alertAt}%+` : 'no alert'}</small></span><span class="btn icon sm" data-del="${i}" role="button" aria-label="Remove ${esc(p.name)}">✕</span></button>`).join('') : '<p class="muted">No saved places yet.</p>'}</div>
       ${cur ? `<div class="setgrp"><span class="kicker">Alert level for ${esc(cur.name)}</span><div class="chips">${[null, 20, 30, 50, 70].map(v => `<button class="chipbtn" data-lvl="${v}" aria-pressed="${cur.alertAt === v}">${v ? v + '%+' : 'Off'}</button>`).join('')}</div></div>` : ''}
       <div class="chips" style="justify-content:space-between"><button class="btn" id="alAdd">+ Add a place</button><button class="btn primary" id="alDone">Done</button></div>
-      <small class="muted">Alerts are checked whenever a new run arrives while HOCO is open. On phones, alerts need HOCO added to your home screen.</small></section>`;
+      ${pushSupported() ? `<label class="setrow" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="alPush" ${pushOn() ? 'checked' : ''} style="margin-top:3px">
+        <span><b>Send alerts to this device even when HOCO is closed</b><small class="muted" style="display:block">Checked after every forecast run, at most one alert per place per day.${isIos() ? ' On iPhone, add HOCO to your home screen first.' : ''}</small></span></label>` : ''}
+      <small class="muted">${pushOn() ? 'Push alerts are on for this device.' : 'Without push, alerts are checked whenever a new run arrives while HOCO is open.'}</small></section>`;
     d.classList.remove('hidden');
     d.querySelector('[data-x]').onclick = () => { d.classList.add('hidden'); renderPlace(); };
     d.querySelectorAll('[data-sel]').forEach(b => b.onclick = (e) => { if (e.target.closest('[data-del]')) return; sel = +b.dataset.sel; draw(); });
@@ -592,6 +638,13 @@ export function openAlerts(focus) {
       draw(); renderPlace(); });
     $('alAdd').onclick = (e) => { e.stopPropagation(); d.classList.add('hidden'); $('searchBtn').click(); addingAlert = true; X.toast('Search for a town or postcode to add it'); };
     $('alDone').onclick = () => { d.classList.add('hidden'); renderPlace(); };
+    if ($('alPush')) $('alPush').onchange = async (e) => {
+      const want = e.target.checked; e.target.disabled = true;
+      const ok = await setPush(want);
+      if (!ok) e.target.checked = !want;
+      else X.toast(want ? 'Push alerts on for this device' : 'Push alerts off');
+      draw();
+    };
   };
   draw();
 }
