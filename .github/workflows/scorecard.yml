@@ -1,0 +1,27 @@
+name: Accuracy scorecard
+# Scores yesterday's forecasts against UKWX lightning and updates v3/data/scorecard.json for the public scorecard.
+on:
+  schedule:
+    - cron: "40 7 * * *"   # after the 06:00 UTC window closes and its lightning archive is written
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: scorecard
+  cancel-in-progress: false
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/scorecard.mjs
+      - name: Commit the new scorecard
+        run: |
+          git config user.name "hoco-scorecard[bot]"
+          git config user.email "hoco-scorecard@users.noreply.github.com"
+          git add v3/data/scorecard.json
+          git diff --cached --quiet || (git commit -m "Scorecard: daily update" && git pull --rebase -q && git push)
