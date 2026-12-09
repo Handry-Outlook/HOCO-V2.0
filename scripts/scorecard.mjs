@@ -47,7 +47,7 @@ async function listRuns(fromMs, toMs) {
   for (;;) {
     const body = { structuredQuery: {
       from: [{ collectionId: 'hoco_requests' }],
-      select: { fields: ['id', 'region', 'type', 'geojsonUrl', 'validFrom', 'validTo', 'aiRunId', 'status'].map(fieldPath => ({ fieldPath })) },
+      select: { fields: ['id', 'region', 'type', 'geojsonUrl', 'geojsonPath', 'validFrom', 'validTo', 'aiRunId', 'status'].map(fieldPath => ({ fieldPath })) },
       where: { compositeFilter: { op: 'AND', filters: [
         { fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } },
         { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: ref(after) } },
@@ -68,8 +68,21 @@ async function aiDoc(id) {
   return res.ok ? docOf(await res.json()) : null;
 }
 
+// The stored geojsonUrl is a signed link that expires after 7 days; read the file by its Storage path instead
+// (the same way the site does), which works for any age.
+function mapUrl(run) {
+  let p = run.geojsonPath;
+  if (!p && run.geojsonUrl?.includes('storage.googleapis.com')) {
+    const u = new URL(run.geojsonUrl);
+    p = decodeURIComponent(u.hostname === 'firebasestorage.googleapis.com' ? u.pathname.split('/o/')[1] || '' : u.pathname.split('/').slice(2).join('/'));
+  }
+  return p ? `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(p)}?alt=media` : run.geojsonUrl;
+}
+
 async function score(run, region) {
-  const geo = await (await realFetch(run.geojsonUrl)).json();
+  const res = await realFetch(mapUrl(run));
+  if (!res.ok) throw Error(`map ${res.status}`);
+  const geo = await res.json();
   const obs = await loadObservations(run.validFrom, run.validTo + 60e3);
   const s = verifyMap(geo, REGIONS[region], obs.points);
   return { id: run.id, cells: s.cells, brier: r5(s.brier), forecast: r5(s.forecast), observed: r5(s.observed),
