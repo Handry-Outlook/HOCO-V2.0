@@ -650,6 +650,7 @@ async function renderManualSummary(run, runs, i) {
   const sp = $('sumPeak'); sp.textContent = cat ? cat.short : '–'; sp.className = 'mo-peak'; sp.style.setProperty('--mo', cat ? cat.color : 'var(--border)');
   $('sumWhere').textContent = cat ? `${cat.title} risk${severe ? ' · severe possible' : ''}` : 'Outlook';
   $('sumTitle').textContent = `Forecaster outlook, Great Britain`;
+  { const st = startOf(run), en = endOf(run); $('sumValid').textContent = `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}`; }
   $('runNote').textContent = latest ? `v${rec.version} · latest` : `v${rec.version} · older version`; $('runNote').className = latest ? '' : 'old';
   $('runCount').textContent = `${n} version${n > 1 ? 's' : ''} of the manual outlook · covers ${$('covers').textContent}`;
   $('allRunsBtn').title = `All ${n} versions`;
@@ -848,17 +849,19 @@ $('dateBtn').onclick = (e) => { e.stopPropagation(); if (manualRegion(S.region))
 $('allRunsBtn').onclick = async (e) => {
   e.stopPropagation(); const pop = $('runsPop'), runs = S.byDay[S.day];
   const draw = () => {
-    const rows = runs.map((r, i) => { const pk = runPeak(r), prev = i > 0 ? runPeak(runs[i - 1]) : null, d = pk != null && prev != null ? Math.round(pk) - Math.round(prev) : null;
+    const rows = runs.map((r, i) => { if (r.type === 'outlook') { const c = MANUAL_CATS[r.manual.maxRank], pc = i > 0 ? runs[i - 1].manual.maxRank : null, d = pc == null ? null : r.manual.maxRank - pc;
+        return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">v${r.manual.version}${i === runs.length - 1 ? ' · latest' : ` · ${dayName(created(r))}`}</span><span class="pk"${c ? ` style="color:${c.color === '#ffea00' ? 'inherit' : c.color}"` : ''}>${c ? c.short : '–'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null || d === 0 ? '' : d > 0 ? '▲' : '▼'}</span></button>`; }
+      const pk = runPeak(r), prev = i > 0 ? runPeak(runs[i - 1]) : null, d = pk != null && prev != null ? Math.round(pk) - Math.round(prev) : null;
       return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">${i === runs.length - 1 ? 'Latest' : dayName(created(r))}</span><span class="pk">${pk == null ? (S.timing ? '–' : '…') : pk >= 5 ? Math.round(pk) + '%' : '<5%'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '' : d === 0 ? '±0' : (d > 0 ? '+' : '−') + Math.abs(d)}</span></button>`; }).reverse().join('');
     const keep = pop.querySelector('.rlist')?.scrollTop;
-    pop.innerHTML = `<div class="rowbetween rhead"><b>Day ${S.day} runs · ${dayDate(addDays(baseDay(), S.day))}</b><span class="muted" style="font-size:12px">peak · change</span></div><div class="rlist">${rows}</div>`;
+    pop.innerHTML = `<div class="rowbetween rhead"><b>Day ${S.day} ${isManual() ? 'versions' : 'runs'} · ${dayDate(addDays(baseDay(), S.day))}</b><span class="muted" style="font-size:12px">${isManual() ? 'category · change' : 'peak · change'}</span></div><div class="rlist">${rows}</div>`;
     if (keep != null) pop.querySelector('.rlist').scrollTop = keep;
     pop.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { pop.classList.add('hidden'); setRun(+b.dataset.i); });
   };
   draw(); openPop(pop, $('allRunsBtn'));
   const r = $('allRunsBtn').getBoundingClientRect(); pop.style.top = ''; pop.style.bottom = (innerHeight - r.top + 8) + 'px'; pop.style.left = Math.max(10, Math.min(r.right - 340, innerWidth - 350)) + 'px';
   pop.style.maxHeight = Math.max(160, Math.min(460, r.top - 18)) + 'px'; pop.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  if (S.timing) return;
+  if (S.timing || isManual()) return;
   for (let i = runs.length - 1; i >= 0; i--) { if (pop.classList.contains('hidden')) return; const x = runs[i]; if (S.peaks[x.id] != null) continue;
     try { S.peaks[x.id] = peakOf(await fetchGeo(x)).risk; } catch (err) { S.peaks[x.id] = 0; } draw(); }
 };
