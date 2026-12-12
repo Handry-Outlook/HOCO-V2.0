@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -28,6 +28,7 @@
   </div>
   <button class="btn" id="regionBtn" aria-haspopup="menu" aria-expanded="false"><span id="regionName">England</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="seg type" role="group" aria-label="Forecast type">
+    <button id="typeManual" aria-pressed="false" aria-label="Manual HOCO: forecaster outlook" hidden>Manual</button>
     <button id="typeTrad" aria-pressed="true" aria-label="Traditional">Trad<span class="typelong">itional</span></button>
     <button id="typeAi" aria-pressed="false" aria-label="AI HOCO (beta)">AI<span class="typelong">&nbsp;HOCO</span> <span class="pill" aria-hidden="true">Beta</span></button>
     <button id="timingMode" aria-pressed="false" aria-label="Hourcast (beta)" hidden>Hourcast <span class="pill" aria-hidden="true">Beta</span></button>
@@ -56,12 +57,14 @@
   <div id="timingStatus" role="status"></div>
   <div class="legend mini" aria-label="Colour key: chance of lightning within 20 km"><div class="bar" id="legendBar"></div><div class="ticks"><span>5</span><span>15</span><span>30</span><span>50</span><span>70</span><span>90%</span></div></div>
   <div class="spread-key" id="spreadLegend" hidden></div>
+  <div class="mo-key" id="moKey" aria-label="Manual HOCO categories"></div>
   <div class="sum-more" id="sumMore">
     <div class="sum-title" id="sumTitle">Thunderstorm risk</div>
     <div class="placebar hidden" data-place></div>
     <p class="plain clamp hidden" data-plain title="Show all"></p>
     <div class="changed hidden" data-changed></div>
     <div class="aicmp hidden" data-aicmp></div>
+    <div class="mo-disc hidden" id="moDisc"></div>
     <div class="meta"><span><small>Valid</small> <strong id="sumValid">–</strong></span><span><small>Issued</small> <strong id="sumIssued">–</strong></span></div>
     <div class="timing-details"><p id="timingMethod" hidden></p><a id="timingSource" hidden>Source full-day run</a></div>
     <div class="muted legend-cap">Colours show the chance of lightning within 20 km</div>
@@ -163,6 +166,7 @@
 
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=12";
+import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=2";
 import { hourcastRegion, traditionalOnlyRegion } from "./products.js?v=2";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=4";
@@ -178,6 +182,20 @@ const app = initializeApp({
 });
 const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
 window.__hocoApp = app;
+// Manual HOCO (forecaster outlooks for Great Britain), read from the outlook tool's own project.
+const manual = createManualOutlook({ onChange(kind, changes = []) {
+  if (isManual()) {
+    const keep = S.byDay.map((list, d) => S.follow[d] ? null : list[S.idx[d]]?.id);
+    buildDays();
+    S.idx = S.byDay.map((list, d) => { const i = keep[d] ? list.findIndex(r => r.id === keep[d]) : -1; return i < 0 ? null : i; });
+    if (!S.custom) renderAll();
+  }
+  if (!$('calPop').classList.contains('hidden')) renderCalDots();
+  if (kind === 'live' && manualRegion(S.region)) for (const { rec, isNew, day: k } of changes) {
+    const cat = MANUAL_CATS[rec.maxRank], day = k ? new Date(k + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'today';
+    toast(isNew && rec.version === 1 ? `Manual outlook published: ${cat ? cat.title : 'outlook'} for ${day}` : `Manual outlook for ${day} updated (v${rec.version})`);
+  }
+} });
 mapboxgl.accessToken = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
 
 // ---------- constants (match the classic site / backend) ----------
@@ -217,6 +235,7 @@ if (EMBED && ['light', 'dark'].includes(params.get('theme'))) S.theme = params.g
 if (params.get('region') && REGIONS.some(r => r.id === params.get('region') && r.west !== undefined)) S.region = params.get('region');
 if (['0','1','2'].includes(params.get('day'))) S.day = +params.get('day');
 if (params.get('view') === 'ai') S.product = 'ai';
+if (params.get('view') === 'manual' && manualRegion(S.region)) S.product = 'manual';
 if (traditionalOnlyRegion(S.region)) S.product = 'traditional';
 const supportsTiming = () => !S.custom && hourcastRegion(S.region);
 S.timing = params.get('view') === 'timing' && supportsTiming();
@@ -224,6 +243,8 @@ let fullDayProduct = S.product;
 let initialWindow = S.timing ? params.get('window') : null;
 const wantRun = params.get('run');
 let resolvingSharedRun = !!wantRun;
+if (manualRegion(S.region)) manual.watch();
+if (S.product === 'manual') manual.loadList();
 const cache = new Map();
 const $ = (id) => document.getElementById(id);
 
@@ -240,6 +261,7 @@ const created = (r) => { if (!r?.createdAt) return null; const d = r.createdAt.t
 const startOf = (r) => r.validFrom?.toDate?.() || parseHocoTime(r.startTime) || created(r);
 const endOf = (r) => r.validTo?.toDate?.() || parseHocoTime(r.endTime) || startOf(r);
 function regionMatches(regionId, run) { const rr = String(run?.region || 'UK').trim(); if (rr === regionId) return true;
+  if (rr === 'GB') return manualRegion(regionId);
   if (regionId === 'England' && (rr === 'UK' || rr.startsWith('England'))) return true; if (regionId === 'Scotland' && rr.startsWith('Scotland')) return true; return false; }
 const riskOf = (p = {}) => { const v = parseFloat(p.risk ?? p.risk_pct ?? p.prob ?? p.probability ?? p.percent ?? p.percentage); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; };
 const bandFor = (risk) => { let b = null; for (const x of BANDS) if (risk >= x.min) b = x; return b; };
@@ -253,7 +275,8 @@ const CB_FILLS = ['#e8f1fa', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#fdae6
 const STD_FILLS = BANDS.map(b => b.fill);
 function applyPalette() { BANDS.forEach((b, i) => { b.fill = SETTINGS.palette === 'colourblind' ? CB_FILLS[i] : STD_FILLS[i]; }); }
 applyPalette();
-const colorExpr = () => { const e = ['step', ['coalesce', ['get', 'risk'], 0], 'rgba(0,0,0,0)']; BANDS.forEach(b => e.push(b.min - 0.001, b.fill)); return e; };
+// Manual HOCO polygons carry their category colour (m_color); everything else is coloured by risk band.
+const colorExpr = () => { const e = ['step', ['coalesce', ['get', 'risk'], 0], 'rgba(0,0,0,0)']; BANDS.forEach(b => e.push(b.min - 0.001, b.fill)); return ['case', ['has', 'm_color'], ['get', 'm_color'], e]; };
 const fillColor = () => SETTINGS.palette === 'colourblind' ? colorExpr() : ['coalesce', ['get', 'fill'], colorExpr()];
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 3000); }
 
@@ -274,6 +297,7 @@ setSeverityUrlResolver(resolveStorageUrl);
 
 async function fetchGeo(run) {
   if (run.type === "timing") return timing.fetchGeo(run);
+  if (run.type === "outlook") return manual.geo(run);
   if (run.privateHourcastEnsemble && (!auth.currentUser || auth.currentUser.uid !== run.userId)) throw Error('Private forecast');
   if (cache.has(run.id)) return cache.get(run.id);
   if (run.privateHourcastEnsemble) {
@@ -323,7 +347,7 @@ function styleUrl() {
     light: 'mapbox://styles/mapbox/light-v11', dark: 'mapbox://styles/mapbox/dark-v11', outdoors: 'mapbox://styles/mapbox/outdoors-v12' }[SETTINGS.mapStyle];
   return m || (effTheme() === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11');
 }
-const fillOp = (g) => Math.min(1, (g?.properties?.hoco_layout === 'bands_v2' ? 0.7 : 0.32) * (SETTINGS.opacity || 1));
+const fillOp = (g) => Math.min(1, (g?.properties?.manual_outlook ? 0.5 : g?.properties?.hoco_layout === 'bands_v2' ? 0.7 : 0.32) * (SETTINGS.opacity || 1));
 function setTheme(t) { S.theme = t; if (!EMBED) localStorage.setItem('hocoTheme', t); applyTheme(); }
 const severityVisible = () => SETTINGS.severity !== false && !spreadActive();
 function applySettings(s, patch) {
@@ -394,6 +418,9 @@ function addLayers() {
     paint: { 'fill-color': fillColor(), 'fill-opacity': fillOp(S.geo), 'fill-antialias': true } }, label);
   if (!map.getLayer('hoco-line')) map.addLayer({ id: 'hoco-line', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'polygon'],
     paint: { 'line-color': mapIsDark() ? 'rgba(8,16,28,0.7)' : 'rgba(16,34,56,0.55)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.4, 8, 1.1], 'line-opacity': 0.8 } }, label);
+  // Manual HOCO severe areas: a bold outline, as on the forecaster's outlook.
+  if (!map.getLayer('manual-severe')) map.addLayer({ id: 'manual-severe', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'manual_severe'],
+    paint: { 'line-color': mapIsDark() ? '#f4f6fa' : '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2, 8, 3.4] } }, label);
   if (!map.getLayer('hoco-points')) map.addLayer({ id: 'hoco-points', type: 'circle', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'point'], paint: { 'circle-radius': 12, 'circle-opacity': 0 } });
   addOutlines(label);
   addRegionBoxes();
@@ -519,6 +546,13 @@ function spreadProbe({ mean, sigma, values }, near) {
 function showProbe(props, point) {
   if (!props) { probe.classList.add('hidden'); return; }
   lastProbe = { props, point };
+  if (props.m_label) {   // Manual HOCO: the forecaster's category, not a modelled percentage
+    const c = MANUAL_CATS[props.m_rank] || {}, near = point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nearestPlace(ll.lat, ll.lng); })() : '';
+    probe.innerHTML = `<div class="top"><span class="sw" style="background:${c.color};border:1px solid var(--border)"></span><b>${c.title}</b><small>manual outlook<br>${c.text || ''}</small></div><small>Near ${near} · issued by the forecaster</small>`;
+    probe.classList.remove('hidden');
+    if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 120; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
+    return;
+  }
   const risk = riskOf(props), b = bandFor(risk), agree = Number(props.agree), nmod = Number(props.nmod);
   const pips = isFinite(agree) && isFinite(nmod) && nmod > 0 ? `<div class="agree">${Array.from({ length: nmod }, (_, i) => `<i class="${i < agree ? 'on' : ''}"></i>`).join('')}</div><small>${agree} of ${nmod} models show storms here</small>` : '';
   const near = point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nearestPlace(ll.lat, ll.lng); })() : '';
@@ -568,7 +602,8 @@ const baseDay = () => { if (S.archive) return new Date(S.archive.date + 'T00:00:
 const srcRuns = () => S.archive ? S.archive.runs : S.runs;
 const hidden = (r) => r.cancelled === true;
 const dayRunType = () => !S.timing && S.product === 'ai' ? 'ai' : 'automated';
-const isDayRun = (r) => S.timing
+const isManual = () => !S.timing && S.product === 'manual';
+const isDayRun = (r) => isManual() ? r.type === 'outlook' : S.timing
   ? r.stormHour === true && !hidden(r) && (r.type === 'automated' || r.id === S.archive?.sharedId)
   : r.type === dayRunType();
 const runPeak = (r) => S.timing ? r.stormHourPeak : S.peaks[r.id];
@@ -576,8 +611,8 @@ function buildDays() {
   const today = baseDay();
   for (let d = 0; d < 3; d++) {
     const key = dateKey(addDays(today, d));
-    S.byDay[d] = srcRuns().filter(r => isDayRun(r) && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === key &&
-      (S.timing || r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson))
+    S.byDay[d] = (isManual() ? manual.runs() : srcRuns()).filter(r => isDayRun(r) && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && (r.manual?.day || dateKey(startOf(r))) === key &&
+      (S.timing || r.type === 'outlook' || r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson))
       .sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
   }
 }
@@ -587,7 +622,8 @@ function renderDays() {
   $('dateLabel').textContent = S.archive ? today.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today';
   $('dateBtn').classList.toggle('arch', !!S.archive);
   $('dayTabs').innerHTML = [0, 1, 2].map(d => { const dt = addDays(today, d), last = S.byDay[d].at(-1), pk = last && runPeak(last), sevLvl = last ? runMaxSeverity(last) : 0;
-    const b = pk != null ? bandFor(pk) : null;
+    const b = pk != null ? bandFor(pk) : null, mc = last?.type === 'outlook' ? MANUAL_CATS[last.manual.maxRank] : null;
+    if (last?.type === 'outlook') return `<button class="daytab" role="tab" aria-selected="${d === S.day}" data-day="${d}"><span>Day ${d}<small>${dayName(dt)} ${dt.getDate()}</small></span>${mc ? `<em style="background:${mc.color};color:${bandInk(mc.color)}">${mc.short}</em>` : ''}</button>`;
     const sevPill = sevLvl >= 1 ? `<em class="sev-pill l${sevLvl}" title="Severe Level ${sevLvl}">L${sevLvl}</em>` : '';
     return `<button class="daytab" role="tab" aria-selected="${d === S.day}" data-day="${d}"><span>Day ${d}<small>${dayName(dt)} ${dt.getDate()}</small></span>${pk != null ? `<em${b ? ` style="background:${b.fill};color:${bandInk(b.fill)}"` : ''}>${Math.round(pk)}%</em>` : ''}${sevPill}</button>`; }).join('');
   $('dayTabs').querySelectorAll('.daytab').forEach(b => b.onclick = () => { S.day = +b.dataset.day; clearCustom(); renderAll(); });
@@ -599,6 +635,35 @@ async function loadPeaks() {
   renderDays();
 }
 let loadToken = 0;
+// ---------- Manual HOCO: summary, versions and the forecaster's discussion ----------
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+$('moKey').innerHTML = Object.values(MANUAL_CATS).map(c => `<span><i style="background:${c.color}"></i>${c.title}</span>`).join('') +
+  `<span><i class="sev"></i>${MANUAL_SEVERE.title}</span>`;
+function discussionHtml(text) {
+  const paras = String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  return paras.map(p => `<p>${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+}
+async function renderManualSummary(run, runs, i) {
+  const rec = await manual.full(run.docId), g = await manual.geo(run);
+  const cat = MANUAL_CATS[rec.maxRank], severe = g.features.some(f => f.properties.m_severe), n = runs.length, latest = i === n - 1;
+  const sp = $('sumPeak'); sp.textContent = cat ? cat.short : '–'; sp.className = 'mo-peak'; sp.style.setProperty('--mo', cat ? cat.color : 'var(--border)');
+  $('sumWhere').textContent = cat ? `${cat.title} risk${severe ? ' · severe possible' : ''}` : 'Outlook';
+  $('sumTitle').textContent = `Forecaster outlook, Great Britain`;
+  { const st = startOf(run), en = endOf(run); $('sumValid').textContent = `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}`; }
+  $('runNote').textContent = latest ? `v${rec.version} · latest` : `v${rec.version} · older version`; $('runNote').className = latest ? '' : 'old';
+  $('runCount').textContent = `${n} version${n > 1 ? 's' : ''} of the manual outlook · covers ${$('covers').textContent}`;
+  $('allRunsBtn').title = `All ${n} versions`;
+  if (!S.archive) setNotice(latest ? null : `You are viewing an older version (v${rec.version}), issued ${hhmm(created(run))}`, `Back to latest (v${manual.record(runs[n - 1].docId)?.version || n})`);
+  const upd = rec.updatedAt && rec.issuedAt && Math.abs(new Date(rec.updatedAt) - new Date(rec.issuedAt)) > 60e3 ? new Date(rec.updatedAt) : null;
+  const text = discussionHtml(rec.description);
+  $('moDisc').innerHTML = `<div class="mo-head"><span class="mo-cat" style="--mo:${cat ? cat.color : 'var(--border)'}">${cat ? cat.title : 'Outlook'}</span>
+      <span class="muted">v${rec.version}${rec.version > 1 ? ' · updated' : ''}${rec.forecaster ? ` · by ${escHtml(rec.forecaster)}` : ''}${upd ? ` · edited ${hhmm(upd)}` : ''}</span></div>
+    ${cat ? `<p class="mo-what">${cat.text}</p>` : ''}${severe ? `<p class="mo-sev"><i></i>${MANUAL_SEVERE.text}</p>` : ''}
+    ${text ? `<div class="mo-text clamp" title="Show all">${text}</div>` : '<p class="muted mo-none">No written discussion with this outlook.</p>'}`;
+  const tx = $('moDisc').querySelector('.mo-text'); if (tx) tx.onclick = () => tx.classList.toggle('clamp');
+  $('moDisc').classList.remove('hidden');
+  S.peaks[run.id] = cat ? cat.pct : 0;
+}
 function renderSummaryPeak(geo) {
   const pk = peakOf(geo);
   $('sumPeak').textContent = pk.risk >= 1 ? `${Math.round(pk.risk)}%` : '<5%';
@@ -637,7 +702,10 @@ function syncPeriodControls() {
   document.body.classList.toggle('timing-active', S.timing);
   $('timingMode').hidden = !supportsTiming();
   $('timingMode').setAttribute('aria-pressed', S.timing);
-  $('typeTrad').setAttribute('aria-pressed', !S.timing && S.product !== 'ai');
+  $('typeManual').hidden = !manualRegion(S.region);
+  $('typeManual').setAttribute('aria-pressed', isManual());
+  document.body.classList.toggle('manual-active', isManual());
+  $('typeTrad').setAttribute('aria-pressed', !S.timing && S.product === 'traditional');
   $('typeAi').hidden = traditionalOnlyRegion(S.region);
   $('typeAi').setAttribute('aria-pressed', !S.timing && S.product === 'ai');
 }
@@ -716,13 +784,14 @@ function renderCal() {
     cells += `<button data-k="${k}" aria-pressed="${k === sel}" ${fut || old ? 'disabled' : ''} aria-label="${k}${pk != null ? `, peak ${Math.round(pk)}%` : ''}">${d}${fut || old || (S.timing && (pk == null || pk < 0)) ? '' : `<i class="${b ? 'storm' : ''}" style="${b ? `background:${b.fill}` : ''}"></i>`}</button>`; }
   pop.innerHTML = `<div class="cal-head"><button class="btn icon sm" id="calPrev" aria-label="Previous month">‹</button><b>${m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button class="btn icon sm" id="calNext" aria-label="Next month">›</button></div>
     <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
-    <div class="cal-key"><span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span></div>
+    <div class="cal-key">${isManual() ? '<span><i style="background:#ff7a21"></i>Manual outlook (top category)</span>' : `<span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span>${manualRegion(S.region) ? '<span><i class="ring"></i>Manual outlook</span>' : ''}`}</div>
     ${S.archive ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
   $('calPrev').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCal(); };
   $('calNext').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCal(); };
   $('calToday') && ($('calToday').onclick = () => { pop.classList.add('hidden'); setArchive(null); });
   pop.querySelectorAll('[data-k]:not([disabled])').forEach(b => b.onclick = () => { pop.classList.add('hidden'); setArchive(b.dataset.k); });
-  fillCalPeaks(m);
+  renderCalDots();
+  if (!isManual()) fillCalPeaks(m);
 }
 let calJob = 0;
 // Past days' peaks for every region and product, built once a day for everyone (scripts/day-peaks.mjs):
@@ -755,35 +824,50 @@ async function fillCalPeaks(m) {
   } }));
 }
 function renderCalDots() {
+  // Days with a manual outlook get a ring in its top category's colour, whichever product is shown.
+  const gb = manualRegion(S.region), ranks = gb ? manual.dayRanks() : new Map(), man = isManual();
+  $('calPop').querySelectorAll('[data-k]').forEach(b => {
+    const mc = MANUAL_CATS[ranks.get(b.dataset.k)];
+    b.classList.toggle('mo', !!mc); b.style.setProperty('--mo', mc ? mc.color : 'transparent');
+    if (mc && !b.getAttribute('aria-label').includes('manual')) b.setAttribute('aria-label', `${b.getAttribute('aria-label')}, manual outlook ${mc.title}`);
+    if (!man || b.disabled) return;
+    let i = b.querySelector('i');
+    if (!mc) { i?.remove(); return; }
+    if (!i) { i = document.createElement('i'); b.append(i); }
+    i.className = 'storm'; i.style.display = ''; i.style.background = mc.color;
+  });
+  if (man) return;
   $('calPop').querySelectorAll('[data-k]:not([disabled])').forEach(b => { const pk = peakCache[`${S.region}|${calendarProduct()}|${b.dataset.k}`]; let i = b.querySelector('i');
     if (pk != null && pk >= 0 && !i) { i = document.createElement('i'); b.append(i); }
     if (!i) return;
     if (pk === -1) { i.style.display = 'none'; return; } const bd = pk != null && pk >= 30 ? bandFor(pk) : null; i.className = bd ? 'storm' : ''; i.style.background = bd ? bd.fill : ''; });
 }
-$('dateBtn').onclick = (e) => { e.stopPropagation(); calMonth = new Date((S.archive?.date || dateKey(new Date())) + 'T00:00:00'); calMonth.setDate(1); renderCal(); openPop($('calPop'), $('dateBtn'));
+$('dateBtn').onclick = (e) => { e.stopPropagation(); if (manualRegion(S.region)) manual.loadList(); calMonth = new Date((S.archive?.date || dateKey(new Date())) + 'T00:00:00'); calMonth.setDate(1); renderCal(); openPop($('calPop'), $('dateBtn'));
   const p = $('calPop'), r = $('dateBtn').getBoundingClientRect(); p.style.top = ''; p.style.bottom = (innerHeight - r.top + 8) + 'px'; p.style.left = Math.max(10, Math.min(r.left, innerWidth - 310)) + 'px'; };
 // ---------- all runs for the day: each run's peak and change ----------
 $('allRunsBtn').onclick = async (e) => {
   e.stopPropagation(); const pop = $('runsPop'), runs = S.byDay[S.day];
   const draw = () => {
-    const rows = runs.map((r, i) => { const pk = runPeak(r), prev = i > 0 ? runPeak(runs[i - 1]) : null, d = pk != null && prev != null ? Math.round(pk) - Math.round(prev) : null;
+    const rows = runs.map((r, i) => { if (r.type === 'outlook') { const c = MANUAL_CATS[r.manual.maxRank], pc = i > 0 ? runs[i - 1].manual.maxRank : null, d = pc == null ? null : r.manual.maxRank - pc;
+        return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">v${r.manual.version}${i === runs.length - 1 ? ' · latest' : ` · ${dayName(created(r))}`}</span><span class="pk"${c ? ` style="color:${c.color === '#ffea00' ? 'inherit' : c.color}"` : ''}>${c ? c.short : '–'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null || d === 0 ? '' : d > 0 ? '▲' : '▼'}</span></button>`; }
+      const pk = runPeak(r), prev = i > 0 ? runPeak(runs[i - 1]) : null, d = pk != null && prev != null ? Math.round(pk) - Math.round(prev) : null;
       return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">${i === runs.length - 1 ? 'Latest' : dayName(created(r))}</span><span class="pk">${pk == null ? (S.timing ? '–' : '…') : pk >= 5 ? Math.round(pk) + '%' : '<5%'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '' : d === 0 ? '±0' : (d > 0 ? '+' : '−') + Math.abs(d)}</span></button>`; }).reverse().join('');
     const keep = pop.querySelector('.rlist')?.scrollTop;
-    pop.innerHTML = `<div class="rowbetween rhead"><b>Day ${S.day} runs · ${dayDate(addDays(baseDay(), S.day))}</b><span class="muted" style="font-size:12px">peak · change</span></div><div class="rlist">${rows}</div>`;
+    pop.innerHTML = `<div class="rowbetween rhead"><b>Day ${S.day} ${isManual() ? 'versions' : 'runs'} · ${dayDate(addDays(baseDay(), S.day))}</b><span class="muted" style="font-size:12px">${isManual() ? 'category · change' : 'peak · change'}</span></div><div class="rlist">${rows}</div>`;
     if (keep != null) pop.querySelector('.rlist').scrollTop = keep;
     pop.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { pop.classList.add('hidden'); setRun(+b.dataset.i); });
   };
   draw(); openPop(pop, $('allRunsBtn'));
   const r = $('allRunsBtn').getBoundingClientRect(); pop.style.top = ''; pop.style.bottom = (innerHeight - r.top + 8) + 'px'; pop.style.left = Math.max(10, Math.min(r.right - 340, innerWidth - 350)) + 'px';
   pop.style.maxHeight = Math.max(160, Math.min(460, r.top - 18)) + 'px'; pop.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-  if (S.timing) return;
+  if (S.timing || isManual()) return;
   for (let i = runs.length - 1; i >= 0; i--) { if (pop.classList.contains('hidden')) return; const x = runs[i]; if (S.peaks[x.id] != null) continue;
     try { S.peaks[x.id] = peakOf(await fetchGeo(x)).risk; } catch (err) { S.peaks[x.id] = 0; } draw(); }
 };
 // ---------- "new run on its way" ----------
 function renderProc() {
   const el = $('procChip'), type = dayRunType();
-  if (S.archive || S.custom) { el.classList.add('hidden'); $('dock').classList.remove('proc'); return; }
+  if (S.archive || S.custom || isManual()) { el.classList.add('hidden'); $('dock').classList.remove('proc'); return; }
   const dayKey = dateKey(addDays(baseDay(), S.day)), newest = S.byDay[S.day].at(-1);
   const pend = S.runs.find(r => r.type === type && regionMatches(S.region, r) && (r.status === 'pending' || r.status === 'processing') && created(r) && Date.now() - created(r).getTime() < 45 * 60000
     && startOf(r) && dateKey(startOf(r)) === dayKey && (!newest || created(r) > created(newest)));
@@ -980,7 +1064,8 @@ async function renderAll() {
   if (S.custom || resolvingSharedRun) return;
   renderDays();
   const runs = S.byDay[S.day], n = runs.length;
-  const label = S.product === 'ai' ? 'AI HOCO' : 'AUTO-HOCO';
+  $('moDisc').classList.add('hidden'); if (!isManual() && $('sumPeak').className) { $('sumPeak').className = ''; $('sumPeak').textContent = '–'; }
+  const label = S.product === 'ai' ? 'AI HOCO' : isManual() ? 'MANUAL HOCO' : 'AUTO-HOCO';
   $('sumKicker').textContent = `${label} · Day ${S.day}`;
   $('sumTitle').textContent = `Thunderstorm risk, ${S.region}`;
   if (S.timing) {
@@ -1002,8 +1087,8 @@ async function renderAll() {
   if (!n) {
     clearAiCmp();
     $('empty').classList.remove('hidden'); $('summary').classList.add('hidden'); setNotice(null);
-    $('emptyTitle').textContent = S.product === 'ai' ? 'No AI HOCO runs for this day yet' : 'No runs for this day yet';
-    $('emptyText').textContent = S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
+    $('emptyTitle').textContent = isManual() ? 'No manual outlook for this day' : S.product === 'ai' ? 'No AI HOCO runs for this day yet' : 'No runs for this day yet';
+    $('emptyText').textContent = isManual() ? 'Manual outlooks are issued by the forecaster on thunderstorm days, mostly in summer. Traditional and AI HOCO run every hour.' : S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
     if (S.archive) setNotice(`Archive · ${dayDate(baseDay())}`, 'Back to today', 'arch');
     $('runSlider').max = 0; $('runTime').textContent = '–'; $('runNote').textContent = ''; $('covers').textContent = '–'; $('runCount').textContent = '0 runs';
     S.current = null; loadSeverityForRun(null, loadToken); setGeo({ type: 'FeatureCollection', features: [] }); Extras.onEmpty(); return;
@@ -1035,11 +1120,12 @@ async function renderAll() {
   const tok = ++loadToken;
   try {
     const g = await fetchGeo(run); if (tok !== loadToken) return;
-    S.current = run; setGeo(g); loadSeverityForRun(run, tok); Extras.onShown(run, g, i > 0 ? runs[i - 1] : null); renderAiCmp(run, g); renderProc();
-    S.peaks[run.id] = renderSummaryPeak(g);
+    S.current = run; setGeo(g); loadSeverityForRun(run, tok);
+    if (run.type === 'outlook') { Extras.onEmpty(); clearAiCmp(); renderProc(); await renderManualSummary(run, runs, i); if (tok !== loadToken) return; }
+    else { Extras.onShown(run, g, i > 0 ? runs[i - 1] : null); renderAiCmp(run, g); renderProc(); S.peaks[run.id] = renderSummaryPeak(g); }
     const u = new URL(location.href); u.search = '';
     if (EMBED) { u.searchParams.set('embed', '1'); ['theme', 'layers'].forEach(k => params.get(k) && u.searchParams.set(k, params.get(k))); }
-    u.searchParams.set('region', S.region); u.searchParams.set('day', S.day); if (!EMBED) u.searchParams.set('run', run.id); if (S.product === 'ai') u.searchParams.set('view', 'ai');
+    u.searchParams.set('region', S.region); u.searchParams.set('day', S.day); if (!EMBED && run.type !== 'outlook') u.searchParams.set('run', run.id); if (S.product === 'ai') u.searchParams.set('view', 'ai'); if (isManual()) u.searchParams.set('view', 'manual');
     history.replaceState(null, '', u);
     renderDays();
   } catch (e) {
@@ -1060,17 +1146,19 @@ addEventListener('keydown', (e) => { if (e.target.closest('input,textarea,select
 // ---------- product, region, account ----------
 function setProduct(p) {
   if (p === 'ai' && traditionalOnlyRegion(S.region)) return;
+  if (p === 'manual' && !manualRegion(S.region)) return;
+  if (p === 'manual') manual.loadList();
   const source = S.timing ? S.byDay[S.day][S.idx[S.day]]?.id : null;
   if (S.timing) setTiming(false);
   if (S.custom) clearCustom();
   clearAiCmp();
   S.product = p;
-  localStorage.setItem('hocoAutoProduct', p);
+  if (p !== 'manual') localStorage.setItem('hocoAutoProduct', p);
   syncPeriodControls();
   S.idx = [null, null, null]; S.follow = [true, true, true];
   buildDays(); keepSourceRun(source); loadPeaks(); renderAll();
 }
-$('typeTrad').onclick = () => setProduct('traditional'); $('typeAi').onclick = () => setProduct('ai');
+$('typeTrad').onclick = () => setProduct('traditional'); $('typeAi').onclick = () => setProduct('ai'); $('typeManual').onclick = () => setProduct('manual');
 syncPeriodControls();
 function openPop(pop, btn) {
   const was = !pop.classList.contains('hidden'); document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden')); document.querySelectorAll('[aria-expanded]').forEach(b => b.getAttribute('aria-haspopup') && b.setAttribute('aria-expanded', 'false'));
@@ -1097,6 +1185,8 @@ function setRegion(id) {
   timing.reset();
   S.region = id;
   if (traditionalOnlyRegion(id)) S.product = fullDayProduct = 'traditional';
+  if (!manualRegion(id) && S.product === 'manual') S.product = fullDayProduct = (localStorage.getItem('hocoAutoProduct') === 'ai' && !traditionalOnlyRegion(id) ? 'ai' : 'traditional');
+  if (manualRegion(id)) manual.watch();
   if (!hourcastRegion(id)) S.timing = false;
   S.idx = [null, null, null];
   S.follow = [true, true, true];
@@ -1325,7 +1415,7 @@ import('./extras.js?v=36').then((m) => {
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
-import('./stage4.js?v=37').then((m) => {
+import('./stage4.js?v=38').then((m) => {
   m.initStage4({ hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,

@@ -40,6 +40,7 @@ function forecastProductDetails() {
     </table>
     <dl class="forecast-starts">${starts}</dl>
     <small class="muted" id="forecast-schedule-note">Maps appear after processing finishes. AI HOCO can be skipped for individual runs.</small>
+    <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Manual HOCO</b> (England and Scotland) is the forecaster's own outlook, issued by hand on thunderstorm days, mostly in summer. It uses five categories (Low, Slight, Enhanced, Moderate, High), with a black outline where severe weather is possible. Updates are published as new versions, and every version is kept.</p>
     <dl class="forecast-defs">${['automated','ai','timing'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}</dd>`).join('')}</dl>
     <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2.</small></div>`;
 }
