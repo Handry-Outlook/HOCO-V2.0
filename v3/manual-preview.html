@@ -167,7 +167,7 @@
 
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=12";
-import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=1";
+import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=2";
 import { hourcastRegion, traditionalOnlyRegion } from "./products.js?v=2";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=4";
@@ -192,8 +192,8 @@ const manual = createManualOutlook({ onChange(kind, changes = []) {
     if (!S.custom) renderAll();
   }
   if (!$('calPop').classList.contains('hidden')) renderCalDots();
-  if (kind === 'live' && manualRegion(S.region)) for (const { rec, isNew } of changes) {
-    const cat = MANUAL_CATS[rec.maxRank], day = rec.validFrom ? new Date(rec.validFrom.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  if (kind === 'live' && manualRegion(S.region)) for (const { rec, isNew, day: k } of changes) {
+    const cat = MANUAL_CATS[rec.maxRank], day = k ? new Date(k + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'today';
     toast(isNew && rec.version === 1 ? `Manual outlook published: ${cat ? cat.title : 'outlook'} for ${day}` : `Manual outlook for ${day} updated (v${rec.version})`);
   }
 } });
@@ -612,7 +612,7 @@ function buildDays() {
   const today = baseDay();
   for (let d = 0; d < 3; d++) {
     const key = dateKey(addDays(today, d));
-    S.byDay[d] = (isManual() ? manual.runs() : srcRuns()).filter(r => isDayRun(r) && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === key &&
+    S.byDay[d] = (isManual() ? manual.runs() : srcRuns()).filter(r => isDayRun(r) && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && (r.manual?.day || dateKey(startOf(r))) === key &&
       (S.timing || r.type === 'outlook' || r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson))
       .sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
   }

@@ -35,6 +35,13 @@ function ukTime(s) {
   const offset = Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute) - guess;
   return new Date(guess - offset);
 }
+const ukDay = (d) => { const p = Object.fromEntries(ukParts.formatToParts(d).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+// The UK day an outlook is for: the day its window mostly covers (some start at 22:00 the evening before).
+function outlookDay(r) {
+  const from = ukTime(r.validFrom); if (!from) return null;
+  const to = ukTime(r.validTo) || new Date(from.getTime() + 24 * 3600e3 - 60e3);
+  return ukDay(new Date((from.getTime() + to.getTime()) / 2));
+}
 const restVal = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
 const asDate = v => v == null ? null : v.toDate ? v.toDate() : new Date(v);
 
@@ -103,7 +110,7 @@ export function createManualOutlook({ onChange }) {
         const f = ch.doc.data(), old = recs.get(id), n = norm(id, f);
         if (old?.updatedAt !== n.updatedAt) geos.delete(id);
         recs.set(id, { ...n, description: f.description || '', geoJSON: f.geoJSON });
-        if (seenLive && n.active && (!old || old.updatedAt !== n.updatedAt)) changes.push({ rec: recs.get(id), isNew: !old || !old.active });
+        if (seenLive && n.active && (!old || old.updatedAt !== n.updatedAt)) changes.push({ rec: recs.get(id), isNew: !old || !old.active, day: outlookDay(n) });
       });
       saveList();
       onChange?.(seenLive ? 'live' : 'list', changes);
@@ -116,7 +123,7 @@ export function createManualOutlook({ onChange }) {
     const made = asDate(r.issuedAt) || from;
     return { id: 'MO-' + r.docId, docId: r.docId, type: 'outlook', status: 'completed', region: 'GB',
       createdAt: made, validFrom: from && { toDate: () => from }, validTo: to && { toDate: () => to },
-      manual: { version: r.version, maxRank: r.maxRank, forecaster: r.forecaster, updatedAt: asDate(r.updatedAt) } };
+      manual: { day: outlookDay(r), version: r.version, maxRank: r.maxRank, forecaster: r.forecaster, updatedAt: asDate(r.updatedAt) } };
   };
   // All published versions as runs (sorted later by issue time, like other runs).
   const runs = () => [...recs.values()].filter(r => r.active && r.validFrom).map(toRun).filter(r => r.validFrom);
@@ -157,8 +164,7 @@ export function createManualOutlook({ onChange }) {
     const best = new Map();
     for (const r of recs.values()) {
       if (!r.active || !r.validFrom) continue;
-      const from = ukTime(r.validFrom); if (!from) continue;
-      const p = Object.fromEntries(ukParts.formatToParts(from).map(x => [x.type, x.value])), key = `${p.year}-${p.month}-${p.day}`;
+      const key = outlookDay(r); if (!key) continue;
       const cur = best.get(key), t = asDate(r.issuedAt)?.getTime() || 0;
       if (!cur || r.version > cur.version || (r.version === cur.version && t > cur.t)) best.set(key, { version: r.version, t, rank: r.maxRank });
     }
