@@ -725,20 +725,34 @@ function renderCal() {
   fillCalPeaks(m);
 }
 let calJob = 0;
+// Past days' peaks for every region and product, built once a day for everyone (scripts/day-peaks.mjs):
+// one small file instead of a run query and a map download per day. Loaded once per visit.
+let sharedPeaks = null;
+function loadSharedPeaks() {
+  return sharedPeaks ??= fetch('data/day-peaks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => {
+    for (const [sk, s] of Object.entries(j?.series || {})) { const t0 = new Date(s.from + 'T12:00:00');
+      s.v.forEach((v, i) => { if (v != null) peakCache[`${sk}|${dateKey(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i))}`] = v; }); }
+    savePeakCache();
+  }).catch(() => null);
+}
 async function fillCalPeaks(m) {
   const job = ++calJob, todayK = dateKey(new Date()), days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-  for (let d = days; d >= 1; d--) {
+  await loadSharedPeaks(); if (job === calJob) renderCalDots();
+  // Only days the shared file doesn't have yet (e.g. yesterday before the daily update): a few at a time.
+  const todo = [];
+  for (let d = days; d >= 1; d--) { const k = dateKey(new Date(m.getFullYear(), m.getMonth(), d));
+    if (k < todayK && k >= FIRST_DAY && peakCache[`${S.region}|${calendarProduct()}|${k}`] == null) todo.push(k); }
+  await Promise.all(Array.from({ length: 4 }, async () => { while (todo.length) {
     if (job !== calJob || $('calPop').classList.contains('hidden')) return;
-    const k = dateKey(new Date(m.getFullYear(), m.getMonth(), d)), ck = `${S.region}|${calendarProduct()}|${k}`;
-    if (k >= todayK || k < FIRST_DAY || peakCache[ck] != null) continue;
+    const k = todo.shift(), ck = `${S.region}|${calendarProduct()}|${k}`;
     try {
       const s0 = new Date(k + 'T00:00:00'), s1 = new Date(k + 'T23:59:59');
       const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', s0), where('createdAt', '<=', s1), orderBy('createdAt', 'desc'), limit(60)));
       let last = null; snap.forEach(x => { const r = { id: x.id, ...x.data() }; if (!last && isDayRun(r) && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === k && (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText)) last = r; });
-      peakCache[ck] = last ? (S.timing ? (last.stormHourPeak ?? 0) : peakOf(await fetchGeo(last)).risk) : S.timing ? null : -1; savePeakCache();
+      peakCache[ck] = last ? (S.timing ? (last.stormHourPeak ?? 0) : peakOf(await fetchGeo(last)).risk) : -1; savePeakCache();
       if (job === calJob) renderCalDots();
-    } catch (e) { peakCache[ck] = -1; }
-  }
+    } catch (e) { /* try again next time */ }
+  } }));
 }
 function renderCalDots() {
   $('calPop').querySelectorAll('[data-k]:not([disabled])').forEach(b => { const pk = peakCache[`${S.region}|${calendarProduct()}|${b.dataset.k}`]; let i = b.querySelector('i');
