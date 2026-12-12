@@ -116,7 +116,9 @@ async function main() {
   // Days with no run at all (after a product's first listed run) are stored as -1, as the calendar does.
   for (const prod of ['automated', 'ai', 'timing']) {
     if (!firstDay[prod]) continue;
-    for (let t = Date.parse(firstDay[prod] + 'T12:00:00Z'); dayKey(t) < today; t += 86400e3)
+    // AI HOCO and Hourcast timing are new: every earlier day simply had none (no older run ids to miss).
+    const start = prod === 'automated' ? firstDay[prod] : FIRST_DAY;
+    for (let t = Date.parse(start + 'T12:00:00Z'); dayKey(t) < today; t += 86400e3)
       for (const region of REGION_IDS) { const ck = `${region}|${prod}|${dayKey(t)}`; if (!failedKeys.has(ck)) peaks[ck] ??= -1; }
   }
   // Compact form: "<region>|<product>" → { from: first day, v: [peak per day from then on, null if unknown] }
