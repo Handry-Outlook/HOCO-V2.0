@@ -147,26 +147,29 @@ function paintStrikes(ctx, map, k, { geo, classes }, width, height) {
 
 // Small key in the map's bottom-left corner: how many strikes and what the colours mean.
 function strikeKey(ctx, f, S, count, { classes, from, to }) {
-  const pad = 46 * S, h = 188 * S, w = 1500 * S, x = f.x + pad, y = f.y + f.height - pad - h;
-  const span = to - from, hrs = span > 0 ? Math.round(span / 3600000) : 0;
-  ctx.save();
-  ctx.shadowColor = 'rgba(15,23,42,.35)'; ctx.shadowBlur = 18 * S; ctx.shadowOffsetY = 4 * S;
-  roundRect(ctx, x, y, w, h, 26 * S); ctx.fillStyle = 'rgba(255,255,255,.93)'; ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.fillStyle = '#0f172a'; ctx.textBaseline = 'middle';
+  const K = S * 1.3, pad = 46 * S, padIn = 40 * K;
+  const hrs = to > from ? Math.round((to - from) / 3600000) : 0;
   const title = `Lightning · ${count.toLocaleString('en-GB')} strike${count === 1 ? '' : 's'}`;
-  ctx.font = `700 ${58 * S}px Inter, system-ui, sans-serif`;
-  ctx.fillText(title, x + 40 * S, y + 52 * S);
-  const tw = ctx.measureText(title).width;
-  ctx.font = `500 ${40 * S}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#475569';
-  ctx.fillText(Date.now() < to + 60000 && hrs < 24 ? `so far (first ${hrs} h)` : 'during the outlook', x + 40 * S + tw + 30 * S, y + 55 * S);
-  let cx = x + 40 * S; const cy = y + 134 * S;
-  ctx.font = `500 ${40 * S}px Inter, system-ui, sans-serif`;
-  for (const [col, name] of classes) {
-    ctx.beginPath(); ctx.arc(cx + 16 * S, cy, 16 * S, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+  const note = Date.now() < to + 60000 && hrs < 24 ? `so far (first ${hrs} h)` : 'during the outlook';
+  const big = `700 ${58 * K}px Inter, system-ui, sans-serif`, small = `500 ${40 * K}px Inter, system-ui, sans-serif`;
+  ctx.save();
+  ctx.font = big; const tw = ctx.measureText(title).width;
+  ctx.font = small; const nw = ctx.measureText(note).width;
+  const items = classes.map(([col, name]) => [col, name, ctx.measureText(name).width]);
+  const rowW = items.reduce((a, [, , w]) => a + 42 * K + w + 40 * K, 0) - 40 * K;
+  const w = Math.max(tw + 30 * K + nw, rowW) + 2 * padIn, h = 188 * K;
+  const x = f.x + pad, y = f.y + f.height - pad - h;
+  ctx.shadowColor = 'rgba(15,23,42,.35)'; ctx.shadowBlur = 18 * S; ctx.shadowOffsetY = 4 * S;
+  roundRect(ctx, x, y, w, h, 26 * K); ctx.fillStyle = 'rgba(255,255,255,.93)'; ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.textBaseline = 'middle';
+  ctx.font = big; ctx.fillStyle = '#0f172a'; ctx.fillText(title, x + padIn, y + 52 * K);
+  ctx.font = small; ctx.fillStyle = '#475569'; ctx.fillText(note, x + padIn + tw + 30 * K, y + 55 * K);
+  let cx = x + padIn; const cy = y + 134 * K;
+  for (const [col, name, nwid] of items) {
+    ctx.beginPath(); ctx.arc(cx + 16 * K, cy, 16 * K, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
     ctx.lineWidth = 2.5 * S; ctx.strokeStyle = '#1a1205'; ctx.stroke();
-    ctx.fillStyle = '#334155'; ctx.fillText(name, cx + 42 * S, cy + 1);
-    cx += 42 * S + ctx.measureText(name).width + 40 * S;
+    ctx.fillStyle = '#334155'; ctx.fillText(name, cx + 42 * K, cy + 1);
+    cx += 42 * K + nwid + 40 * K;
   }
   ctx.restore();
 }

@@ -2,7 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
-import { renderPoster } from './forecaster-poster.js?v=8';
+import { renderPoster } from './forecaster-poster.js?v=9';
 import {
   drawSeverityOnCanvas,
   formatHazards,
