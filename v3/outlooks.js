@@ -218,7 +218,7 @@ async function showVersion(run) {
   if (D.radar) D.radar.key = '';
   setupTime(); redrawObs();
   // prepare this version's poster quietly, so the Poster button opens at once
-  if (!run.manual.posterUrl) setTimeout(() => { if (D.run === run) posterFor(run).catch(() => {}); }, 2000);
+  if (!run.manual.posterUrl) setTimeout(() => { if (D.run === run) posterFor(run).catch(() => {}); }, 600);
 }
 function openDay(k, wantId) {
   const versions = days().find(([d]) => d === k)?.[1]; if (!versions) return;
@@ -246,22 +246,21 @@ function posterFor(run) {
   if (!posters.has(run.id)) posters.set(run.id, manual.geo(run).then(g => renderPoster({
     mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale: 0.5,
     geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
-  })).then(c => new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(Error('Could not encode the poster')), 'image/png')))
-    .catch(e => { posters.delete(run.id); throw e; }));
-  return posters.get(run.id);
+  })).catch(e => { posters.delete(run.id); throw e; }));
+  return posters.get(run.id);   // a canvas: shown as it is (no image encoding), encoded only for Download
 }
-const posterBlob = (run) => run.manual.posterUrl ? fetch(run.manual.posterUrl).then(r => { if (!r.ok) throw Error('Poster unavailable'); return r.blob(); }) : posterFor(run);
-let posterUrl = null;
+const posterBlob = (run) => run.manual.posterUrl ? fetch(run.manual.posterUrl).then(r => { if (!r.ok) throw Error('Poster unavailable'); return r.blob(); })
+  : posterFor(run).then(c => new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(Error('Could not encode the poster')), 'image/png')));
 $('oaPosterBtn').onclick = async () => {
   const run = D.run; if (!run) return;
   $('oaPTitle').textContent = `${dayText(run.manual.day, { year: 'numeric' })} · poster${D.versions.length > 1 ? ` (v${run.manual.version})` : ''}`;
   $('oaPosterView').classList.remove('hidden'); $('oaPClose').focus();
   $('oaPoster').innerHTML = '<div class="oa-loading"><span class="oa-spin"></span>Drawing the poster…</div>';
   try {
-    const b = await posterBlob(run); if (D.run !== run) return;
-    if (posterUrl) URL.revokeObjectURL(posterUrl);
-    posterUrl = URL.createObjectURL(b);
-    $('oaPoster').innerHTML = `<img src="${posterUrl}" alt="Poster for ${esc(dayText(run.manual.day, { year: 'numeric' }))}">`;
+    if (run.manual.posterUrl) { $('oaPoster').innerHTML = `<img src="${esc(run.manual.posterUrl)}" alt="Poster for ${esc(dayText(run.manual.day, { year: 'numeric' }))}">`; return; }
+    const c = await posterFor(run); if (D.run !== run) return;
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Poster for ${dayText(run.manual.day, { year: 'numeric' })}`);
+    $('oaPoster').replaceChildren(c);
   } catch (e) { $('oaPoster').innerHTML = `<p class="oa-empty">Could not draw the poster (${esc(e.message)}).</p>`; }
 };
 const closePoster = () => $('oaPosterView').classList.add('hidden');

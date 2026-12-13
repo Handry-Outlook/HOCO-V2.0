@@ -106,7 +106,7 @@
 .oa-sheet header b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oa-sheet-acts{display:flex;gap:8px;flex:none}
 .oa-poster{overflow:auto;display:grid;place-items:center;min-height:300px;background:var(--chip)}
-.oa-poster img{display:block;width:100%;height:auto}
+.oa-poster img,.oa-poster canvas{display:block;width:100%;height:auto}
 .oa-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:30}
 
 /* tablets and phones */
