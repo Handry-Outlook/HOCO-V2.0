@@ -166,7 +166,7 @@
 
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=12";
-import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=2";
+import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=3";
 import { hourcastRegion, traditionalOnlyRegion } from "./products.js?v=2";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=4";
@@ -235,7 +235,7 @@ if (EMBED && ['light', 'dark'].includes(params.get('theme'))) S.theme = params.g
 if (params.get('region') && REGIONS.some(r => r.id === params.get('region') && r.west !== undefined)) S.region = params.get('region');
 if (['0','1','2'].includes(params.get('day'))) S.day = +params.get('day');
 if (params.get('view') === 'ai') S.product = 'ai';
-if (params.get('view') === 'manual' && manualRegion(S.region)) S.product = 'manual';
+if ((params.get('view') === 'manual' || params.get('previewOutlook')) && manualRegion(S.region)) S.product = 'manual';
 if (traditionalOnlyRegion(S.region)) S.product = 'traditional';
 const supportsTiming = () => !S.custom && hourcastRegion(S.region);
 S.timing = params.get('view') === 'timing' && supportsTiming();
@@ -245,6 +245,20 @@ const wantRun = params.get('run');
 let resolvingSharedRun = !!wantRun;
 if (manualRegion(S.region)) manual.watch();
 if (S.product === 'manual') manual.loadList();
+// Forecast Desk "Preview in HOCO": show that outlook (draft or published) as readers will see it.
+if (params.get('previewOutlook') && S.product === 'manual') (async () => {
+  try {
+    const p = await manual.preview(params.get('previewOutlook'));
+    const off = Math.round((new Date(p.day + 'T12:00:00') - new Date(dateKey(new Date()) + 'T12:00:00')) / 864e5);
+    if (off >= 0 && off <= 2) { if (S.archive) await setArchive(null); S.day = off; buildDays(); }
+    else await setArchive(p.day);
+    S.day = off >= 0 && off <= 2 ? off : 0;
+    const i = S.byDay[S.day].findIndex(r => r.id === p.runId);
+    if (i >= 0) { S.idx[S.day] = i; S.follow[S.day] = i === S.byDay[S.day].length - 1; }
+    renderAll();
+    toast(p.draft ? `Preview of draft v${p.version}: readers can't see it until you publish` : `Showing v${p.version}`, 6000);
+  } catch (e) { console.error(e); toast('Could not open that outlook'); }
+})();
 const cache = new Map();
 const $ = (id) => document.getElementById(id);
 
@@ -1217,6 +1231,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
   const name = (u?.displayName || (u?.email || '').split('@')[0] || '').replace(/^./, c => c.toUpperCase());
   $('accountPop').innerHTML = `<div class="acct-head"><span class="avatar big">${(name || '?')[0]}</span><div><b>${name}</b><small class="muted">${u?.email || ''}</small><small>${role} · ${cap === Infinity ? 'unlimited runs' : `${Math.max(0, cap - used)} of ${cap} runs left today`}</small></div></div>
     <button class="item" id="acctRuns">My runs</button>
+    ${S.role === 'developer' ? '<a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="forecaster.html">Forecast Desk (manual outlooks)</a>' : ''}
     ${S.role !== 'developer' && S.role !== 'exclusive' ? '<button class="item" id="acctUpgrade">Apply for an upgrade</button>' : ''}
     <button class="item" id="acctApi">API access</button>
     <button class="item" id="acctSettings">Settings</button>

@@ -18,7 +18,7 @@ export const MANUAL_CATS = {
 export const MANUAL_SEVERE = { title: 'Severe', color: '#111111', text: 'Black outline: severe weather possible (gusts 50 kt+, hail 2 cm+, tornado or flash flooding).' };
 export const manualRegion = (id) => id === 'England' || id === 'Scotland';
 
-const CONFIG = { apiKey: 'AIzaSyD2lgPAtAYksA4guBCITLq_4RkBpavcXjs', authDomain: 'genweather-f9a45.firebaseapp.com', projectId: 'genweather-f9a45',
+export const GENWEATHER_CONFIG = { apiKey: 'AIzaSyD2lgPAtAYksA4guBCITLq_4RkBpavcXjs', authDomain: 'genweather-f9a45.firebaseapp.com', projectId: 'genweather-f9a45',
   storageBucket: 'genweather-f9a45.firebasestorage.app', messagingSenderId: '682497500954', appId: '1:682497500954:web:54c400f45cd9b8b6cf2ea3' };
 const REST = 'https://firestore.googleapis.com/v1/projects/genweather-f9a45/databases/(default)/documents/forecasts_v2';
 const LIST_FIELDS = ['validFrom', 'validTo', 'issueVersion', 'isActive', 'isDraft', 'maxRiskRank', 'issuedAt', 'updatedAt', 'forecaster'];
@@ -59,11 +59,12 @@ function rankOf(p = {}) {
 const isSevere = (p = {}) => !!(p.isSevere || p.severe || p.user_severe || /SEVERE/i.test(p.risk || '') || /SEVERE/i.test(p.user_risk || '') || +p.rank === 6 || +p.user_rank === 6);
 
 export function createManualOutlook({ onChange }) {
-  const app = initializeApp(CONFIG, 'manual-outlook');
+  const app = initializeApp(GENWEATHER_CONFIG, 'manual-outlook');
   const db = getFirestore(app);
   const recs = new Map();      // doc id → record (light fields; full fields once fetched)
   const geos = new Map();      // doc id → converted geojson
   let listLoaded = null, unsubLive = null, seenLive = false;
+  const previews = new Set();   // drafts opened from the Forecast Desk's "Preview in HOCO"
 
   try { (JSON.parse(localStorage.getItem(LIST_KEY) || '[]')).forEach(r => recs.set(r.docId, r)); } catch (e) { /* ignore */ }
 
@@ -126,7 +127,7 @@ export function createManualOutlook({ onChange }) {
       manual: { day: outlookDay(r), version: r.version, maxRank: r.maxRank, forecaster: r.forecaster, updatedAt: asDate(r.updatedAt) } };
   };
   // All published versions as runs (sorted later by issue time, like other runs).
-  const runs = () => [...recs.values()].filter(r => r.active && r.validFrom).map(toRun).filter(r => r.validFrom);
+  const runs = () => [...recs.values()].filter(r => (r.active || previews.has(r.docId)) && r.validFrom).map(toRun).filter(r => r.validFrom);
 
   async function full(docId) {
     let r = recs.get(docId);
@@ -171,5 +172,13 @@ export function createManualOutlook({ onChange }) {
     return new Map([...best].map(([k, v]) => [k, v.rank]));
   }
 
-  return { loadList, watch, runs, geo, full, dayRanks, record: (id) => recs.get(id) };
+  // Show one outlook (even an unpublished draft) on this page only, for the forecaster's preview.
+  async function preview(docId) {
+    previews.add(docId); geos.delete(docId);
+    const r = recs.get(docId); if (r) r.geoJSON = undefined;
+    const rec = await full(docId);
+    return { day: outlookDay(rec), runId: 'MO-' + docId, draft: !rec.active, version: rec.version };
+  }
+
+  return { loadList, watch, runs, geo, full, dayRanks, preview, record: (id) => recs.get(id) };
 }
