@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -235,7 +235,8 @@ if (EMBED && ['light', 'dark'].includes(params.get('theme'))) S.theme = params.g
 if (params.get('region') && REGIONS.some(r => r.id === params.get('region') && r.west !== undefined)) S.region = params.get('region');
 if (['0','1','2'].includes(params.get('day'))) S.day = +params.get('day');
 if (params.get('view') === 'ai') S.product = 'ai';
-if ((params.get('view') === 'manual' || params.get('previewOutlook')) && manualRegion(S.region)) S.product = 'manual';
+const wantOutlook = params.get('outlook') || params.get('previewOutlook');
+if ((params.get('view') === 'manual' || wantOutlook) && manualRegion(S.region)) S.product = 'manual';
 if (traditionalOnlyRegion(S.region)) S.product = 'traditional';
 const supportsTiming = () => !S.custom && hourcastRegion(S.region);
 S.timing = params.get('view') === 'timing' && supportsTiming();
@@ -246,9 +247,9 @@ let resolvingSharedRun = !!wantRun;
 if (manualRegion(S.region)) manual.watch();
 if (S.product === 'manual') manual.loadList();
 // Forecast Desk "Preview in HOCO": show that outlook (draft or published) as readers will see it.
-if (params.get('previewOutlook') && S.product === 'manual') (async () => {
+if (wantOutlook && S.product === 'manual') (async () => {
   try {
-    const p = await manual.preview(params.get('previewOutlook'));
+    const p = await manual.preview(wantOutlook);
     const off = Math.round((new Date(p.day + 'T12:00:00') - new Date(dateKey(new Date()) + 'T12:00:00')) / 864e5);
     if (off >= 0 && off <= 2) { if (S.archive) await setArchive(null); S.day = off; buildDays(); }
     else await setArchive(p.day);
@@ -256,7 +257,7 @@ if (params.get('previewOutlook') && S.product === 'manual') (async () => {
     const i = S.byDay[S.day].findIndex(r => r.id === p.runId);
     if (i >= 0) { S.idx[S.day] = i; S.follow[S.day] = i === S.byDay[S.day].length - 1; }
     renderAll();
-    toast(p.draft ? `Preview of draft v${p.version}: readers can't see it until you publish` : `Showing v${p.version}`, 6000);
+    if (p.draft) toast(`Preview of draft v${p.version}: readers can't see it until you publish`, 6000);
   } catch (e) { console.error(e); toast('Could not open that outlook'); }
 })();
 const cache = new Map();
@@ -805,6 +806,7 @@ function renderCal() {
   pop.innerHTML = `<div class="cal-head"><button class="btn icon sm" id="calPrev" aria-label="Previous month">‹</button><b>${m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button class="btn icon sm" id="calNext" aria-label="Next month">›</button></div>
     <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
     <div class="cal-key">${isManual() ? '<span><i style="background:#ff7a21"></i>Manual outlook (top category)</span>' : `<span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span>${manualRegion(S.region) ? '<span><i class="ring"></i>Manual outlook</span>' : ''}`}</div>
+    ${manualRegion(S.region) ? '<a class="cal-more" href="outlooks.html">All manual outlooks, with posters →</a>' : ''}
     ${S.archive ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
   $('calPrev').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCal(); };
   $('calNext').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCal(); };
@@ -1146,6 +1148,9 @@ async function renderAll() {
     const u = new URL(location.href); u.search = '';
     if (EMBED) { u.searchParams.set('embed', '1'); ['theme', 'layers'].forEach(k => params.get(k) && u.searchParams.set(k, params.get(k))); }
     u.searchParams.set('region', S.region); u.searchParams.set('day', S.day); if (!EMBED && run.type !== 'outlook') u.searchParams.set('run', run.id); if (S.product === 'ai') u.searchParams.set('view', 'ai'); if (isManual()) u.searchParams.set('view', 'manual');
+    // Manual HOCO: link to that exact outlook version, so a shared link opens it on any date
+    u.searchParams.delete('outlook'); u.searchParams.delete('previewOutlook');
+    if (run.type === 'outlook' && !EMBED) { u.searchParams.set('outlook', run.docId); u.searchParams.delete('day'); }
     history.replaceState(null, '', u);
     renderDays();
   } catch (e) {
@@ -1253,7 +1258,9 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
   go('acctInstall', () => Stage4.install()); go('acctTour', () => Stage4.startTutorial(true)); go('acctKeys', () => Extras.openShortcuts()); go('acctCookies', () => Extras.openCookies());
 };
 async function share() {
-  const url = location.href, text = `${S.timing ? 'Hourcast' : 'HOCO thunderstorm outlook'} · ${S.region} · Day ${S.day}${S.current?.windowValidity ? ' · ' + S.current.windowValidity : ''}`;
+  const url = location.href, mo = S.current?.type === 'outlook' ? S.current : null, mc = mo && MANUAL_CATS[mo.manual.maxRank];
+  const text = mo ? `Manual HOCO thunderstorm outlook · ${mc ? mc.title + ' · ' : ''}${dayDate(new Date(mo.manual.day + 'T12:00:00'))} · v${mo.manual.version}`
+    : `${S.timing ? 'Hourcast' : 'HOCO thunderstorm outlook'} · ${S.region} · Day ${S.day}${S.current?.windowValidity ? ' · ' + S.current.windowValidity : ''}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'HOCO', text, url }); } catch (e) { } }
   else { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } }
 }
@@ -1425,7 +1432,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=38').then((m) => {
+import('./extras.js?v=39').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),

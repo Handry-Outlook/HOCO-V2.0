@@ -1125,3 +1125,7 @@ body.manual-active .mo-key{display:flex}
   /* the archive date is already in the summary banner; keep the calendar button compact */
   .datebtn.arch #dateLabel{display:none}
 }
+.cal-more{display:block;margin-top:8px;font-size:12.5px;font-weight:600;color:var(--accent);text-decoration:none}
+.cal-more:hover{text-decoration:underline}
+.exposter{display:grid;place-items:center;min-height:180px;border-radius:12px;background:var(--chip);overflow:hidden;margin:4px 0 2px}
+.exposter img{display:block;width:100%;height:auto}

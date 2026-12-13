@@ -2,6 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
+import { renderPoster } from './forecaster-poster.js?v=2';
 import {
   drawSeverityOnCanvas,
   formatHazards,
@@ -2005,6 +2006,19 @@ export function initExport(deps) {
     return `${isOutlook(run) ? `ManualHOCO-v${run.manual?.version || 1}` : 'HOCO'}-${scope}-${st ? `${st.getFullYear()}${pad(st.getMonth() + 1)}${pad(st.getDate())}` : 'run'}`;
   }
 
+  // Manual HOCO poster: the forecaster template (category key on the left, the outlook on the right).
+  const posterCache = new Map();
+  function outlookPoster(run) {
+    const key = `${run.id}|${run.manual?.updatedAt?.getTime?.() || ''}`;
+    if (!posterCache.has(key)) posterCache.set(key, (async () => {
+      const g = await X.fetchGeo(run);
+      const geo = { features: (g.features || []).filter((f) => f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe')
+        .map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : Number(f.properties.m_rank) || 0 } })) };
+      return renderPoster({ mapboxgl: window.mapboxgl, geo, cats: MCATS(), validFrom: X.startOf(run), validTo: X.endOf(run), issuedAt: X.created(run), version: run.manual?.version || 1 });
+    })().catch((e) => { posterCache.delete(key); throw e; }));
+    return posterCache.get(key);
+  }
+
   let dlgGen = 0;
 
   function openExport(opts = {}) {
@@ -2045,6 +2059,9 @@ export function initExport(deps) {
       d.classList.add('hidden');
     };
 
+    const manualRun = isOutlook(run);
+    if (manualRun && opts.poster !== false && EX.file !== 'poster') EX.file = 'poster';   // poster first for manual outlooks
+    if (!manualRun && EX.file === 'poster') EX.file = 'png';
     const draw = () => {
       const canAll = info.entries.length > 1;
       if (EX.extent === 'all' && !canAll) EX.extent = 'region';
@@ -2079,8 +2096,10 @@ export function initExport(deps) {
         ? Object.entries(ANIM_SIZES[EX.file]).map(([k, [w, h]]) => [k, w, h, EXPORTS[k][2]])
         : Object.entries(EXPORTS).map(([k, [w, h, l]]) => [k, w, h, l]);
 
+      const isPoster = EX.file === 'poster';
       const fileBtns = [
-        ['png', 'PNG image', false],
+        ...(manualRun ? [['poster', 'Poster', false]] : []),
+        ['png', manualRun ? 'Chart' : 'PNG image', false],
         ['gif', 'GIF animation', false],
         ['video', 'Video', !canVideo],
         ['kml', 'KML', false],
@@ -2105,7 +2124,7 @@ export function initExport(deps) {
         </div>`;
       }
 
-      const goLabel = EX.file === 'png'
+      const goLabel = isPoster ? 'Download poster' : EX.file === 'png'
         ? 'Download PNG'
         : EX.file === 'gif'
           ? 'Export GIF'
@@ -2123,7 +2142,16 @@ export function initExport(deps) {
           ${regionChips}
         </div>
         ${confirmHtml}
-        ${!confirmRadar ? `
+        ${!confirmRadar && isPoster ? `
+        <div class="exposter" id="exPoster" aria-live="polite"><span class="muted">Drawing the poster…</span></div>
+        <div class="setgrp"><span class="kicker">Format</span>
+          <div class="seg wide filegrid" role="group">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div></div>
+        <div class="chips" style="justify-content:flex-end">
+          <button class="btn" id="exLink">Copy link</button>
+          <button class="btn" id="exShare">Share</button>
+          <button class="btn primary" id="exGo">Download poster</button>
+        </div>` : ''}
+        ${!confirmRadar && !isPoster ? `
         <div class="setgrp"><span class="kicker">Map area</span>
           <div class="seg wide stack" role="group" aria-label="Map area">
             ${areaOpts.map(([k, l, sub, off]) => `<button data-extent="${k}" aria-pressed="${EX.extent === k}" ${off ? 'disabled' : ''}><span>${l}</span><small>${esc(sub)}</small></button>`).join('')}
@@ -2179,7 +2207,11 @@ export function initExport(deps) {
         if (!isAnim) X.toast(EX.extent === 'current' ? 'Preparing…' : 'Rendering chart…');
         try {
           let blob, ext = EX.file;
-          if (EX.file === 'kml') {
+          if (EX.file === 'poster') {
+            const c = await outlookPoster(run);
+            blob = await new Promise((resolve, reject) => c.toBlob((b) => b ? resolve(b) : reject(new Error('PNG encode failed')), 'image/png'));
+            ext = 'png';
+          } else if (EX.file === 'kml') {
             const xml = await buildKml(run, info, EX.extent, EX.bbox, hasSev ? EX.severity : false);
             blob = new Blob([xml], { type: 'application/vnd.google-earth.kml+xml' });
           } else if (isAnim) {
@@ -2207,7 +2239,7 @@ export function initExport(deps) {
 
           const outExt = ext;
           const hzTag = activeLayout === 'hazards4' && showSev && EX.severity && EX.file !== 'kml' ? '-4panel-hazards' : '';
-          const suffix = EX.file === 'kml' ? '' : `-${EX.size}${hzTag}`;
+          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? '-poster' : `-${EX.size}${hzTag}`;
           const filename = `${fileBase(run, EX.extent, info.entries)}${suffix}.${outExt}`;
 
           if (action === 'share') {
@@ -2220,7 +2252,7 @@ export function initExport(deps) {
             return;
           }
           await download(blob, filename);
-          X.toast(EX.file === 'kml' ? 'KML saved' : isAnim ? 'Animation saved' : 'Chart saved');
+          X.toast(EX.file === 'kml' ? 'KML saved' : EX.file === 'poster' ? 'Poster saved' : isAnim ? 'Animation saved' : 'Chart saved');
         } catch (err) {
           if (err?.name === 'AbortError') X.toast('Export cancelled');
           else { console.error('[export]', err); X.toast(err?.message || 'Could not prepare export'); }
@@ -2249,7 +2281,13 @@ export function initExport(deps) {
         return;
       }
 
-      $('exBbox').onchange = (e) => { EX.bbox = e.target.checked; };
+      if (isPoster) {
+        outlookPoster(run).then((c) => {
+          const box = $('exPoster'); if (!box || !alive() || EX.file !== 'poster') return;
+          box.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.86)}" alt="Poster of the manual outlook">`;
+        }).catch((e) => { const box = $('exPoster'); if (box) box.innerHTML = `<span class="muted">Could not draw the poster: ${esc(e.message || 'error')}</span>`; });
+      }
+      $('exBbox') && ($('exBbox').onchange = (e) => { EX.bbox = e.target.checked; });
       $('exSeverity') && ($('exSeverity').onchange = (e) => { EX.severity = e.target.checked; if (!EX.severity && EX.layout === 'hazards4') { EX.layout = 'single'; draw(); } });
       d.querySelectorAll('[data-layout]').forEach((b) => {
         b.onclick = () => { if (busy) return; EX.layout = b.dataset.layout; if (EX.layout === 'hazards4') EX.severity = true; draw(); };

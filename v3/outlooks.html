@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manual outlook archive · HOCO</title>
+<meta name="description" content="Every thunderstorm outlook issued by the Handry Outlook forecaster for Great Britain, with posters.">
+<link rel="icon" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+<link rel="stylesheet" href="styles.css?v=13">
+<link rel="stylesheet" href="outlooks.css?v=1">
+</head>
+<body class="oa-body">
+<header class="oa-top">
+  <a class="btn" href="./?view=manual" aria-label="Back to HOCO">← HOCO</a>
+  <div class="oa-title"><h1>Manual outlook archive</h1><small>Forecaster outlooks for Great Britain</small></div>
+</header>
+
+<div class="oa-bar">
+  <div class="seg" role="group" aria-label="Year" id="oaYears"></div>
+  <div class="seg" role="group" aria-label="Minimum category" id="oaMin">
+    <button data-min="1" aria-pressed="true">All</button><button data-min="3" aria-pressed="false">Enhanced+</button><button data-min="4" aria-pressed="false">Moderate+</button>
+  </div>
+  <span class="muted oa-count" id="oaCount" aria-live="polite">Loading…</span>
+</div>
+
+<main class="oa-main" id="oaMain" aria-busy="true"></main>
+
+<!-- one outlook: poster, versions, actions -->
+<div class="oa-view hidden" id="oaView" role="dialog" aria-modal="true" aria-labelledby="oaViewTitle">
+  <section class="oa-panel">
+    <div class="oa-panel-head">
+      <div><h2 id="oaViewTitle"></h2><small class="muted" id="oaViewSub"></small></div>
+      <button class="btn icon" id="oaClose" aria-label="Close">✕</button>
+    </div>
+    <div class="oa-versions" id="oaVersions" role="group" aria-label="Version"></div>
+    <div class="oa-poster" id="oaPoster" aria-live="polite"></div>
+    <div class="oa-actions">
+      <a class="btn primary" id="oaOpen">Open in HOCO</a>
+      <button class="btn" id="oaDownload">Download poster</button>
+      <button class="btn" id="oaShare">Share link</button>
+    </div>
+    <details class="oa-disc"><summary>Forecaster discussion</summary><div id="oaText"></div></details>
+  </section>
+</div>
+<div class="oa-toast hidden" id="oaToast" role="status"></div>
+<script type="module" src="outlooks.js?v=1"></script>
+</body>
+</html>
