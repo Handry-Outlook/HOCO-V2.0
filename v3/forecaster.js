@@ -490,8 +490,12 @@ async function hocoFor(day, product) {
 }
 async function hocoGeo(r) {
   if (hocoGeos.has(r.id)) return hocoGeos.get(r.id);
-  const url = r.geojsonPath ? `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(r.geojsonPath)}?alt=media` : r.geojsonUrl;
-  const g = await (await fetch(url)).json(); hocoGeos.set(r.id, g); return g;
+  // Signed geojsonUrl links expire after 7 days, so read by Storage path (taken from the old link if needed).
+  let path = r.geojsonPath;
+  if (!path && r.geojsonUrl) { try { const u = new URL(r.geojsonUrl); path = decodeURIComponent(u.hostname === 'firebasestorage.googleapis.com' ? u.pathname.split('/o/')[1] || '' : u.pathname.split('/').slice(2).join('/')); } catch (e) { /* keep url */ } }
+  const res = await fetch(path ? `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(path)}?alt=media` : r.geojsonUrl);
+  if (!res.ok) throw Error('HOCO map unavailable (' + res.status + ')');
+  const g = await res.json(); hocoGeos.set(r.id, g); return g;
 }
 const issued = (r) => new Date(+String(r.id).replace(/^(AI-)?AUTO-/, '').split('-')[0]);
 async function refreshGuide() {

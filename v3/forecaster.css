@@ -72,8 +72,8 @@
 .fd-sec h2{margin:0;font-size:14px;display:flex;align-items:baseline;justify-content:space-between}
 .fd-sec h2 small{font-weight:500;font-size:12px}
 .fd-note{margin:0;font-size:12.5px;line-height:1.4}
-.fd-presets{display:flex;gap:8px;align-items:end}
-.fd-presets .fd-field{flex:1}
+.fd-presets{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.fd-presets .fd-field{flex:1 1 140px}
 .fd-presets .seg button{padding:0 8px;font-size:12.5px}
 .fd-chips{display:flex;flex-wrap:wrap;gap:5px}
 .fd-chips button{height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--border);background:var(--chip);font-size:12px;font-weight:600}
@@ -97,3 +97,4 @@
   .fd-mapwrap{height:70vh}
   .fd-layers{position:static;width:auto;margin:8px}
 }
+.fd-sec .seg button{flex:1;justify-content:center;padding:0 8px;font-size:13px}
