@@ -1108,7 +1108,7 @@ async function renderAll() {
     clearAiCmp();
     $('empty').classList.remove('hidden'); $('summary').classList.add('hidden'); setNotice(null);
     $('emptyTitle').textContent = isManual() ? 'No manual outlook for this day' : S.product === 'ai' ? 'No AI HOCO runs for this day yet' : 'No runs for this day yet';
-    $('emptyText').textContent = isManual() ? 'Manual outlooks are issued by the forecaster on thunderstorm days, mostly in summer. Traditional and AI HOCO run every hour.' : S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
+    $('emptyText').textContent = isManual() ? 'Manual outlooks are issued by the forecaster on thunderstorm days, mostly in summer. Traditional and AI HOCO update every 3 hours.' : S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
     if (S.archive) setNotice(`Archive · ${dayDate(baseDay())}`, 'Back to today', 'arch');
     $('runSlider').max = 0; $('runTime').textContent = '–'; $('runNote').textContent = ''; $('covers').textContent = '–'; $('runCount').textContent = '0 runs';
     S.current = null; loadSeverityForRun(null, loadToken); setGeo({ type: 'FeatureCollection', features: [] }); Extras.onEmpty(); return;
