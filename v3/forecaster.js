@@ -186,12 +186,13 @@ function unionAll(list) {
 const pieces = (f) => !f ? [] : f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
 function tidyFeatures(list) {
   const by = {}; for (const f of list) (by[f.properties.rank] ||= []).push(f);
-  const merged = {};
+  // Each category you have drawn grows to cover the higher ones; categories you haven't drawn are not invented.
+  const out = []; let carry = null;
   for (let r = 5; r >= 1; r--) {
-    merged[r] = unionAll([...(by[r] || []), ...(merged[r + 1] ? [merged[r + 1]] : [])]);
+    if (!by[r]?.length) continue;
+    const m = unionAll([...by[r], ...(carry ? [carry] : [])]); carry = m;
+    for (const c of pieces(m)) { const p = turf.polygon(c); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank: r } }); }
   }
-  const out = [];
-  for (let r = 1; r <= 5; r++) for (const c of pieces(merged[r])) { const p = turf.polygon(c); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank: r } }); }
   const sev = unionAll(by[0] || []);
   for (const c of pieces(sev)) { const p = turf.polygon(c); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank: 0 } }); }
   return out;
@@ -318,7 +319,8 @@ function checks() {
     const outer = unionAll(cats.filter(f => f.properties.rank === r - 1 || f.properties.rank > r - 1 && f.properties.rank < r));
     let outside = 0, total = 0;
     for (const f of inner) { const a = turf.area(f); total += a; try { const d = outer ? turf.difference(f, outer) : f; outside += d ? turf.area(d) : 0; } catch (e) { /* ignore */ } }
-    if (outside > total * 0.03) add('warn', `${MANUAL_CATS[r].title} sticks out of ${MANUAL_CATS[r - 1].title} (or there is no ${MANUAL_CATS[r - 1].title}). Tidy fixes this.`);
+    if (!outer) add('warn', `There is ${MANUAL_CATS[r].title} but no ${MANUAL_CATS[r - 1].title} around it.`);
+    else if (outside > total * 0.03) add('warn', `${MANUAL_CATS[r].title} sticks out of ${MANUAL_CATS[r - 1].title}. Tidy fixes this.`);
   }
   if (feats.length) { const b = turf.bbox({ type: 'FeatureCollection', features: feats }); if (b[0] < GB_BOX[0] || b[2] > GB_BOX[2] || b[1] < GB_BOX[1] || b[3] > GB_BOX[3]) add('warn', 'Some shapes reach well beyond Great Britain.'); }
   const words = ($('fdText').value.match(/\S+/g) || []).length;
@@ -565,7 +567,7 @@ $('fdKml').onchange = (e) => run('Importing KML', async () => {
 
 // ---------------------------------------------------------------- keyboard
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || $('fdMain').classList.contains('hidden')) return;
+  if (e.target.closest?.('input, textarea, select') || $('fdMain').classList.contains('hidden')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
