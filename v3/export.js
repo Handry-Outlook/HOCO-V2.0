@@ -1741,6 +1741,27 @@ export function initExport(deps) {
     return cols.slice(0, 44);
   }
 
+  // The colours that cover most of the base map (land, sea, the see-through outlook fills over each), so
+  // the GIF palette has exact entries for them instead of snapping to a far-off neighbour.
+  function dominantColors(canvas, n = 64) {
+    const { width: w, height: h } = canvas;
+    if (!w || !h) return [];
+    const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    const buckets = new Map();
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+      const o = (y * w + x) * 4; if (d[o + 3] < 200) continue;
+      const k = ((d[o] >> 3) << 10) | ((d[o + 1] >> 3) << 5) | (d[o + 2] >> 3);
+      const b = buckets.get(k); if (b) { b[0]++; b[1] += d[o]; b[2] += d[o + 1]; b[3] += d[o + 2]; } else buckets.set(k, [1, d[o], d[o + 1], d[o + 2]]);
+    }
+    const out = [];
+    for (const [c, r, g, b] of [...buckets.values()].sort((a, b) => b[0] - a[0])) {
+      const rgb = [Math.round(r / c), Math.round(g / c), Math.round(b / c)];
+      if (out.some((q) => (q[0] - rgb[0]) ** 2 + (q[1] - rgb[1]) ** 2 + (q[2] - rgb[2]) ** 2 < 60)) continue;
+      out.push(rgb); if (out.length >= n) break;
+    }
+    return out.map(([r, g, b]) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''));
+  }
+
   async function renderAnimation(format = 'gif', opts = {}) {
     const run = opts.run || O.run;
     if (!run) throw new Error('No active run to export');
@@ -1942,7 +1963,7 @@ export function initExport(deps) {
     }
 
     // GIF animation encoding
-    const gif = createGifEncoder({ width: W, height: H, paletteColors: buildGifPalette(isDark) });
+    const gif = createGifEncoder({ width: W, height: H, paletteColors: [...buildGifPalette(isDark), ...dominantColors(baseCanvas, 72)] });
     for (let i = 0; i < win.frames.length; i++) {
       const t = win.frames[i];
       const infoFrame = await drawSingleFrame(t, i, win.frames.length);
