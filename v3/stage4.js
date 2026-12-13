@@ -876,10 +876,19 @@ async function openRunVerification() {
 // Manual HOCO: how much of each category's area saw lightning, and how much lightning the outlook caught.
 function renderOutlookVerification(body, run, v, results, region, coverage, d, observedReference) {
   const pct = (x) => x == null ? '–' : (100 * x).toFixed(x < 0.1 ? 1 : 0) + '%';
+  // Typical share of each category's area with a strike within 20 km during the outlook, from the 23 manual
+  // outlooks verifiable against UKWX (Apr–Aug 2026): medians Low 9%, Slight 40%, Enhanced 66%, Moderate 91%,
+  // High 97%; the edges sit halfway between neighbouring categories. This measure saturates near 100%, so it
+  // cannot tell Moderate from High (that is about how severe the storms were): Moderate is never told it
+  // "could have been higher".
+  const TYPICAL = { 1: [0.03, 0.25], 2: [0.25, 0.55], 3: [0.55, 0.80], 4: [0.80, null], 5: [0.90, null] };
+  const MIN_CELLS = 30;   // ~6,700 km²: smaller areas are too few samples to judge
+  const range = ([lo, hi]) => hi == null ? `${Math.round(lo * 100)}%+` : `${Math.round(lo * 100)}–${Math.round(hi * 100)}%`;
   const rows = [1, 2, 3, 4, 5].filter(r => v.cats[r].cells).map(r => {
-    const c = MANUAL_CATS[r], rate = v.cats[r].rate, guide = c.pct / 100, next = MANUAL_CATS[r + 1] ? MANUAL_CATS[r + 1].pct / 100 : 1;
-    const verdict = rate < guide ? 'too high' : rate < next || r === 5 ? 'about right' : 'could have been higher';
-    return `<tr><th scope="row"><span class="mo-cat" style="--mo:${c.color}">${c.title}</span></th><td>${pct(rate)}</td><td>${c.pct}%${r < 5 ? `–${MANUAL_CATS[r + 1].pct}%` : '+'}</td><td>${verdict}</td></tr>`;
+    const c = MANUAL_CATS[r], rate = v.cats[r].rate, [lo, hi] = TYPICAL[r];
+    const verdict = v.cats[r].cells < MIN_CELLS ? '<span class="muted">area too small to judge</span>'
+      : rate < lo ? 'too high' : hi == null || rate < hi ? 'about right' : 'could have been higher';
+    return `<tr><th scope="row"><span class="mo-cat" style="--mo:${c.color}">${c.title}</span></th><td>${pct(rate)}</td><td>${range(TYPICAL[r])}</td><td>${verdict}</td></tr>`;
   }).join('');
   const outside = v.cats[0].cells ? v.cats[0].rate : null;
   body.innerHTML = `<div class="ver-metrics">
@@ -888,8 +897,8 @@ function renderOutlookVerification(body, run, v, results, region, coverage, d, o
       <div><small>Outside the outlook</small><strong>${pct(outside)}</strong><small>of that area saw lightning</small></div>
     </div>
     <p class="lead">${v.captured == null ? 'No lightning was observed in this area.' : v.captured >= 0.8 ? 'Most of the lightning fell inside the outlook.' : v.captured >= 0.5 ? 'More than half of the lightning fell inside the outlook.' : 'Much of the lightning fell outside the outlook.'}</p>
-    ${rows ? `<div class="scroll"><table class="acctable"><thead><tr><th>Category</th><th>Area with lightning</th><th>Guide</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <small class="muted">“Area with lightning” is the share of each category's area that had a strike within 20 km. The guide is the usual chance for that category.</small>` : ''}
+    ${rows ? `<div class="scroll"><table class="acctable"><thead><tr><th>Category</th><th>Area with lightning</th><th>Typical</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <small class="muted">“Area with lightning” is the share of each category's area that had a strike within 20 km during the outlook. “Typical” is what that category usually saw in past manual outlooks (summer 2026). Moderate and High are judged only on the low side: lightning alone cannot show whether storms were severe.</small>` : ''}
     ${results.length ? '<button class="btn primary" id="verMap">Compare map with observed lightning</button>' : ''}
     <small class="muted">${v.cells.toLocaleString()} sampled locations across Great Britain · UKWX observations${coverage < 1 ? ` · ${(coverage * 100).toFixed(2)}% time coverage` : ''}</small>`;
   if ($('verMap')) $('verMap').onclick = () => {
