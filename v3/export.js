@@ -150,6 +150,12 @@ export function initExport(deps) {
   } = deps;
 
   const validRegions = () => (X.REGIONS || []).filter((r) => Number.isFinite(r.west));
+  // Manual HOCO (forecaster outlook): categories instead of percentages, plus severe outlines.
+  const isOutlook = (run) => run?.type === 'outlook';
+  const MCATS = () => X.MANUAL_CATS || {};
+  const outlookTop = (geo) => Math.max(0, ...(geo?.features || []).map((f) => Number(f.properties?.m_rank) || 0));
+  const outlookSevere = (geo) => (geo?.features || []).some((f) => f.properties?.feature_type === 'manual_severe');
+  const outlookCat = (geo) => MCATS()[outlookTop(geo)] || null;
 
   function canonicalRegion(run) {
     const regs = validRegions();
@@ -317,7 +323,7 @@ export function initExport(deps) {
       if (item.geo?.properties?.hoco_layout === 'bands_v2') anyBanded = true;
       for (const f of item.geo?.features || []) {
         if (f.properties?.feature_type === 'polygon') polygons.push(f);
-        else if (f.properties?.feature_type === 'point') points.push(f);
+        else if (f.properties?.feature_type === 'point' || f.properties?.feature_type === 'manual_severe') points.push(f);
       }
     }
     polygons.sort((a, b) => X.riskOf(a.properties) - X.riskOf(b.properties));
@@ -390,6 +396,11 @@ export function initExport(deps) {
             'line-opacity': 0.9,
           },
       }, label);
+    }
+
+    if (O.forecast && !spreadActive && (mergedGeo?.features || []).some((f) => f.properties?.feature_type === 'manual_severe')) {
+      m.addLayer({ id: 'manual-severe', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'manual_severe'],
+        paint: { 'line-color': X.mapIsDark() ? '#f4f6fa' : '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.2, 8, 3.6] } }, label);
     }
 
     if (spreadActive && spreadGeo?.features?.length) {
@@ -767,9 +778,9 @@ export function initExport(deps) {
 
     for (const b of projected) {
       if (b.w < 54 || b.h < 28) continue;
-      const pk = b.it.peak?.risk ?? 0;
-      const band = pk >= 5 ? X.bandFor(pk) : null;
-      const pkTxt = pk >= 5 ? ` · ${Math.round(pk)}%` : singleRegion ? '' : ' · <5%';
+      const pk = b.it.peak?.risk ?? 0, mc = isOutlook(b.it.run) ? outlookCat(b.it.geo) : null;
+      const band = mc ? { fill: mc.color } : pk >= 5 ? X.bandFor(pk) : null;
+      const pkTxt = mc ? ` · ${mc.title}` : pk >= 5 ? ` · ${Math.round(pk)}%` : singleRegion ? '' : ' · <5%';
       const label = `${b.it.region.name.toUpperCase()}${pkTxt}`;
       const textW = ctx.measureText(label).width;
       const hasSwatch = !!band;
@@ -911,7 +922,7 @@ export function initExport(deps) {
     ctx.textBaseline = 'alphabetic';
   }
 
-  function drawLegendStrip(ctx, { W, mapX, mapW, stripY, spreadActive, includeStrikes, includeRadar, sevLevels = [], u }) {
+  function drawLegendStrip(ctx, { W, mapX, mapW, stripY, spreadActive, includeStrikes, includeRadar, sevLevels = [], u, manual = null }) {
     const F = (sz, wt = 700) => `${wt} ${Math.max(10, Math.round(sz * u))}px Inter, system-ui, sans-serif`;
     const isSpread = spreadActive;
     const barH = Math.round(16 * u);
@@ -920,10 +931,10 @@ export function initExport(deps) {
     const showSev = !isSpread && Array.isArray(sevLevels) && sevLevels.length > 0;
     const wideInline = includeStrikes && !includeRadar && W >= 1360;
 
-    const labelStr = isSpread ? 'Spread (pp):' : 'Risk (%):';
+    const labelStr = manual ? 'Category:' : isSpread ? 'Spread (pp):' : 'Risk (%):';
     ctx.font = F(14.5, 700);
     const lblW = Math.ceil(ctx.measureText(labelStr).width) + Math.round(14 * u);
-    const bands = isSpread ? (X.SPREAD_BANDS || []) : X.BANDS;
+    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : X.BANDS;
     const endLabel = isSpread ? '30+' : '100%';
     ctx.font = F(12.5, 600);
     const endCapW = Math.ceil(ctx.measureText(endLabel).width / 2) + Math.round(6 * u);
@@ -942,7 +953,15 @@ export function initExport(deps) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.font = F(12.5, 600);
-    bands.forEach((b, i) => {
+    if (manual) {   // five category swatches with their names, then the severe outline
+      bands.forEach((r, i) => {
+        const cx = barX + i * cellW, c = MCATS()[r];
+        if (c) { ctx.fillStyle = c.color; ctx.fillRect(cx, barTop, cellW + 0.5, barH); }
+        else { ctx.fillStyle = '#ffffff'; ctx.fillRect(cx, barTop, cellW, barH); ctx.strokeStyle = '#111111'; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeRect(cx + 2 * u, barTop + 2 * u, cellW - 4 * u, barH - 4 * u); }
+        ctx.fillStyle = '#0f172a'; ctx.fillText(c ? c.title : 'Severe', cx + cellW / 2, barTop - 5 * u);
+      });
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = Math.max(1.2, 1.3 * u); ctx.strokeRect(barX, barTop, barW, barH);
+    } else bands.forEach((b, i) => {
       const fill = isSpread ? b[1] : b.fill;
       const val = isSpread ? b[0] : b.min;
       const cx = barX + i * cellW;
@@ -962,7 +981,7 @@ export function initExport(deps) {
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = Math.max(1.2, 1.3 * u);
     ctx.strokeRect(barX, barTop, barW, barH);
-    if (!isSpread) {
+    if (!isSpread && !manual) {
       ctx.beginPath();
       ctx.moveTo(barX + barW, barTop - 3.5 * u);
       ctx.lineTo(barX + barW, barTop + barH);
@@ -1091,7 +1110,8 @@ export function initExport(deps) {
         ? `All Available Regions (${items.length})`
         : `${items[0].region.name} · Full Domain`;
 
-    const titleText = spreadActive
+    const manualRun = isOutlook(run), mCat = manualRun ? outlookCat(items[0]?.geo) : null, mSev = manualRun && items.some((it) => outlookSevere(it.geo));
+    const titleText = manualRun ? 'Manual HOCO · Forecaster Thunderstorm Outlook' : spreadActive
       ? 'HOCO Model Spread · Standard Deviation Across Fields (pp)'
       : hazards4
         ? '4-Panel Severe Hazard Breakdown · Lightning within 20 km (%)'
@@ -1101,7 +1121,7 @@ export function initExport(deps) {
             ? 'AI HOCO Thunderstorm Outlook · Lightning within 20 km (%)'
             : 'HOCO Thunderstorm Outlook · Lightning within 20 km (%)';
 
-    const typeTag = run.type === 'timing' && run.ownerId
+    const typeTag = manualRun ? `MANUAL HOCO v${run.manual?.version || 1}${run.manual?.forecaster ? ` · ${run.manual.forecaster}` : ''}` : run.type === 'timing' && run.ownerId
       ? 'MANUAL HOURCAST HOCO'
       : (X.runLabel ? X.runLabel(run) : (X.TYPE_LABEL?.[run.type] || 'HOCO'));
     const dayPrefix = run.type === 'timing'
@@ -1112,14 +1132,14 @@ export function initExport(deps) {
     const validStr = run.type === 'timing' && run.windowValidity
       ? `${dayPrefix}  Valid: ${fmtUtc(st)} – ${fmtUtc(en)} (${run.windowValidity})`
       : `${dayPrefix}  Valid: ${st && en ? `${fmtUtc(st)} – ${fmtUtc(en)}` : '–'}`;
-    const initStr = `Init: ${cr ? fmtUtc(cr) : '–'}  ${typeTag}${X.S.archive ? '  ARCHIVE' : ''}`;
+    const initStr = `${manualRun ? 'Issued' : 'Init'}: ${cr ? fmtUtc(cr) : '–'}  ${typeTag}${X.S.archive ? '  ARCHIVE' : ''}`;
 
     const peakParts = items
       .map((it) => `${it.region.name}: ${it.peak?.risk >= 5 ? Math.round(it.peak.risk) + '%' : '<5%'}`)
       .join('  ·  ');
 
     // Never mention external radar/strike data providers on exported media
-    const microParts = [`Peak: ${peakParts}`];
+    const microParts = [manualRun ? `Top category: ${mCat ? mCat.title : '–'}${mSev ? ' · severe weather possible (black outline)' : ''}` : `Peak: ${peakParts}`];
     if (!spreadActive && includeSeverity && sevLevels.length) {
       const maxSev = Math.max(...sevLevels);
       const hzLabels = formatHazards([...new Set(items.flatMap((it) => it.run?.severity?.hazards || []))], maxSev);
@@ -1149,6 +1169,7 @@ export function initExport(deps) {
     return {
       W, H, u, F, isStory, topPad, mapX, mapY, mapW, mapH, tickBandH, legendH,
       spreadActive, multiRegion, domainTag, titleText, validStr, initStr, microLeft, microRight, metaWrapped,
+      manual: manualRun ? { severe: mSev } : null,
     };
   }
 
@@ -1324,6 +1345,7 @@ export function initExport(deps) {
         includeRadar,
         sevLevels,
         u,
+        manual: layout.manual,
       });
     }
   }
@@ -1456,6 +1478,7 @@ export function initExport(deps) {
         includeRadar,
         sevLevels,
         u,
+        manual: layout.manual,
       });
     }
   }
@@ -1614,9 +1637,14 @@ export function initExport(deps) {
     };
 
     for (const f of mergedGeo.features) {
+      if (f.properties?.feature_type === 'manual_severe' && f.geometry) {
+        ctx.strokeStyle = isDark ? '#f4f6fa' : '#111111'; ctx.lineWidth = outWidth * 1.3; ctx.globalAlpha = 1;
+        strokeRings(f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates.flat() : null);
+        continue;
+      }
       if (f.properties?.feature_type !== 'polygon' || !f.geometry) continue;
       if (outlinesMode) {
-        ctx.strokeStyle = f.properties.fill || X.bandFor?.(X.riskOf?.(f.properties))?.fill || '#0f172a';
+        ctx.strokeStyle = f.properties.m_color || f.properties.fill || X.bandFor?.(X.riskOf?.(f.properties))?.fill || '#0f172a';
         ctx.lineWidth = outWidth;
         ctx.globalAlpha = 0.95;
       } else {
@@ -1685,6 +1713,7 @@ export function initExport(deps) {
       isDark ? '#2a3340' : '#f4f5f0',
     ];
     for (const b of X.BANDS || []) cols.push(b.fill);
+    for (const c of Object.values(MCATS())) cols.push(c.color);
     for (const [sc] of STRIKE_CLASSES || []) cols.push(sc);
     for (let i = 0; i < (OPERATIONAL?.length || 0); i += 2) cols.push(OPERATIONAL[i]);
     cols.push('#d97706', '#dc2626', '#7e22ce');
@@ -1916,11 +1945,14 @@ export function initExport(deps) {
 
   function geoPolygonsToKml(geo) {
     return (geo?.features || [])
-      .filter((f) => f.properties?.feature_type === 'polygon' && (f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon'))
+      .filter((f) => (f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe') && (f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon'))
       .map((f) => {
+        const manualF = f.properties.m_rank != null || f.properties.feature_type === 'manual_severe';
         const risk = X.riskOf(f.properties), b = X.bandFor(risk), idx = Math.max(0, X.BANDS.indexOf(b));
+        const name = manualF ? (f.properties.feature_type === 'manual_severe' ? 'Severe' : MCATS()[f.properties.m_rank]?.title || 'Outlook') : X.bandLabel(b);
+        const style = manualF ? (f.properties.feature_type === 'manual_severe' ? 'msev' : `m${f.properties.m_rank}`) : `b${idx}`;
         const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-        return polys.map((p) => `<Placemark><name>${xe(X.bandLabel(b))}</name><styleUrl>#b${idx}</styleUrl><Polygon><tessellate>1</tessellate>${p.map((ring, k) => `<${k ? 'innerBoundaryIs' : 'outerBoundaryIs'}><LinearRing><coordinates>${ring.map((c) => `${c[0]},${c[1]},0`).join(' ')}</coordinates></LinearRing></${k ? 'innerBoundaryIs' : 'outerBoundaryIs'}>`).join('')}</Polygon></Placemark>`).join('');
+        return polys.map((p) => `<Placemark><name>${xe(name)}</name><styleUrl>#${style}</styleUrl><Polygon><tessellate>1</tessellate>${p.map((ring, k) => `<${k ? 'innerBoundaryIs' : 'outerBoundaryIs'}><LinearRing><coordinates>${ring.map((c) => `${c[0]},${c[1]},0`).join(' ')}</coordinates></LinearRing></${k ? 'innerBoundaryIs' : 'outerBoundaryIs'}>`).join('')}</Polygon></Placemark>`).join('');
       }).join('');
   }
 
@@ -1929,7 +1961,9 @@ export function initExport(deps) {
     const { items, mergedSevGeo, sevGeos } = data;
     const st = X.startOf(run), en = X.endOf(run);
     const styles = X.BANDS.map((b, i) => `<Style id="b${i}"><LineStyle><color>${kmlColor(b.fill, 'ff')}</color><width>1</width></LineStyle><PolyStyle><color>${kmlColor(b.fill)}</color></PolyStyle></Style>`).join('')
-      + `<Style id="bbox"><LineStyle><color>ff2d1b0f</color><width>2.5</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>`;
+      + `<Style id="bbox"><LineStyle><color>ff2d1b0f</color><width>2.5</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>`
+      + (isOutlook(run) ? Object.entries(MCATS()).map(([r, c]) => `<Style id="m${r}"><LineStyle><color>${kmlColor(c.color, 'ff')}</color><width>1.5</width></LineStyle><PolyStyle><color>${kmlColor(c.color)}</color></PolyStyle></Style>`).join('')
+        + `<Style id="msev"><LineStyle><color>ff111111</color><width>3</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>` : '');
 
     const body = items.length > 1
       ? items.map((it) => `<Folder><name>${xe(it.region.name)}</name>${geoPolygonsToKml(it.geo)}</Folder>`).join('')
@@ -1943,7 +1977,7 @@ export function initExport(deps) {
 
     const regTitle = items.length > 1 ? `All Regions (${items.map((i) => i.region.name).join(', ')})` : items[0].region.name;
     const validDesc = run.windowValidity || (st && en ? `${X.dayName(st)} ${fmtLocal(st)} – ${X.dayName(en)} ${fmtLocal(en)}` : '');
-    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${run.type === 'timing' ? 'Hourcast' : 'HOCO'} ${xe(regTitle)} ${st ? X.dayDate(st) : ''}</name><description>Chance of lightning within 20 km. Valid ${xe(validDesc)}. Handry Outlook HOCO.</description>${styles}${body}${sevFolder}${hazardFolders}${bboxFolder}</Document></kml>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${run.type === 'timing' ? 'Hourcast' : isOutlook(run) ? 'Manual HOCO' : 'HOCO'} ${xe(isOutlook(run) ? 'Great Britain' : regTitle)} ${st ? X.dayDate(st) : ''}</name><description>${isOutlook(run) ? `Forecaster thunderstorm outlook (v${run.manual?.version || 1}): Low, Slight, Enhanced, Moderate, High; black outline = severe weather possible.` : 'Chance of lightning within 20 km.'} Valid ${xe(validDesc)}. Handry Outlook HOCO.</description>${styles}${body}${sevFolder}${hazardFolders}${bboxFolder}</Document></kml>`;
   }
 
   async function download(blob, name) {
@@ -1968,7 +2002,7 @@ export function initExport(deps) {
     if (run.type === 'timing') {
       return `Hourcast-${scope}-${st ? st.toISOString().slice(0, 16).replace(':', '') : 'run'}`;
     }
-    return `HOCO-${scope}-${st ? `${st.getFullYear()}${pad(st.getMonth() + 1)}${pad(st.getDate())}` : 'run'}`;
+    return `${isOutlook(run) ? `ManualHOCO-v${run.manual?.version || 1}` : 'HOCO'}-${scope}-${st ? `${st.getFullYear()}${pad(st.getMonth() + 1)}${pad(st.getDate())}` : 'run'}`;
   }
 
   let dlgGen = 0;
@@ -2084,7 +2118,7 @@ export function initExport(deps) {
       d.innerHTML = `<section class="dialog exdlg" role="dialog" aria-modal="true" aria-label="Export chart">
         <div class="rowbetween"><h2>Export chart</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
         <div class="expreview">
-          <div class="rowbetween"><b>${run.type === 'timing' ? 'Hourcast' : run.type === 'ai' ? 'AI HOCO Outlook' : 'HOCO Thunderstorm Outlook'}</b><span class="exscope">${esc(extentLabel)}</span></div>
+          <div class="rowbetween"><b>${run.type === 'timing' ? 'Hourcast' : run.type === 'ai' ? 'AI HOCO Outlook' : isOutlook(run) ? `Manual HOCO · v${run.manual?.version || 1}` : 'HOCO Thunderstorm Outlook'}</b><span class="exscope">${esc(extentLabel)}</span></div>
           <span>${esc(run.windowValidity || (st && en ? `${X.dayName(st)} ${X.hhmm(st)} – ${X.dayName(en)} ${X.hhmm(en)}` : ''))}</span>
           ${regionChips}
         </div>
