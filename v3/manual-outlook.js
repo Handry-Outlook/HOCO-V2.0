@@ -21,7 +21,7 @@ export const manualRegion = (id) => id === 'England' || id === 'Scotland';
 export const GENWEATHER_CONFIG = { apiKey: 'AIzaSyD2lgPAtAYksA4guBCITLq_4RkBpavcXjs', authDomain: 'genweather-f9a45.firebaseapp.com', projectId: 'genweather-f9a45',
   storageBucket: 'genweather-f9a45.firebasestorage.app', messagingSenderId: '682497500954', appId: '1:682497500954:web:54c400f45cd9b8b6cf2ea3' };
 const REST = 'https://firestore.googleapis.com/v1/projects/genweather-f9a45/databases/(default)/documents/forecasts_v2';
-const LIST_FIELDS = ['validFrom', 'validTo', 'issueVersion', 'isActive', 'isDraft', 'maxRiskRank', 'issuedAt', 'updatedAt', 'forecaster'];
+const LIST_FIELDS = ['validFrom', 'validTo', 'issueVersion', 'isActive', 'isDraft', 'maxRiskRank', 'issuedAt', 'updatedAt', 'forecaster', 'posterUrl', 'posterUpdatedAt'];
 const LIST_KEY = 'hocoManualList';
 
 // validFrom/validTo are UK clock times ("2026-08-30T06:00"); read them as Europe/London whatever the viewer's zone.
@@ -71,7 +71,8 @@ export function createManualOutlook({ onChange }) {
   const norm = (docId, f) => ({
     docId, validFrom: f.validFrom || null, validTo: f.validTo || null, version: Number(f.issueVersion) || 1,
     active: f.isActive !== false && !f.isDraft, maxRank: Number(f.maxRiskRank) || 0,
-    issuedAt: f.issuedAt || null, updatedAt: f.updatedAt || f.issuedAt || null, forecaster: f.forecaster || ''
+    issuedAt: f.issuedAt || null, updatedAt: f.updatedAt || f.issuedAt || null, forecaster: f.forecaster || '',
+    posterUrl: f.posterUrl && (!f.updatedAt || !f.posterUpdatedAt || f.posterUpdatedAt >= f.updatedAt) ? f.posterUrl : null   // stale after a correction
   });
   const saveList = () => { try { localStorage.setItem(LIST_KEY, JSON.stringify([...recs.values()].map(({ description, geoJSON, ...r }) => r))); } catch (e) { /* full */ } };
 
@@ -124,7 +125,7 @@ export function createManualOutlook({ onChange }) {
     const made = asDate(r.issuedAt) || from;
     return { id: 'MO-' + r.docId, docId: r.docId, type: 'outlook', status: 'completed', region: 'GB',
       createdAt: made, validFrom: from && { toDate: () => from }, validTo: to && { toDate: () => to },
-      manual: { day: outlookDay(r), version: r.version, maxRank: r.maxRank, forecaster: r.forecaster, updatedAt: asDate(r.updatedAt) } };
+      manual: { day: outlookDay(r), version: r.version, maxRank: r.maxRank, forecaster: r.forecaster, updatedAt: asDate(r.updatedAt), posterUrl: r.posterUrl || null } };
   };
   // All published versions as runs (sorted later by issue time, like other runs).
   const runs = () => [...recs.values()].filter(r => (r.active || previews.has(r.docId)) && r.validFrom).map(toRun).filter(r => r.validFrom);

@@ -74,58 +74,162 @@ const thumbs = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: '300px' });
 
-// ------------------------------------------------------------------ one outlook
-const posters = new Map();
-function posterFor(run) {
-  if (!posters.has(run.id)) posters.set(run.id, manual.geo(run).then(g => renderPoster({
-    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version,
-    geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
-  })).catch(e => { posters.delete(run.id); throw e; }));
-  return posters.get(run.id);
-}
+// ------------------------------------------------------------------ one outlook: map, lightning, radar
+const fmt = (d, o = {}) => d.toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...o });
+const hm = (d) => d.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
 const linkFor = (run) => new URL(`./?region=England&outlook=${encodeURIComponent(run.docId)}`, location.href).href;
 function discussionHtml(text) {
   return String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('') || '<p class="muted">No written discussion with this outlook.</p>';
 }
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const D = { map: null, ready: null, run: null, versions: [], strikes: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
+let obs = null;   // radar + strike helpers, shared with the main HOCO page (loaded on first use)
+const obsHelpers = () => obs ??= import('./extras.js?v=39');
+const STEP = 5 * 60000;
+
+function ensureMap() {
+  if (D.ready) return D.ready;
+  const dark = document.documentElement.dataset.theme === 'dark';
+  D.map = new mapboxgl.Map({ container: 'oaMap', style: dark ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11', center: [-2.5, 54.4], zoom: 4.6, attributionControl: true });
+  D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
+  D.ready = new Promise(ok => D.map.on('load', () => {
+    const m = D.map, label = m.getStyle().layers.find(l => l.type === 'symbol')?.id;
+    m.addSource('o', { type: 'geojson', data: EMPTY });
+    m.addLayer({ id: 'o-fill', type: 'fill', source: 'o', filter: ['==', ['get', 'feature_type'], 'polygon'], paint: { 'fill-color': ['get', 'm_color'], 'fill-opacity': 0.45 } }, label);
+    m.addLayer({ id: 'o-line', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'polygon'], paint: { 'line-color': ['get', 'm_color'], 'line-width': 1.4 } }, label);
+    m.addLayer({ id: 'o-sev', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'manual_severe'], paint: { 'line-color': dark ? '#f4f6fa' : '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.2, 8, 3.6] } }, label);
+    m.on('moveend', () => { if ($('oaLayRadar').checked) drawRadar(); });
+    // tap/hover: which category is here
+    const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+    m.on('mousemove', 'o-fill', (e) => { const f = e.features.sort((a, b) => b.properties.m_rank - a.properties.m_rank)[0]; const c = MANUAL_CATS[f.properties.m_rank]; pop.setLngLat(e.lngLat).setHTML(`<b>${c.title}</b><br><small>${c.text}</small>`).addTo(m); });
+    m.on('mouseleave', 'o-fill', () => pop.remove());
+    ok();
+  }));
+  return D.ready;
+}
+function setOutlookVisible() { const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
+
+// time slider over the outlook's window (up to now)
+function setupTime() {
+  D.t0 = D.run.validFrom.toDate().getTime(); D.t1 = Math.min(D.run.validTo.toDate().getTime() + 60000, Math.floor(Date.now() / STEP) * STEP);
+  const sl = $('oaSlider'); sl.max = Math.max(1, Math.round((D.t1 - D.t0) / STEP)); sl.value = sl.max; D.t = D.t1;
+  updateTimeUi();
+}
+function timeVisible() { const on = ($('oaLayStrikes').checked || $('oaLayRadar').checked) && D.t1 > D.t0; $('oaTime').classList.toggle('hidden', !on); return on; }
+function updateTimeUi() {
+  $('oaTLabel').textContent = D.t >= D.t1 ? `Whole period to ${hm(new Date(D.t1))}` : fmt(new Date(D.t));
+  if (D.t1 <= D.t0) $('oaTLabel').textContent = 'Not started yet';
+}
+async function drawStrikes() {
+  const m = D.map, on = $('oaLayStrikes').checked && D.t1 > D.t0;
+  const src = m.getSource('strikes');
+  if (!on) { src?.setData(EMPTY); $('oaTInfo').textContent = ''; return; }
+  const h = await obsHelpers(), tok = D.tok;
+  if (!D.strikes) { $('oaTInfo').textContent = 'Loading lightning…'; D.strikes = await h.loadStrikes(D.t0, D.t1); if (tok !== D.tok) return; }
+  const g = h.strikeFeatures(D.strikes, D.t, D.t0);
+  if (!m.getSource('strikes')) { m.addSource('strikes', { type: 'geojson', data: g }); m.addLayer(h.strikeLayer('strikes')); }
+  else m.getSource('strikes').setData(g);
+  $('oaTInfo').textContent = `${g.features.length.toLocaleString()} strikes · newest gold`;
+}
+async function drawRadar() {
+  const m = D.map, h = await obsHelpers();
+  if (!$('oaLayRadar').checked) { if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'none'); return; }
+  if (!D.radar) { D.radar = h.newRadarState('oa-radar'); D.radar.add = (coords, map, st) => h.addCanvasRadar(coords, map, st, map.getLayer('o-line') ? 'o-line' : undefined, 0.8); }
+  if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'visible');
+  await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => { if (msg) $('oaTInfo').textContent = msg; });
+}
+async function redrawObs() { if (!D.run) return; timeVisible(); await Promise.all([drawStrikes(), drawRadar()]); }
+$('oaSlider').oninput = (e) => { stopPlay(); D.t = D.t0 + +e.target.value * STEP; updateTimeUi(); redrawObs(); };
+function stopPlay() { if (D.playing) { clearInterval(D.playing); D.playing = null; $('oaPlay').textContent = '▶'; $('oaPlay').setAttribute('aria-label', 'Play'); } }
+$('oaPlay').onclick = () => {
+  if (D.playing) return stopPlay();
+  if (D.t >= D.t1) D.t = D.t0;
+  $('oaPlay').textContent = '❚❚'; $('oaPlay').setAttribute('aria-label', 'Pause');
+  D.playing = setInterval(() => {
+    D.t = Math.min(D.t1, D.t + 3 * STEP); $('oaSlider').value = Math.round((D.t - D.t0) / STEP); updateTimeUi(); redrawObs();
+    if (D.t >= D.t1) stopPlay();
+  }, 450);
+};
+$('oaLayOutlook').onchange = setOutlookVisible;
+$('oaLayStrikes').onchange = redrawObs;
+$('oaLayRadar').onchange = () => { if ($('oaLayRadar').checked && D.t >= D.t1) { D.t = D.t1 - STEP; $('oaSlider').value = Math.round((D.t - D.t0) / STEP); updateTimeUi(); } redrawObs(); };
+
 async function showVersion(run) {
-  st.open.run = run;
-  const c = MANUAL_CATS[run.manual.maxRank];
-  $('oaViewTitle').textContent = `${dayText(run.manual.day, { year: 'numeric' })} · ${c ? c.title : 'Outlook'}`;
-  $('oaViewSub').textContent = `v${run.manual.version} · issued ${timeText(run.createdAt)}${run.manual.forecaster ? ` · ${run.manual.forecaster}` : ''}`;
+  stopPlay(); D.run = run; D.strikes = null; D.tok++;
+  const c = MANUAL_CATS[run.manual.maxRank], from = run.validFrom.toDate(), to = run.validTo.toDate();
+  $('oaDTitle').textContent = `${dayText(run.manual.day, { year: 'numeric' })} · ${c ? c.title : 'Outlook'}`;
+  $('oaDSub').textContent = `v${run.manual.version}${D.versions.length > 1 ? ` of ${D.versions.length}` : ''} · issued ${fmt(run.createdAt)}`;
   $('oaVersions').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === run.id)));
   $('oaOpen').href = linkFor(run);
-  $('oaPoster').innerHTML = '<span class="muted">Drawing the poster…</span>';
+  $('oaFacts').innerHTML = `<div><dt>Top category</dt><dd><span class="mo-cat" style="--mo:${c ? c.color : '#94a3b8'}">${c ? c.title : '–'}</span></dd></div>
+    <div><dt>Valid</dt><dd>${fmt(from)} – ${fmt(to)}</dd></div><div><dt>Issued</dt><dd>${fmt(run.createdAt)} · v${run.manual.version}</dd></div>
+    ${run.manual.forecaster ? `<div><dt>Forecaster</dt><dd>${esc(run.manual.forecaster)}</dd></div>` : ''}`;
   $('oaText').innerHTML = '<p class="muted">Loading…</p>';
-  manual.full(run.docId).then(r => { if (st.open?.run === run) $('oaText').innerHTML = discussionHtml(r.description); }).catch(() => {});
-  try {
-    const cnv = await posterFor(run);
-    if (st.open?.run === run) $('oaPoster').innerHTML = `<img src="${cnv.toDataURL('image/jpeg', 0.88)}" alt="Poster: ${esc($('oaViewTitle').textContent)}">`;
-  } catch (e) { if (st.open?.run === run) $('oaPoster').innerHTML = `<span class="muted">Could not draw the poster (${esc(e.message)}).</span>`; }
+  manual.full(run.docId).then(r => { if (D.run === run) $('oaText').innerHTML = discussionHtml(r.description); }).catch(() => {});
+  await ensureMap();
+  const g = await manual.geo(run); if (D.run !== run) return;
+  D.map.getSource('o').setData(g);
+  const pts = g.features.flatMap(f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0]))).flat();
+  if (pts.length) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); D.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 40, maxZoom: 7, duration: 0 }); }
+  if (D.radar) D.radar.key = '';
+  setupTime(); redrawObs();
 }
 function openDay(k, wantId) {
   const versions = days().find(([d]) => d === k)?.[1]; if (!versions) return;
-  st.open = { day: k, versions, run: null };
-  $('oaVersions').innerHTML = versions.length > 1 ? versions.map(r => { const c = MANUAL_CATS[r.manual.maxRank]; return `<button data-id="${r.id}" aria-pressed="false"><b>v${r.manual.version}</b><span style="background:${c ? c.color : '#94a3b8'}"></span><small>${r.createdAt.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}</small></button>`; }).join('') : '';
-  $('oaView').classList.remove('hidden'); document.body.style.overflow = 'hidden';
-  showVersion(versions.find(r => r.docId === wantId) || versions.at(-1));
+  D.versions = versions;
+  $('oaVersions').innerHTML = versions.length > 1 ? versions.map(r => { const c = MANUAL_CATS[r.manual.maxRank]; return `<button data-id="${r.id}" aria-pressed="false"><b>v${r.manual.version}</b><span style="background:${c ? c.color : '#94a3b8'}"></span><small>${hm(r.createdAt)}</small></button>`; }).join('') : '';
+  document.body.classList.add('oa-detail-open'); $('oaDetail').classList.remove('hidden');
+  const run = versions.find(r => r.docId === wantId) || versions.at(-1);
   const u = new URL(location.href); u.searchParams.set('day', k); history.replaceState(null, '', u);
-  $('oaClose').focus();
+  showVersion(run).then(() => D.map?.resize());
+  $('oaBack').focus();
 }
-function closeView() {
-  st.open = null; $('oaView').classList.add('hidden'); document.body.style.overflow = '';
+function closeDetail() {
+  stopPlay(); D.run = null; document.body.classList.remove('oa-detail-open'); $('oaDetail').classList.add('hidden');
   const u = new URL(location.href); u.searchParams.delete('day'); history.replaceState(null, '', u);
 }
-$('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) showVersion(st.open.versions.find(r => r.id === b.dataset.id)); };
-$('oaClose').onclick = closeView;
-$('oaView').onclick = (e) => { if (e.target === $('oaView')) closeView(); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && st.open) closeView(); });
-$('oaDownload').onclick = async () => {
-  const run = st.open?.run; if (!run) return;
-  try { const c = await posterFor(run), a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `ManualHOCO-${run.manual.day}-v${run.manual.version}-poster.png`; a.click(); }
-  catch (e) { toast('Could not draw the poster'); }
+$('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) showVersion(D.versions.find(r => r.id === b.dataset.id)); };
+$('oaBack').onclick = closeDetail;
+$('oaKey').innerHTML = Object.values(MANUAL_CATS).map(c => `<span><i style="background:${c.color}"></i>${c.title}</span>`).join('') + '<span><i class="sev"></i>Severe</span>';
+
+// poster: a saved one if the forecaster published it from the Forecast Desk, otherwise drawn here
+const posters = new Map();
+function posterFor(run, scale) {
+  const key = run.id + '|' + scale;
+  if (!posters.has(key)) posters.set(key, manual.geo(run).then(g => renderPoster({
+    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale,
+    geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
+  })).catch(e => { posters.delete(key); throw e; }));
+  return posters.get(key);
+}
+$('oaPosterBtn').onclick = async () => {
+  const run = D.run; if (!run) return;
+  $('oaPTitle').textContent = `Poster · ${$('oaDTitle').textContent} · v${run.manual.version}`;
+  $('oaPosterView').classList.remove('hidden'); $('oaPClose').focus();
+  if (run.manual.posterUrl) { $('oaPoster').innerHTML = `<img src="${esc(run.manual.posterUrl)}" alt="Poster">`; return; }
+  $('oaPoster').innerHTML = '<span class="muted">Drawing the poster…</span>';
+  try { const c = await posterFor(run, 0.25); if (D.run === run) $('oaPoster').innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.9)}" alt="Poster">`; }
+  catch (e) { $('oaPoster').innerHTML = `<span class="muted">Could not draw the poster (${esc(e.message)}).</span>`; }
 };
+const closePoster = () => $('oaPosterView').classList.add('hidden');
+$('oaPClose').onclick = closePoster;
+$('oaPosterView').onclick = (e) => { if (e.target === $('oaPosterView')) closePoster(); };
+$('oaDownload').onclick = async () => {
+  const run = D.run; if (!run) return;
+  const name = `ManualHOCO-${run.manual.day}-v${run.manual.version}-poster.png`;
+  try {
+    const a = document.createElement('a'); a.download = name;
+    if (run.manual.posterUrl) { a.href = URL.createObjectURL(await (await fetch(run.manual.posterUrl)).blob()); }
+    else { toast('Drawing full-size poster…'); a.href = (await posterFor(run, 0.5)).toDataURL('image/png'); }
+    a.click();
+  } catch (e) { toast('Could not prepare the poster'); }
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('oaPosterView').classList.contains('hidden')) closePoster(); else if (D.run) closeDetail();
+});
 $('oaShare').onclick = async () => {
-  const run = st.open?.run; if (!run) return;
+  const run = D.run; if (!run) return;
   const url = linkFor(run), c = MANUAL_CATS[run.manual.maxRank], text = `Manual HOCO thunderstorm outlook · ${c ? c.title + ' · ' : ''}${dayText(run.manual.day)} · v${run.manual.version}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'HOCO', text, url }); } catch (e) { /* cancelled */ } }
   else { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } }

@@ -11,7 +11,7 @@
 <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
 <link rel="stylesheet" href="styles.css?v=13">
-<link rel="stylesheet" href="outlooks.css?v=1">
+<link rel="stylesheet" href="outlooks.css?v=2">
 </head>
 <body class="oa-body">
 <header class="oa-top">
@@ -29,24 +29,49 @@
 
 <main class="oa-main" id="oaMain" aria-busy="true"></main>
 
-<!-- one outlook: poster, versions, actions -->
-<div class="oa-view hidden" id="oaView" role="dialog" aria-modal="true" aria-labelledby="oaViewTitle">
+<!-- one outlook: interactive map with lightning and radar, details, versions -->
+<section class="oa-detail hidden" id="oaDetail" aria-labelledby="oaDTitle">
+  <header class="oa-dhead">
+    <button class="btn" id="oaBack" aria-label="Back to all outlooks">←</button>
+    <div class="oa-dtitle"><h2 id="oaDTitle"></h2><small class="muted" id="oaDSub"></small></div>
+    <div class="oa-dacts">
+      <a class="btn" id="oaOpen" title="Open in HOCO">Open in HOCO</a>
+      <button class="btn" id="oaPosterBtn">Poster</button>
+      <button class="btn primary" id="oaShare">Share</button>
+    </div>
+  </header>
+  <div class="oa-versions" id="oaVersions" role="group" aria-label="Version"></div>
+  <div class="oa-dbody">
+    <div class="oa-mapwrap">
+      <div id="oaMap" aria-label="Outlook map"></div>
+      <div class="oa-layers card" role="group" aria-label="Map layers">
+        <label><input type="checkbox" class="switch" id="oaLayOutlook" checked><span>Outlook</span></label>
+        <label><input type="checkbox" class="switch" id="oaLayStrikes" checked><span>Lightning</span></label>
+        <label><input type="checkbox" class="switch" id="oaLayRadar"><span>Radar</span></label>
+      </div>
+      <div class="oa-time card hidden" id="oaTime">
+        <button class="btn icon" id="oaPlay" aria-label="Play">▶</button>
+        <input type="range" id="oaSlider" min="0" max="1" step="1" value="1" aria-label="Time">
+        <span class="oa-tlabel"><b id="oaTLabel">–</b><small id="oaTInfo"></small></span>
+      </div>
+    </div>
+    <aside class="oa-side">
+      <dl class="oa-facts" id="oaFacts"></dl>
+      <div class="oa-key" id="oaKey"></div>
+      <h3>Forecaster discussion</h3>
+      <div class="oa-text" id="oaText"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- poster, on demand -->
+<div class="oa-view hidden" id="oaPosterView" role="dialog" aria-modal="true" aria-label="Poster">
   <section class="oa-panel">
-    <div class="oa-panel-head">
-      <div><h2 id="oaViewTitle"></h2><small class="muted" id="oaViewSub"></small></div>
-      <button class="btn icon" id="oaClose" aria-label="Close">✕</button>
-    </div>
-    <div class="oa-versions" id="oaVersions" role="group" aria-label="Version"></div>
+    <div class="oa-panel-head"><b id="oaPTitle">Poster</b><span><button class="btn" id="oaDownload">Download</button> <button class="btn icon" id="oaPClose" aria-label="Close">✕</button></span></div>
     <div class="oa-poster" id="oaPoster" aria-live="polite"></div>
-    <div class="oa-actions">
-      <a class="btn primary" id="oaOpen">Open in HOCO</a>
-      <button class="btn" id="oaDownload">Download poster</button>
-      <button class="btn" id="oaShare">Share link</button>
-    </div>
-    <details class="oa-disc"><summary>Forecaster discussion</summary><div id="oaText"></div></details>
   </section>
 </div>
 <div class="oa-toast hidden" id="oaToast" role="status"></div>
-<script type="module" src="outlooks.js?v=1"></script>
+<script type="module" src="outlooks.js?v=2"></script>
 </body>
 </html>
