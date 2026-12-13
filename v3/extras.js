@@ -253,7 +253,8 @@ function strikeClick(e) {
 // 'run': only the chosen forecast's own period, with that forecast fixed underneath.
 const loadMode = () => { try { return localStorage.getItem('hocoObsMode') === 'last24' ? 'last24' : 'run'; } catch (e) { return 'run'; } };
 O.mode = loadMode(); O.tempRun = false;
-const effMode = () => (O.mode === 'run' || O.tempRun || X.S.custom || X.S.timing) ? 'run' : 'last24';
+const isOutlook = () => O.run?.type === 'outlook';   // Manual HOCO: always the outlook's own period
+const effMode = () => (O.mode === 'run' || O.tempRun || X.S.custom || X.S.timing || isOutlook()) ? 'run' : 'last24';
 function obsRange(run) {
   if (effMode() === 'last24') {
     // archive day: that day's outlook, 06:00 to 06:00 the next morning; live: the past 24 hours
@@ -307,7 +308,7 @@ function syncObs() {
   [$('obsSlider'), $('obsPlay'), $('obsNow')].forEach(e => e.disabled = false);
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
-  const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing; } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
+  const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
   if (fresh || atEnd || O.t < O.t0 || O.t > O.tNow) O.t = O.tNow;
   const sl = $('obsSlider'); sl.min = 0; sl.max = Math.max(1, Math.round((O.t1 - O.t0) / RADAR_STEP));
   const nowPct = Math.min(100, (O.tNow - O.t0) / Math.max(1, O.t1 - O.t0) * 100);
@@ -860,6 +861,14 @@ export function onShown(run, geo, prev) {
   if (place && !placeMarker) setPlace(place, false); else renderPlace();
   renderChange(run, geo, prev);
   O.strikeData = null; syncObs();
+}
+// Manual HOCO outlook on the map: radar and strikes for its period, without the place / change texts
+// (those are written for modelled percentages).
+export function onShownOutlook(run) {
+  O.tempRun = true; if (O.hocoId !== undefined) O.hocoId = null; ++hocoTok; changeTok++;
+  lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox();
+  document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden'));
+  O.run = run; O.strikeData = null; syncObs();
 }
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again
