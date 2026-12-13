@@ -1121,3 +1121,7 @@ body.manual-active .mo-key{display:flex}
   .ctrls #productInfo{width:40px;height:40px;border-radius:12px;background:var(--surface);box-shadow:var(--shadow);border:1px solid var(--border);display:grid;place-items:center}
   .ctrls #productInfo span{width:17px;height:17px;font-size:12px}
 }
+@media (max-width:640px){
+  /* the archive date is already in the summary banner; keep the calendar button compact */
+  .datebtn.arch #dateLabel{display:none}
+}

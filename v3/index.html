@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=12">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -221,7 +221,7 @@ const PLACES = [['London',51.51,-0.13],['Brighton',50.82,-0.14],['Southampton',5
 
 // ---------- state ----------
 let Tools = { onRuns() {}, signedOut() {}, openTab() {} };
-let Extras = { onShown() {}, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
+let Extras = { onShown() {}, onShownOutlook() {}, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
 let Stage4 = { canInstall: () => false, renderAds() {}, startTutorial() {}, openSettings() {}, openAccuracy() {}, install() {}, openEmbed() {}, openUpgrade() {}, openApi() {}, openEurope() {}, openCompare() {}, openHazardSplit() {}, renderSettings() {}, comparing: () => false, loadTo() {}, installBanner() {} };
 const SET_DEFAULTS = { outlines: true, severity: true, mapStyle: 'default', opacity: 1, radarOpacity: 0.85, region: '', changed: true, palette: 'standard', strikesDefault: false, notifyRuns: true };
 const SETTINGS = (() => { try { const s = { ...SET_DEFAULTS, ...JSON.parse(localStorage.getItem('hocoSettings') || '{}') }; if (s.mapStyle === 'standard' && !s.styleV2) s.mapStyle = 'default'; return s; } catch (e) { return { ...SET_DEFAULTS }; } })();
@@ -363,7 +363,13 @@ function applySettings(s, patch) {
 media.addEventListener?.('change', () => S.theme === 'auto' && applyTheme());
 $('themeBtn').onclick = () => setTheme(effTheme() === 'dark' ? 'light' : 'dark');
 { const mq = matchMedia('(max-width:640px)'), tb = $('themeBtn'), nav = document.querySelector('.topbar nav'), home = $('searchBtn').nextSibling;
-  const place = () => { if (mq.matches) $('ctrlsBox').appendChild(tb); else nav.insertBefore(tb, $('searchBtn').nextSibling); }; place(); mq.addEventListener?.('change', place); }
+  // Phones: the top bar has room for the region, the four products and Tools/account only, so search,
+  // product info and the theme switch move into the map controls column.
+  const sb = $('searchBtn'), pi = $('productInfo'), seg = document.querySelector('.topbar .type'), box = $('ctrlsBox');
+  const place = () => {
+    if (mq.matches) { box.prepend(pi); box.prepend(sb); box.appendChild(tb); }
+    else { nav.insertBefore(sb, nav.firstElementChild.nextSibling); nav.insertBefore(tb, sb.nextSibling); seg.appendChild(pi); }
+  }; place(); mq.addEventListener?.('change', place); }
 applyTheme(true);
 ['legendBar'].forEach(id => $(id).innerHTML = BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join(''));
 
@@ -1121,7 +1127,7 @@ async function renderAll() {
   try {
     const g = await fetchGeo(run); if (tok !== loadToken) return;
     S.current = run; setGeo(g); loadSeverityForRun(run, tok);
-    if (run.type === 'outlook') { Extras.onEmpty(); clearAiCmp(); renderProc(); await renderManualSummary(run, runs, i); if (tok !== loadToken) return; }
+    if (run.type === 'outlook') { Extras.onShownOutlook(run); clearAiCmp(); renderProc(); await renderManualSummary(run, runs, i); if (tok !== loadToken) return; }
     else { Extras.onShown(run, g, i > 0 ? runs[i - 1] : null); renderAiCmp(run, g); renderProc(); S.peaks[run.id] = renderSummaryPeak(g); }
     const u = new URL(location.href); u.search = '';
     if (EMBED) { u.searchParams.set('embed', '1'); ['theme', 'layers'].forEach(k => params.get(k) && u.searchParams.set(k, params.get(k))); }
@@ -1399,7 +1405,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=36').then((m) => {
+import('./extras.js?v=37').then((m) => {
   m.initExtras({ baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
