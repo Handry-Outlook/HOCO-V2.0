@@ -135,8 +135,8 @@ function setRank(r) {
   const sel = draw.getSelected().features.filter(f => /Polygon/.test(f.geometry.type));
   if (sel.length) { sel.forEach(f => { draw.setFeatureProperty(f.id, 'rank', r); draw.setFeatureProperty(f.id, 'color', colorOf(r)); }); setFeatures(features()); toast(`Changed to ${r ? MANUAL_CATS[r].title : 'severe outline'}`); }
 }
-$('fdCats').innerHTML = [1, 2, 3, 4, 5].map(r => `<button class="fd-cat" data-rank="${r}" style="--c:${MANUAL_CATS[r].color}" aria-pressed="false" title="${MANUAL_CATS[r].title} (${r})">${MANUAL_CATS[r].short}<kbd>${r}</kbd></button>`).join('') +
-  `<button class="fd-cat" data-rank="0" aria-pressed="false" title="Severe outline (S): severe weather possible">SEVERE<kbd>S</kbd></button>`;
+$('fdCats').innerHTML = [1, 2, 3, 4, 5].map(r => `<button class="fd-cat" data-rank="${r}" style="--c:${MANUAL_CATS[r].color}" aria-pressed="false" title="${MANUAL_CATS[r].title} (key ${r})">${MANUAL_CATS[r].short}</button>`).join('') +
+  `<button class="fd-cat" data-rank="0" aria-pressed="false" title="Severe outline (key S): severe weather possible">SEVERE</button>`;
 $('fdCats').onclick = (e) => { const b = e.target.closest('[data-rank]'); if (b) setRank(+b.dataset.rank); };
 markRank(S.rank);
 $('fdKey').innerHTML = [1, 2, 3, 4, 5].map(r => `<span><i style="background:${MANUAL_CATS[r].color}"></i>${MANUAL_CATS[r].title}</span>`).join('') + `<span><i style="border:2.5px solid currentColor"></i>Severe</span><span><i style="border:2px dashed currentColor"></i>Previous version</span>`;
@@ -470,7 +470,7 @@ async function hocoFor(day, product) {
   const key = day + '|' + product; if (hocoRuns.has(key)) return hocoRuns.get(key);
   const prefix = product === 'ai' ? 'AI-AUTO-' : 'AUTO-', start = Date.parse(day + 'T00:00:00Z') - 3 * 864e5, end = Math.min(Date.now(), Date.parse(day + 'T00:00:00Z') + 1.5 * 864e5);
   const refv = s => ({ referenceValue: `projects/hoco-3b23e/databases/(default)/documents/hoco_requests/${s}` });
-  const body = { structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'type', 'status', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo'].map(fieldPath => ({ fieldPath })) },
+  const body = { structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'type', 'status', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo', 'startTime'].map(fieldPath => ({ fieldPath })) },
     where: { compositeFilter: { op: 'AND', filters: [{ fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } },
       { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: refv(prefix + start) } }, { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: refv(prefix + end) } }] } },
     orderBy: [{ field: { fieldPath: '__name__' } }], limit: 1000 } };
@@ -478,9 +478,12 @@ async function hocoFor(day, product) {
   const rows = (await res.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...Object.fromEntries(Object.entries(x.document.fields || {}).map(([k, v]) => [k, hocoVal(v)])) }));
   const best = {};
   for (const r of rows) {
-    if (r.status !== 'completed' || !(r.geojsonPath || r.geojsonUrl) || !r.validFrom) continue;
+    // older runs have no validFrom field, only startTime "DD/MM/YYYY HH:MM" (UTC)
+    const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(r.startTime || '');
+    const start = r.validFrom ? new Date(r.validFrom) : m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5])) : null;
+    if (r.status !== 'completed' || !(r.geojsonPath || r.geojsonUrl) || !start) continue;
     const reg = String(r.region || '').startsWith('Scotland') ? 'Scotland' : /^(England|UK)/.test(r.region || 'UK') ? 'England' : null; if (!reg) continue;
-    if (ukDayKey(new Date(r.validFrom)) !== day) continue;
+    if (ukDayKey(start) !== day) continue;
     if (!best[reg] || r.id > best[reg].id) best[reg] = r;     // ids carry the issue time
   }
   const out = Object.values(best); hocoRuns.set(key, out); return out;
