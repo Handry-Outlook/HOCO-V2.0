@@ -1,7 +1,7 @@
 // Poster for a manual outlook: the old Forecast Desk's category template with the map and times.
 // Improvement over the old tool: the map is drawn by a hidden Mapbox map at full poster resolution
 // (no Static API, so no URL-length limit and no simplified shapes).
-import { layerOutlook } from './outlook-geom.js?v=1';
+import { layerOutlook } from './outlook-geom.js?v=2';
 const GB = [[-8.6, 49.7], [2.1, 59.2]];
 const TEMPLATE = (rank) => `https://raw.githubusercontent.com/Handry-Outlook/Thunderstorms/main/assets/${['low', 'low', 'slight', 'enhanced', 'moderate', 'high'][rank] || 'low'}_risk.png`;
 const MAP_FRAME = { x: 3245, y: 2, width: 3876, height: 5016, radius: 42 };
@@ -49,7 +49,7 @@ async function mapImage(mapboxgl, geo, cats, width, height) {
 async function drawMap(mapboxgl, geo, cats, width, height) {
   const map = await hiddenMap(mapboxgl, width, height);
   {
-    const layered = layerOutlook(geo.features.map(f => ({ geometry: f.geometry, rank: f.properties.rank || 0 })));   // one colour per place, severe last
+    const layered = await layerOutlook(geo.features.map(f => ({ geometry: f.geometry, rank: f.properties.rank || 0 })));   // one colour per place, severe last
     const fc = { type: 'FeatureCollection', features: layered.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.rank, c: f.rank ? cats[f.rank].color : '#111111' } })) };
     map.getSource('o').setData(fc);
     // GB framing, widened to whatever the outlook covers

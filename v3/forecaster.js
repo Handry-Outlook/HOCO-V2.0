@@ -5,9 +5,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebas
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
-import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=4";
+import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
-import { renderPoster } from "./forecaster-poster.js?v=3";
+import { renderPoster } from "./forecaster-poster.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.

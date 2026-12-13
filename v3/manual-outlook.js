@@ -7,7 +7,7 @@
 // Each published version is one "run" of its day, so the run slider steps through v1, v2, …
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getFirestore, collection, query, where, onSnapshot, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { layerOutlook } from "./outlook-geom.js?v=1";
+import { layerOutlook } from "./outlook-geom.js?v=2";
 
 export const MANUAL_CATS = {
   1: { short: 'LOW', title: 'Low', color: '#67c6ac', pct: 5, text: 'Isolated thunderstorms possible.' },
@@ -155,7 +155,7 @@ export function createManualOutlook({ onChange }) {
       raw.push({ geometry: f.geometry, rank: isSevere(p) ? 0 : rankOf(p) });
     }
     // one colour per place: each category without the parts covered by higher ones; severe last (on top)
-    const feats = layerOutlook(raw.filter(f => f.rank === 0 || MANUAL_CATS[f.rank])).map(({ geometry, rank }) => rank === 0
+    const feats = (await layerOutlook(raw.filter(f => f.rank === 0 || MANUAL_CATS[f.rank]))).map(({ geometry, rank }) => rank === 0
       ? { type: 'Feature', geometry, properties: { feature_type: 'manual_severe', m_severe: true, m_rank: 0 } }
       : { type: 'Feature', geometry, properties: { feature_type: 'polygon', risk: MANUAL_CATS[rank].pct, m_rank: rank, m_color: MANUAL_CATS[rank].color, m_label: MANUAL_CATS[rank].title } });
     const g = { type: 'FeatureCollection', properties: { manual_outlook: true }, features: feats };
