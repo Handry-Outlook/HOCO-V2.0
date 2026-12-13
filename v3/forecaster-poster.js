@@ -24,7 +24,9 @@ async function mapImage(mapboxgl, geo, cats, width, height) {
   document.body.append(box);
   const map = new mapboxgl.Map({ container: box, style: STYLE, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
   try {
-    await new Promise((ok, fail) => { map.once('load', ok); map.once('error', e => fail(e.error || Error('Map failed'))); setTimeout(() => fail(Error('Map timed out')), 25000); });
+    // the poster style has a layer the map warns about; only a missing load is a real failure
+    map.on('error', (e) => console.warn('Poster map:', e.error?.message || e));
+    await new Promise((ok, fail) => { map.once('load', ok); setTimeout(() => fail(Error('Poster map timed out')), 25000); });
     const fc = { type: 'FeatureCollection', features: geo.features.map(f => ({ ...f, properties: { ...f.properties, c: f.properties.rank ? cats[f.properties.rank].color : '#111111' } })) };
     map.addSource('o', { type: 'geojson', data: fc });
     const label = map.getStyle().layers.find(l => l.type === 'symbol')?.id;

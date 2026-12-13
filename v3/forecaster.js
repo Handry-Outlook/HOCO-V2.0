@@ -7,7 +7,7 @@ import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, add
 import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=3";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
-import { renderPoster } from "./forecaster-poster.js?v=1";
+import { renderPoster } from "./forecaster-poster.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
@@ -22,7 +22,7 @@ const CAT_LABEL = { 0: 'SEVERE', 1: '1 Low', 2: '2 Slight', 3: '3 Enhanced', 4: 
 const colorOf = (rank) => rank ? MANUAL_CATS[rank].color : SEVERE_COLOR;
 const HOCO_THRESHOLDS = [[1, 5], [2, 15], [3, 30], [4, 45], [5, 60]];
 const SECTIONS = ['Synopsis', 'Setup', 'Environment', 'Timing', 'Hazards', 'Impacts', 'Confidence', 'Key messages'];
-const GB_BOX = [-12, 48, 4, 62];
+const GB_BOX = [-14, 47.5, 6, 62.5];   // GB with the seas and the HOCO England/Scotland boxes
 const AUTOSAVE = 'hocoDeskAutosave';
 const pad = (n) => String(n).padStart(2, '0');
 const ukFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -85,7 +85,7 @@ map.addControl(draw);
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 map.on('load', () => {
-  const below = 'gl-draw-polygon-fill-inactive.cold';
+  const below = 'fd-fill.cold';   // HOCO guidance goes under the drawing
   map.addSource('guide', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'guide-fill', type: 'fill', source: 'guide', paint: { 'fill-color': ['coalesce', ['get', 'fill'], '#94a3b8'], 'fill-opacity': 0.5 } }, map.getLayer(below) ? below : undefined);
   map.addSource('prev', { type: 'geojson', data: EMPTY });
