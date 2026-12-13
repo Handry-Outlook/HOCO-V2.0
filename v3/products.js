@@ -8,6 +8,10 @@ export const PRODUCTS = {
     label: 'AI HOCO',
     detail: 'Uses learned weights and calibration based on past lightning observations for the full forecast period.'
   },
+  outlook: {
+    label: 'Manual',
+    detail: 'The forecaster\'s own outlook for England and Scotland, issued by hand on thunderstorm days.'
+  },
   timing: {
     label: 'Hourcast',
     detail: 'Uses time-specific model guidance to forecast lightning in individual windows. Germany, Poland, the Baltics and France use the Traditional outlook as their basis.'

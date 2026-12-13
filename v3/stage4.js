@@ -1,7 +1,11 @@
 // HOCO v3 account side: settings, compare maps (+ load a run into a map), accuracy, AI HOCO status,
 // upgrade requests, API access, install, tutorial, embed code, Europe map, ad spaces.
 import { HAZARD_PANELS, SEVERITY_LEVELS, hazardSeverityGeo, severityAt, syncSeverityLayers } from './severity.js?v=4';
-import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=2';
+import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=3';
+import { MANUAL_CATS, manualRegion } from './manual-outlook.js?v=3';
+// Manual HOCO outlooks: categories (5/15/30/45/60% on their map) instead of percentages
+const isOutlook = (r) => r?.type === 'outlook';
+const catOf = (v) => v >= 60 ? 5 : v >= 45 ? 4 : v >= 30 ? 3 : v >= 15 ? 2 : v >= 5 ? 1 : 0;
 
 let X;
 const $ = (id) => document.getElementById(id);
@@ -97,11 +101,11 @@ export function openSettings() {
 // ------------------------------------------------------------------ compare maps: 1-4 maps side by side, 2 with swipe, or 4-panel severe hazards
 const C = { panes: [], hourcast: new Map(), days: [], maps: [], marks: [], link: true, syncing: false, day: 0, mode: 'side', split: 0.5, hazards: null };
 const typeLabel = (r) => (r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
-const typeCls = (r) => ({ timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man' }[r?.type] || 'man');
-const runDay = (r) => { const s = r && X.startOf(r); if (!s) return null; const t = X.baseDay(); const d = Math.round((new Date(s).setHours(0, 0, 0, 0) - t) / 864e5); return d >= 0 && d <= 2 ? d : null; };
+const typeCls = (r) => ({ timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
+const runDay = (r) => { const s = r && (r.manual?.day ? new Date(r.manual.day + 'T12:00:00') : X.startOf(r)); if (!s) return null; const t = X.baseDay(); const d = Math.round((new Date(s).setHours(0, 0, 0, 0) - t) / 864e5); return d >= 0 && d <= 2 ? d : null; };
 function ensembles() { const me = X.auth?.currentUser?.uid; return X.S.runs.filter(r => r.type === 'human-mimic' && (r.userId === me || r.public) && r.cancelled !== true).slice(0, 12); }
 const extra = new Map();   // runs loaded from Tools › Runs that are not in the normal lists (archive, manual)
-const findRun = (id) => { if (!id) return null; for (const t of ['automated', 'ai']) for (let d = 0; d < 3; d++) { const r = X.runsFor(d, t).find(x => x.id === id); if (r) return r; } return C.hourcast.get(id) || extra.get(id) || X.S.runs.find(r => r.id === id) || null; };
+const findRun = (id) => { if (!id) return null; for (const t of ['automated', 'ai', 'outlook']) for (let d = 0; d < 3; d++) { const r = X.runsFor(d, t).find(x => x.id === id); if (r) return r; } return C.hourcast.get(id) || extra.get(id) || X.S.runs.find(r => r.id === id) || null; };
 // ------------------------------------------------------------------ radar and lightning on the compare maps (one shared time)
 const RAD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 12 19 5"/><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7a5 5 0 1 0 5 5"/></svg>';
 const BOLT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
@@ -261,8 +265,10 @@ export function openCompare(n = 2, sel) {
   if (sel) C.panes = sel.slice(0, 4);
   else if (!comparing() || C.panes.length !== n) {
     const day = X.S.day; C.day = day;
-    C.panes = (n === 4 ? [latest(0, 'automated'), latest(1, 'automated'), latest(2, 'automated'), latest(day, 'ai') || prev(day, 'automated')]
-      : [latest(day, 'automated'), latest(day, 'ai') || prev(day, 'automated')]).slice(0, n).filter(Boolean);
+    const man = X.S.product === 'manual' && latest(day, 'outlook');   // Manual HOCO next to Traditional and AI
+    C.panes = (man ? [man, latest(day, 'automated'), latest(day, 'ai'), prev(day, 'outlook') || prev(day, 'automated')]
+      : n === 4 ? [latest(0, 'automated'), latest(1, 'automated'), latest(2, 'automated'), latest(day, 'ai') || prev(day, 'automated')]
+      : [latest(day, 'automated'), latest(day, 'ai') || prev(day, 'automated')]).filter(Boolean).slice(0, n);
   }
   C.view = hazardInitialBounds(null);
   drawCompare();
@@ -326,10 +332,10 @@ function paneHead(i) {
     return `<div class="cx-chip cx-ver-label"><b>${esc(label)}</b></div>
       <div class="cx-stat" id="cxStat${i}" aria-live="polite"></div>`;
   }
-  const r = findRun(C.panes[i]), c = r && X.created(r), d = runDay(r), list = r && (r.type === 'automated' || r.type === 'ai') && d != null ? X.runsFor(d, r.type) : [], latest = list.at(-1)?.id === r?.id;
+  const r = findRun(C.panes[i]), c = r && X.created(r), d = runDay(r), list = r && ['automated', 'ai', 'outlook'].includes(r.type) && d != null ? X.runsFor(d, r.type) : [], latest = list.at(-1)?.id === r?.id;
   return `<div class="cx-chip"><span class="cx-num">${i + 1}</span>
     <button class="cx-pick" data-pick="${i}" aria-haspopup="menu" aria-label="Change the run on map ${i + 1}"><span class="cx-tag ${typeCls(r)}">${esc(typeLabel(r))}</span>
-      <span class="cx-when"><b>${c ? X.hhmm(c) : '–'}</b><small>${r?.windowLabel ? esc(r.windowLabel) : d != null ? `Day ${d}` : c ? X.dayDate(c) : ''}${latest ? ' · latest' : ''}</small></span>${CHEV}</button>
+      <span class="cx-when"><b>${isOutlook(r) ? `v${r.manual.version}` : c ? X.hhmm(c) : '–'}</b><small>${r?.windowLabel ? esc(r.windowLabel) : d != null ? `Day ${d}` : c ? X.dayDate(c) : ''}${latest ? ' · latest' : ''}</small></span>${CHEV}</button>
     ${C.panes.length > 1 ? `<button class="cx-x" data-rm="${i}" aria-label="Remove map ${i + 1}" title="Remove this map">✕</button>` : ''}</div>
     <div class="cx-stat" id="cxStat${i}" aria-live="polite">Loading…</div>`;
 }
@@ -451,11 +457,12 @@ function wireSwipe() {
 function openMenu(i, btn) {
   const menu = $('cxMenu'), cur = C.panes[i], r0 = findRun(cur);
   let day = runDay(r0) ?? C.day;
-  let product = ['automated','ai','timing'].includes(r0?.type) ? r0.type : X.S.timing ? 'timing' : 'automated';
+  let product = ['automated','ai','timing','outlook'].includes(r0?.type) ? r0.type : X.S.timing ? 'timing' : 'automated';
+  const productList = manualRegion(X.S.region) ? ['outlook', 'automated', 'ai', 'timing'] : ['automated', 'ai', 'timing'];
   let menuRequest = 0;
   const row = (r, label) => {
-    const c = X.created(r), pk = X.S.peaks?.[r.id];
-    return `<button class="cx-row" role="menuitemradio" data-run="${esc(r.id)}" aria-checked="${r.id === cur}"><b>${c ? X.hhmm(c) : '–'}</b><span>${esc(label || (c ? X.dayDate(c) : ''))}</span><em>${pk != null ? (pk >= 5 ? Math.round(pk) + '%' : '<5%') : ''}</em></button>`;
+    const c = X.created(r), pk = X.S.peaks?.[r.id], mc = isOutlook(r) ? MANUAL_CATS[r.manual.maxRank] : null;
+    return `<button class="cx-row" role="menuitemradio" data-run="${esc(r.id)}" aria-checked="${r.id === cur}"><b>${c ? X.hhmm(c) : '–'}</b><span>${esc(mc ? `v${r.manual.version}${label === 'Latest' ? ' · latest' : ''}` : label || (c ? X.dayDate(c) : ''))}</span><em>${mc ? mc.short : pk != null ? (pk >= 5 ? Math.round(pk) + '%' : '<5%') : ''}</em></button>`;
   };
   const draw = () => {
     const token = ++menuRequest;
@@ -463,10 +470,10 @@ function openMenu(i, btn) {
     const source = hourly ? X.runsFor(day,'automated').filter(hasHourcast).slice().reverse() : [];
     const candidates = hourly ? [] : X.runsFor(day,product).slice().reverse();
     const localWindows = hourly ? [...C.hourcast.values()].filter(r => runDay(r) === day || r.id === cur) : [];
-    const saved = !hourly ? ensembles() : [];
+    const saved = !hourly && product !== 'outlook' ? ensembles() : [];
     menu.innerHTML = `<div class="cx-mhead"><b>${i < C.panes.length ? `Map ${i + 1}` : 'Add a map'}</b><div class="seg" role="group" aria-label="Forecast day">${[0,1,2].map(d => `<button data-mday="${d}" aria-pressed="${d === day}">Day ${d}</button>`).join('')}</div></div>
       <div class="cx-mbody">
-        <div class="product-choices" role="group" aria-label="Forecast product">${productButtons('cx-product', product)}</div>
+        <div class="product-choices" role="group" aria-label="Forecast product">${productButtons('cx-product', product, productList)}</div>
         ${source.length ? `<div class="cx-window-pick"><label class="field"><span class="kicker">Hourcast run</span><select data-hourcast-run>${source.map((r,n) => `<option value="${n}" ${r.id === r0?.sourceRunId ? 'selected' : ''}>${esc(X.hhmm(X.created(r)) + ' · ' + X.dayDate(X.created(r)))}</option>`).join('')}</select></label><div data-hourcast-window role="status"></div></div>` : ''}
         ${localWindows.length ? `<div class="cx-grp"><span class="kicker">Open Hourcast windows</span>${localWindows.map(r => row(r, r.windowValidity)).join('')}</div>` : ''}
         ${candidates.map((r,n) => row(r,n === 0 ? 'Latest' : X.dayDate(X.created(r)))).join('')}
@@ -555,6 +562,8 @@ function addPaneLayers(m, reference) {
   m.addLayer({ id: reference ? 'hoco-hindcast-contours' : 'hoco-line', type: 'line', source: 'hoco',
     filter: ['==', ['get', 'feature_type'], reference ? 'contour' : 'polygon'],
     paint: { 'line-color': 'rgba(16,34,56,0.45)', 'line-width': 0.6 } }, label);
+  if (!reference) m.addLayer({ id: 'manual-severe', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'manual_severe'],
+    paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2, 8, 3.2] } }, label);
   try { m.addSource('cx-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
     m.addLayer({ id: 'cx-coast', type: 'line', source: 'cx-ref', 'source-layer': 'water', paint: { 'line-color': 'rgba(15,27,45,0.55)', 'line-width': 0.7 } }, label);
     m.addLayer({ id: 'cx-borders', type: 'line', source: 'cx-ref', 'source-layer': 'admin', filter: ['all', ['<=', ['get', 'admin_level'], 1], ['==', ['get', 'maritime'], 'false']], paint: { 'line-color': 'rgba(15,27,45,0.5)', 'line-width': 0.8, 'line-dasharray': [2, 1] } }, label); } catch (e) { /* outlines are optional */ }
@@ -627,7 +636,7 @@ async function loadPane(i) {
     syncSeverityLayers(m, sevGeo, !!(X.severityOn ? X.severityOn() : true));
     paneSev[i] = run?.severity || null;
     if (!observed) {
-      m.setPaintProperty('hoco-fill', 'fill-opacity', Math.min(1, (g?.properties?.hoco_layout === 'bands_v2' ? 0.7 : 0.32) * getSettings().opacity));
+      m.setPaintProperty('hoco-fill', 'fill-opacity', Math.min(1, (g?.properties?.manual_outlook ? 0.5 : g?.properties?.hoco_layout === 'bands_v2' ? 0.7 : 0.32) * getSettings().opacity));
       paneStat[i] = X.peakOf(g);
     }
     C.panes.forEach((_, j) => renderStat(j));
@@ -676,11 +685,19 @@ function renderStat(i, here) {
   }
   if (!pk) return;
   const run = findRun(C.panes[i]), s = run && X.startOf(run), e = run && X.endOf(run);
-  if (here) { el.innerHTML = `<b>${pctTxt(here.v[i])}</b><span>here</span>${i > 0 ? delta(here.v[i], here.v[0]) : ''}`; el.classList.add('here'); return; }
+  if (isOutlook(run)) {   // categories: no percentages and no percentage-point differences
+    const c = MANUAL_CATS[catOf(here ? here.v[i] : pk.risk)], sev = paneGeo[i]?.features?.some(f => f.properties?.feature_type === 'manual_severe');
+    el.classList.toggle('here', !!here);
+    el.innerHTML = here ? `<b>${c ? c.short : 'NONE'}</b><span>${c ? c.title : 'outside the outlook'} here</span>`
+      : `<b>${c ? c.short : '–'}</b><span>${c ? `${c.title} · top category` : 'no area'}</span>${sev ? '<span class="sev-pill l2">SEVERE</span>' : ''}<small>v${run.manual.version}${run.manual.forecaster ? ` · ${esc(run.manual.forecaster)}` : ''} · ${s ? `${X.dayName(s)} ${X.hhmm(s)} – ${X.dayName(e)} ${X.hhmm(e)}` : ''}</small>`;
+    return;
+  }
+  const noDelta = isOutlook(findRun(C.panes[0]));
+  if (here) { el.innerHTML = `<b>${pctTxt(here.v[i])}</b><span>here</span>${i > 0 && !noDelta ? delta(here.v[i], here.v[0]) : ''}`; el.classList.add('here'); return; }
   el.classList.remove('here');
   const sev = paneSev[i];
   const sevTag = sev && sev.maxLevel >= 1 ? `<span class="sev-pill l${sev.maxLevel}">L${sev.maxLevel}</span>` : '';
-  el.innerHTML = `<b>${pctTxt(pk.risk)}</b><span>peak${pk.lat != null && pk.risk >= 5 ? ` near ${esc(X.nearestPlace(pk.lat, pk.lon))}` : ''}</span>${sevTag}${i > 0 ? delta(pk.risk, paneStat[0]?.risk) : ''}<small>${run?.windowValidity ? esc(run.windowValidity) : s ? `${X.dayName(s)} ${X.hhmm(s)} – ${X.dayName(e)} ${X.hhmm(e)}` : ''}</small>`;
+  el.innerHTML = `<b>${pctTxt(pk.risk)}</b><span>peak${pk.lat != null && pk.risk >= 5 ? ` near ${esc(X.nearestPlace(pk.lat, pk.lon))}` : ''}</span>${sevTag}${i > 0 && !noDelta ? delta(pk.risk, paneStat[0]?.risk) : ''}<small>${run?.windowValidity ? esc(run.windowValidity) : s ? `${X.dayName(s)} ${X.hhmm(s)} – ${X.dayName(e)} ${X.hhmm(e)}` : ''}</small>`;
 }
 function paneProbe(i, ll) {
   if (C.hazards) {
@@ -727,7 +744,7 @@ async function openRunVerification() {
   const run = X.S.custom || X.S.current;
   if (!run) { X.toast('Select a forecast to verify.'); return; }
   const opener = document.activeElement;
-  const region = X.REGIONS.find(r => r.id === run.region) || (run.region === 'UK'
+  const region = X.REGIONS.find(r => r.id === run.region) || (run.region === 'GB' ? { west: -11, east: 2.5, south: 49.5, north: 61 } : null) || (run.region === 'UK'
     ? { west: -11, east: 3, south: 49, north: 61 }
     : X.REGIONS.find(r => r.id === X.S.region));
   const windows = run.type === 'timing' ? X.hourcastRuns().filter(w => w.sourceRunId === run.sourceRunId) : [];
@@ -758,7 +775,7 @@ async function openRunVerification() {
     const start = X.startOf(maps[0])?.getTime();
     let end = X.endOf(maps.at(-1))?.getTime();
     // Automated full-period forecasts publish their end as the last included minute.
-    if (['automated', 'ai'].includes(run.type) && new Date(end).getUTCMinutes() === 59) end += 60_000;
+    if (['automated', 'ai', 'outlook'].includes(run.type) && new Date(end).getUTCMinutes() === 59) end += 60_000;
     body.textContent = 'Loading verification…';
     const status = message => { if (!closed && !signal.aborted && body.isConnected) body.textContent = message; };
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 48 * 3600_000 ||
@@ -773,7 +790,7 @@ async function openRunVerification() {
     }
     let timeout;
     try {
-      const { OBSERVATION_DELAY, loadObservations, verifyMap, combinedVerification, observedReference } = await import('./run-verification.js?v=7');
+      const { OBSERVATION_DELAY, loadObservations, verifyMap, verifyOutlook, combinedVerification, observedReference } = await import('./run-verification.js?v=8');
       if (Date.now() < end + OBSERVATION_DELAY) {
         status('Verification is available after the forecast period ends and lightning observations have arrived.');
         return;
@@ -803,6 +820,7 @@ async function openRunVerification() {
         results.push(...batch);
       }
       if (closed || signal.aborted || !body.isConnected) return;
+      if (isOutlook(run)) { renderOutlookVerification(body, run, verifyOutlook(results[0].entry.geo, region, points), results, region, coverage, d, observedReference); return; }
       const score = all ? combinedVerification(results.map(result => result.score)) : results[0].score;
       const entries = results.map(result => result.entry).filter(entry => entry.coverage >= 0.95);
       const pct = value => (100 * value).toFixed(1) + '%';
@@ -851,6 +869,31 @@ async function openRunVerification() {
   }
   if (scope) scope.onchange = load;
   await load();
+}
+// Manual HOCO: how much of each category's area saw lightning, and how much lightning the outlook caught.
+function renderOutlookVerification(body, run, v, results, region, coverage, d, observedReference) {
+  const pct = (x) => x == null ? '–' : (100 * x).toFixed(x < 0.1 ? 1 : 0) + '%';
+  const rows = [1, 2, 3, 4, 5].filter(r => v.cats[r].cells).map(r => {
+    const c = MANUAL_CATS[r], rate = v.cats[r].rate, guide = c.pct / 100, next = MANUAL_CATS[r + 1] ? MANUAL_CATS[r + 1].pct / 100 : 1;
+    const verdict = rate >= guide && rate < next ? 'about right' : rate < guide ? 'too high' : 'could have been higher';
+    return `<tr><th scope="row"><span class="mo-cat" style="--mo:${c.color}">${c.title}</span></th><td>${pct(rate)}</td><td>${c.pct}%${r < 5 ? `–${MANUAL_CATS[r + 1].pct}%` : '+'}</td><td>${verdict}</td></tr>`;
+  }).join('');
+  const outside = v.cats[0].cells ? v.cats[0].rate : null;
+  body.innerHTML = `<div class="ver-metrics">
+      <div><small>Lightning inside the outlook</small><strong>${pct(v.captured)}</strong><small>Low or higher</small></div>
+      <div><small>… inside Slight or higher</small><strong>${pct(v.capturedSlight)}</strong></div>
+      <div><small>Outside the outlook</small><strong>${pct(outside)}</strong><small>of that area saw lightning</small></div>
+    </div>
+    <p class="lead">${v.captured == null ? 'No lightning was observed in this area.' : v.captured >= 0.8 ? 'Most of the lightning fell inside the outlook.' : v.captured >= 0.5 ? 'More than half of the lightning fell inside the outlook.' : 'Much of the lightning fell outside the outlook.'}</p>
+    ${rows ? `<div class="scroll"><table class="acctable"><thead><tr><th>Category</th><th>Area with lightning</th><th>Guide</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <small class="muted">“Area with lightning” is the share of each category's area that had a strike within 20 km. The guide is the usual chance for that category.</small>` : ''}
+    ${results.length ? '<button class="btn primary" id="verMap">Compare map with observed lightning</button>' : ''}
+    <small class="muted">${v.cells.toLocaleString()} sampled locations across Great Britain · UKWX observations${coverage < 1 ? ` · ${(coverage * 100).toFixed(2)}% time coverage` : ''}</small>`;
+  if ($('verMap')) $('verMap').onclick = () => {
+    d.classList.add('hidden');
+    showVerificationMap(results.map(r => r.entry), 0, region, observedReference, () => { d.classList.remove('hidden'); $('verMap')?.focus(); });
+    $('cmpBack')?.focus();
+  };
 }
 // Normalize both ML reliability arrays ([{ forecast, observed, weight }]) and live curve arrays into { f, o, c, lo } bins
 function normRelBins(src) {

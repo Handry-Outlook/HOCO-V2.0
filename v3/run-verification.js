@@ -396,6 +396,36 @@ export function verifyMap(geo, region, observations) {
   };
 }
 
+// Manual HOCO outlooks have categories, not percentages (their map carries 5/15/30/45/60 for Low…High).
+// Score each category by how much of its area saw lightning within 20 km, and how much of the observed
+// lightning fell inside the outlook at all.
+const outlookRank = p => p >= 0.6 ? 5 : p >= 0.45 ? 4 : p >= 0.3 ? 3 : p >= 0.15 ? 2 : p >= 0.05 ? 1 : 0;
+export function verifyOutlook(geo, region, observations) {
+  const forecast = forecastIndex(geo);
+  const { west, east, south, north } = region;
+  const observedRiskAt = observationLookup(region, observations);
+  const step = SAMPLE_KM / 111.195;
+  const cats = Array.from({ length: 6 }, () => ({ cells: 0, observed: 0 }));
+  let cells = 0, hits = 0;
+  for (let lat = south + step / 2; lat < north; lat += step) {
+    const lonStep = step / Math.cos(lat * RAD);
+    for (let lon = west + lonStep / 2; lon < east; lon += lonStep) {
+      const risk = observedRiskAt(lon, lat);
+      if (risk === null) continue;
+      const rank = outlookRank(probabilityAt(forecast, lon, lat)), observed = risk / 100;
+      cats[rank].cells++; cats[rank].observed += observed; cells++; hits += observed;
+    }
+  }
+  if (!cells) throw Error('This map falls outside HOCO’s supported lightning verification area.');
+  const inside = (min) => cats.slice(min).reduce((s, c) => s + c.observed, 0);
+  return {
+    cells, observed: hits / cells,
+    cats: cats.map(c => ({ cells: c.cells, rate: c.cells ? c.observed / c.cells : null })),
+    captured: hits ? inside(1) / hits : null,          // share of lightning inside Low or higher
+    capturedSlight: hits ? inside(2) / hits : null     // … inside Slight or higher
+  };
+}
+
 export function combinedVerification(scores) {
   const cells = scores.reduce((sum, score) => sum + score.cells, 0);
   const average = key => scores.reduce((sum, score) => sum + score[key] * score.cells, 0) / cells;

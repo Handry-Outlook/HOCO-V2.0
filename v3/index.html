@@ -1275,6 +1275,11 @@ $('registerBtn').onclick = async () => { $('authErr').textContent = '';
 let unsub = null;
 function runsFor(d, type) {
   const today = baseDay(); const key = dateKey(addDays(today, d));
+  if (type === 'outlook') {   // Manual HOCO versions for that day (compare, exports)
+    if (!manualRegion(S.region)) return [];
+    manual.loadList();
+    return manual.runs().filter(r => r.manual.day === key).sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
+  }
   return srcRuns().filter(r => r.type === type && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === key &&
     (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson)).sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
 }
@@ -1436,7 +1441,7 @@ import('./extras.js?v=38').then((m) => {
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
-import('./stage4.js?v=38').then((m) => {
+import('./stage4.js?v=39').then((m) => {
   m.initStage4({ hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
