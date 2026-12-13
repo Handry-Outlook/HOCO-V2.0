@@ -7,6 +7,29 @@ const TEMPLATE = (rank) => `https://raw.githubusercontent.com/Handry-Outlook/Thu
 const MAP_FRAME = { x: 3245, y: 2, width: 3876, height: 5016, radius: 42 };
 const TEXT = { valid: { x: 520, y: 414, maxWidth: 2400, size: 100 }, issued: { x: 680, y: 584, maxWidth: 2440, size: 100 } };
 const STYLE = 'mapbox://styles/handry20191026/cmd7aol1800u401s9g60ibz29';
+// The poster style switches on 3D terrain, fog, a hillshade tileset and two old outlook layers, which made
+// the map take ~17 s to load (posters were captured half-drawn). Keep only the flat streets layers it shows.
+const KEEP = new Set(['landuse_overlay', 'landuse', 'waterway', 'water', 'structure', 'aeroway', 'road', 'admin', 'natural_label', 'place_label']);
+async function posterStyle(mapboxgl) {
+  try {
+    const s = await fetch(`https://api.mapbox.com/styles/v1/handry20191026/cmd7aol1800u401s9g60ibz29?access_token=${mapboxgl.accessToken}`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
+    delete s.terrain; delete s.fog; delete s.sources['mapbox-dem'];
+    s.sources.composite = { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' };
+    s.layers = s.layers.filter(l => l.type === 'background' || (l.source === 'composite' && KEEP.has(l['source-layer']) && !['fill-extrusion', 'heatmap'].includes(l.type)));
+    return s;
+  } catch { return STYLE; }
+}
+// Resolve only once every tile is in and drawn; never hand back a half-loaded map.
+async function settled(map, ms = 45000) {
+  const end = Date.now() + ms;
+  map.triggerRepaint();
+  for (;;) {
+    await new Promise(ok => { map.once('idle', ok); setTimeout(ok, 1500); });
+    if (map.loaded() && map.areTilesLoaded() && (!map.getSource('o') || map.isSourceLoaded('o'))) return;
+    if (Date.now() > end) throw Error('the map took too long to load');
+    map.triggerRepaint();
+  }
+}
 
 const images = new Map();
 const loadImage = (src) => { if (!images.has(src)) images.set(src, new Promise((ok, fail) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => { images.delete(src); fail(Error('Could not load ' + src)); }; i.src = src; })); return images.get(src); };
@@ -28,7 +51,7 @@ function hiddenMap(mapboxgl, width, height) {
     Object.assign(box.style, { position: 'fixed', left: '-10000px', top: '0', width: Math.round(width / ratio) + 'px', height: Math.round(height / ratio) + 'px' });
     document.body.append(box);
     // start already framed on Great Britain: starting on the whole world made the first poster take ~20 s
-    const map = new mapboxgl.Map({ container: box, style: STYLE, bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
+    const map = new mapboxgl.Map({ container: box, style: await posterStyle(mapboxgl), bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
     map.on('error', (e) => console.warn('Poster map:', e.error?.message || e));   // the style has a layer it warns about
     await new Promise((ok, fail) => { if (map.isStyleLoaded()) ok(); else map.once('style.load', ok); setTimeout(() => fail(Error('Poster map timed out')), 25000); });
     map.addSource('o', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -57,7 +80,7 @@ async function drawMap(mapboxgl, geo, cats, width, height) {
     for (const f of geo.features) for (const ring of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])))
       for (const [x, y] of ring) b = [[Math.min(b[0][0], x), Math.min(b[0][1], y)], [Math.max(b[1][0], x), Math.max(b[1][1], y)]];
     map.fitBounds(b, { padding: 30, animate: false });
-    await new Promise(ok => { map.once('idle', ok); map.triggerRepaint(); setTimeout(ok, 15000); });
+    await settled(map);
     const out = document.createElement('canvas'); out.width = width; out.height = height;
     out.getContext('2d').drawImage(map.getCanvas(), 0, 0, width, height);
     return out;

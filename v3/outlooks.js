@@ -2,7 +2,7 @@
 // Opening one shows an interactive map (outlook, lightning, radar with a time slider), the details and
 // the discussion; the classic poster is drawn on request.
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
-import { renderPoster } from './forecaster-poster.js?v=4';
+import { renderPoster } from './forecaster-poster.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
@@ -125,7 +125,7 @@ function discussionHtml(text) {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const D = { map: null, ready: null, run: null, versions: [], strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;   // radar + lightning helpers shared with the main HOCO page (loaded on first use)
-const obsHelpers = () => obs ??= import('./extras.js?v=41');
+const obsHelpers = () => obs ??= import('./extras.js?v=42');
 const STEP = 5 * 60000;
 
 function ensureMap() {
