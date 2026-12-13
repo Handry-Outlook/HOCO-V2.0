@@ -80,7 +80,10 @@ const DRAW_STYLES = [
   { id: 'fd-vertex', type: 'circle', filter: ['all', ['==', 'meta', 'vertex'], ['==', '$type', 'Point']], paint: { 'circle-radius': 4, 'circle-color': '#2f5fe0' } },
   { id: 'fd-midpoint', type: 'circle', filter: ['all', ['==', 'meta', 'midpoint'], ['==', '$type', 'Point']], paint: { 'circle-radius': 3, 'circle-color': '#2f5fe0', 'circle-opacity': 0.7 } }
 ];
-const draw = new MapboxDraw({ displayControlsDefault: false, userProperties: true, styles: DRAW_STYLES });
+// "static": shapes are shown but cannot be clicked or dragged (used while drawing freehand, so a drag that
+// starts on an existing shape draws instead of moving it)
+const StaticMode = { onSetup() { this.setActionableState(); return {}; }, toDisplayFeatures(state, geojson, display) { display(geojson); } };
+const draw = new MapboxDraw({ displayControlsDefault: false, userProperties: true, styles: DRAW_STYLES, modes: { ...MapboxDraw.modes, static: StaticMode } });
 map.addControl(draw);
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -97,12 +100,26 @@ map.on('load', () => {
   setTool(S.tool);
 });
 
-const features = () => draw.getAll().features.filter(f => f.geometry && /Polygon/.test(f.geometry.type));
+// Finished, valid shapes only. While drawing, gl-draw also lists the shape in progress (sometimes with no
+// points yet); checks, undo history and autosave must never see it.
+const goodRing = (r) => Array.isArray(r) && r.length >= 4 && r.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+const goodGeom = (g) => g?.type === 'Polygon' ? g.coordinates?.length > 0 && g.coordinates.every(goodRing)
+  : g?.type === 'MultiPolygon' ? g.coordinates?.length > 0 && g.coordinates.every(poly => poly?.length > 0 && poly.every(goodRing)) : false;
+// gl-draw does not say which shape is in progress: it is the one it adds on entering draw_polygon
+function startPolygon() { draw.changeMode('draw_polygon'); S.drawingId = draw.getAll().features.at(-1)?.id ?? null; }
+const drawingId = () => draw.getMode() === 'draw_polygon' ? S.drawingId : null;
+const features = () => { const skip = drawingId(); return draw.getAll().features.filter(f => f.id !== skip && goodGeom(f.geometry)); };
 const decorate = (f, rank) => ({ ...f, properties: { ...f.properties, rank, color: colorOf(rank) } });
 // Lower categories underneath, severe outlines on top (gl-draw draws in feature order).
 const sortStack = (list) => list.slice().sort((a, b) => (a.properties.rank || 9) - (b.properties.rank || 9));
+// Replace every shape. gl-draw must not be holding a shape when its list is swapped (a half-drawn polygon or
+// a selection pointing at a removed shape broke its rendering), so drop those first.
 function setFeatures(list, { record = true } = {}) {
-  draw.set({ type: 'FeatureCollection', features: sortStack(list.map(f => decorate({ type: 'Feature', id: f.id, geometry: f.geometry, properties: {} }, f.properties.rank))) });
+  const mode = draw.getMode();
+  if (mode === 'draw_polygon') { S.cancelling = true; try { draw.trash(); } finally { S.cancelling = false; } }   // abandon the half-drawn shape
+  if (draw.getMode() !== 'static' && (draw.getMode() !== 'simple_select' || draw.getSelectedIds().length)) draw.changeMode('simple_select', { featureIds: [] });
+  draw.set({ type: 'FeatureCollection', features: sortStack(list.filter(f => goodGeom(f.geometry)).map(f => decorate({ type: 'Feature', id: f.id, geometry: f.geometry, properties: {} }, f.properties.rank))) });
+  if (mode === 'draw_polygon' || (S.tool === 'polygon' && mode !== 'static')) setTimeout(() => { if (S.tool === 'polygon' && draw.getMode() !== 'draw_polygon') startPolygon(); }, 0);
   if (record) commit();
 }
 // Undo/redo: snapshots of every shape after each change.
@@ -116,9 +133,10 @@ function restore(s) { setFeatures(JSON.parse(s).map(f => ({ type: 'Feature', ...
 function undo() { if (S.history.length < 2) return; S.future.push(S.history.pop()); restore(S.history.at(-1)); }
 function redo() { if (!S.future.length) return; const s = S.future.pop(); S.history.push(s); restore(s); }
 map.on('draw.create', (e) => {
+  if (S.cancelling) return;
   for (const f of e.features) { draw.setFeatureProperty(f.id, 'rank', S.rank); draw.setFeatureProperty(f.id, 'color', colorOf(S.rank)); }
-  setFeatures(features());
-  if (S.tool === 'polygon') setTimeout(() => draw.changeMode('draw_polygon'), 0);
+  // gl-draw is still finishing the shape here: re-stack once it has settled
+  setTimeout(() => setFeatures(features()), 0);
 });
 map.on('draw.update', commit);
 map.on('draw.delete', commit);
@@ -148,9 +166,9 @@ function setTool(t) {
   if (!map.loaded() && !map.isStyleLoaded()) return;
   map.dragPan[t === 'freehand' ? 'disable' : 'enable']();
   map.getCanvas().style.cursor = t === 'freehand' ? 'crosshair' : '';
-  if (t === 'polygon') { draw.changeMode('draw_polygon'); hint('Click to add points, double-click (or click the first point) to finish.'); }
-  else if (t === 'freehand') { draw.changeMode('simple_select'); hint('Hold and drag to draw a shape. Release to finish.'); }
-  else { draw.changeMode('simple_select'); hint('Click a shape to select it; double-click to move its points. Pick a category to recolour the selection.'); }
+  if (t === 'polygon') { if (draw.getMode() !== 'draw_polygon') startPolygon(); hint('Click to add points, double-click (or click the first point) to finish.'); }
+  else if (t === 'freehand') { if (draw.getMode() === 'draw_polygon') draw.trash(); draw.changeMode('static'); hint('Hold and drag to draw a shape. Release to finish.'); }
+  else { if (draw.getMode() === 'draw_polygon') draw.trash(); draw.changeMode('simple_select'); hint('Click a shape to select it; double-click to move its points. Pick a category to recolour the selection.'); }
 }
 document.querySelectorAll('.fd-tool[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 $('fdDelete').onclick = () => { const ids = draw.getSelectedIds(); if (!ids.length) return toast('Select a shape first (Edit tool).'); draw.delete(ids); commit(); };
@@ -318,11 +336,11 @@ function checks() {
     const inner = cats.filter(f => f.properties.rank === r); if (!inner.length) continue;
     const outer = unionAll(cats.filter(f => f.properties.rank === r - 1 || f.properties.rank > r - 1 && f.properties.rank < r));
     let outside = 0, total = 0;
-    for (const f of inner) { const a = turf.area(f); total += a; try { const d = outer ? turf.difference(f, outer) : f; outside += d ? turf.area(d) : 0; } catch (e) { /* ignore */ } }
+    for (const f of inner) { let a = 0; try { a = turf.area(f); } catch (e) { continue; } total += a; try { const d = outer ? turf.difference(f, outer) : f; outside += d ? turf.area(d) : 0; } catch (e) { /* ignore */ } }
     if (!outer) add('warn', `There is ${MANUAL_CATS[r].title} but no ${MANUAL_CATS[r - 1].title} around it.`);
     else if (outside > total * 0.03) add('warn', `${MANUAL_CATS[r].title} sticks out of ${MANUAL_CATS[r - 1].title}. Tidy fixes this.`);
   }
-  if (feats.length) { const b = turf.bbox({ type: 'FeatureCollection', features: feats }); if (b[0] < GB_BOX[0] || b[2] > GB_BOX[2] || b[1] < GB_BOX[1] || b[3] > GB_BOX[3]) add('warn', 'Some shapes reach well beyond Great Britain.'); }
+  if (feats.length) { const b = (() => { try { return turf.bbox({ type: 'FeatureCollection', features: feats }); } catch (e) { return [0, 50, 0, 55]; } })(); if (b[0] < GB_BOX[0] || b[2] > GB_BOX[2] || b[1] < GB_BOX[1] || b[3] > GB_BOX[3]) add('warn', 'Some shapes reach well beyond Great Britain.'); }
   const words = ($('fdText').value.match(/\S+/g) || []).length;
   add(words >= 30 ? 'ok' : 'warn', words ? `${words} words of discussion${words < 30 ? ' — a little short' : ''}` : 'No written discussion yet.');
   if (isUpdate() && !$('fdChange').value.trim()) add('warn', 'Say what changed in this update.');
@@ -344,7 +362,8 @@ async function renderAll() {
     : `<b>Published v${d.issueVersion || 1}</b> for ${dayTxt} · issued ${hhmm(docTime(d))}${S.dirty ? ' · edited' : ''}<br><span class="muted">Change the map or text, then publish an update, or correct this version in place.</span>`;
   $('fdUpdateSec').classList.toggle('hidden', !isUpdate());
   const words = ($('fdText').value.match(/\S+/g) || []).length; $('fdWords').textContent = `${words} word${words === 1 ? '' : 's'}`;
-  const list = checks(); $('fdChecks').innerHTML = list.map(c => `<li class="${c.kind}">${esc(c.text)}</li>`).join('');
+  let list; try { list = checks(); } catch (e) { console.warn('Forecast Desk checks:', e); list = [{ kind: 'warn', text: 'Could not check the shapes; try Tidy.' }]; }
+  $('fdChecks').innerHTML = list.map(c => `<li class="${c.kind}">${esc(c.text)}</li>`).join('');
   const blocked = list.some(c => c.kind === 'bad') || S.busy;
   $('fdPublish').disabled = blocked;
   $('fdPublish').textContent = isUpdate() ? `Publish update (v${(Number(prev?.data.issueVersion) || 1) + 1})` : 'Publish v1';
