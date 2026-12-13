@@ -13,7 +13,9 @@ const KEEP = new Set(['landuse_overlay', 'landuse', 'waterway', 'water', 'struct
 async function posterStyle(mapboxgl) {
   try {
     const s = await fetch(`https://api.mapbox.com/styles/v1/handry20191026/cmd7aol1800u401s9g60ibz29?access_token=${mapboxgl.accessToken}`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
-    delete s.terrain; delete s.fog; delete s.sources['mapbox-dem'];
+    // "imports" pulls in Mapbox Standard, which needs Mapbox GL 3.30+: on the main site's 3.2 the map never
+    // finished loading (and it is a heavy download the poster does not use anyway)
+    delete s.terrain; delete s.fog; delete s.imports; delete s.lights; delete s.sources['mapbox-dem'];
     s.sources.composite = { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' };
     s.layers = s.layers.filter(l => l.type === 'background' || (l.source === 'composite' && KEEP.has(l['source-layer']) && !['fill-extrusion', 'heatmap'].includes(l.type)));
     return s;
