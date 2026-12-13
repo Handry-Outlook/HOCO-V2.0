@@ -8,7 +8,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const O = { radar: false, strikes: false, forecast: true, t: null, t0: null, t1: null, playing: false, run: null, frameKey: '', strikeData: null, strikeKey: '', loadingStrikes: false };
 
-// ------------------------------------------------------------------ radar (Windy composite, RadarLoop method)
+// ------------------------------------------------------------------ radar (composite tiles, RadarLoop method)
 // Tiles are data: (R+G)/2 encodes reflectivity, pure blue is "no data". Recoloured here through the Operational scale.
 const MMH_INTERVALS = [0, 0.046, 0.071, 0.109, 0.168, 0.259, 0.399, 0.615, 0.947, 1.459, 2.246, 3.459, 5.327, 8.203, 12.632, 19.453, 29.956, 46.129, 71.036, 109.39, 168.453];
 const OPERATIONAL = [[200, 232, 180, 90], [176, 222, 152, 130], [150, 212, 128, 170], [122, 200, 100, 205], [92, 190, 74, 235], [54, 176, 56, 255], [30, 156, 44, 255], [13, 136, 36, 255],
