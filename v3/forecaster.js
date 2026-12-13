@@ -597,6 +597,18 @@ document.addEventListener('keydown', (e) => {
   else if ((k === 'delete' || k === 'backspace') && draw.getSelectedIds().length) { e.preventDefault(); $('fdDelete').click(); }
 });
 window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+// Safety net: if gl-draw ever loses track of a shape (its render then fails on every mouse move), put the
+// drawing back to the last recorded change instead of leaving the map broken.
+window.addEventListener('error', (e) => {
+  if (S.healing || !/toGeoJSON|reading 'type'|reading '0'/.test(e.message || '')) return;
+  S.healing = true;
+  setTimeout(() => {
+    try { draw.changeMode('simple_select', { featureIds: [] }); } catch (err) { /* ignore */ }
+    try { draw.deleteAll(); restore(S.history.at(-1) || '[]'); } catch (err) { console.warn('Forecast Desk reset:', err); }
+    toast('The drawing tool hit a glitch, so the map was reset to your last change.', 5000);
+    setTimeout(() => { S.healing = false; }, 2000);
+  }, 60);
+});
 
 // ---------------------------------------------------------------- sign-in and live list
 let unsub = null, first = true;
