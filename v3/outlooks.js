@@ -130,14 +130,16 @@ async function drawStrikes() {
   const g = h.strikeFeatures(D.strikes, D.t, D.t0);
   if (!m.getSource('strikes')) { m.addSource('strikes', { type: 'geojson', data: g }); m.addLayer(h.strikeLayer('strikes')); }
   else m.getSource('strikes').setData(g);
-  $('oaTInfo').textContent = `${g.features.length.toLocaleString()} strikes · newest gold`;
+  D.count = g.features.length; $('oaTInfo').textContent = `${D.count.toLocaleString()} strikes · newest gold`;
 }
 async function drawRadar() {
   const m = D.map, h = await obsHelpers();
   if (!$('oaLayRadar').checked) { if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'none'); return; }
   if (!D.radar) { D.radar = h.newRadarState('oa-radar'); D.radar.add = (coords, map, st) => h.addCanvasRadar(coords, map, st, map.getLayer('o-line') ? 'o-line' : undefined, 0.8); }
   if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'visible');
-  await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => { if (msg) $('oaTInfo').textContent = msg; });
+  await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => {
+    $('oaTInfo').textContent = msg || ($('oaLayStrikes').checked && D.count != null ? `${D.count.toLocaleString()} strikes · newest gold` : '');
+  });
 }
 async function redrawObs() { if (!D.run) return; timeVisible(); await Promise.all([drawStrikes(), drawRadar()]); }
 $('oaSlider').oninput = (e) => { stopPlay(); D.t = D.t0 + +e.target.value * STEP; updateTimeUi(); redrawObs(); };
@@ -173,7 +175,9 @@ async function showVersion(run) {
   const pts = g.features.flatMap(f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0]))).flat();
   if (pts.length) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); D.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 40, maxZoom: 7, duration: 0 }); }
   if (D.radar) D.radar.key = '';
-  setupTime(); redrawObs();
+  D.count = null; setupTime(); redrawObs();
+  // draw this version's poster quietly in the background, so the Poster button opens at once
+  if (!run.manual.posterUrl) setTimeout(() => { if (D.run === run) posterFor(run, 0.25).catch(() => {}); }, 2500);
 }
 function openDay(k, wantId) {
   const versions = days().find(([d]) => d === k)?.[1]; if (!versions) return;
