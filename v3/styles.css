@@ -1111,11 +1111,11 @@ body.manual-active .mo-key{display:flex}
 
 /* Phones: four products in the top bar (search, product info and theme live in the map controls) */
 @media (max-width:640px){
-  .topbar #regionBtn{flex:1 1 auto;min-width:64px;max-width:120px;font-size:12.5px;padding:0 6px 0 9px}
-  .topbar #regionBtn svg{width:14px;height:14px;flex:none}
+  .topbar #regionBtn{flex:1 1 auto;min-width:64px;max-width:120px;font-size:12.5px;padding:0 4px 0 8px;gap:2px}
+  .topbar #regionBtn svg{width:12px;height:12px;flex:none}
   .topbar #regionName{overflow:hidden;text-overflow:ellipsis}
   .topbar .type{flex:none;margin:0 auto;padding:3px}
-  .topbar .type button{padding:0 6px;font-size:12.5px}
+  .topbar .type button{padding:0 5px;font-size:12.5px}
   .topbar nav #toolsBtn{width:36px;padding:0;justify-content:center}
   .ctrls #searchBtn{display:inline-flex;align-items:center;justify-content:center}
   .ctrls #productInfo{width:40px;height:40px;border-radius:12px;background:var(--surface);box-shadow:var(--shadow);border:1px solid var(--border);display:grid;place-items:center}
