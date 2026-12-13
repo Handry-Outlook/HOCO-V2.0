@@ -58,7 +58,6 @@ function hiddenMap(mapboxgl, width, height) {
     const label = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
     map.addLayer({ id: 'of', type: 'fill', source: 'o', filter: ['>', ['get', 'rank'], 0], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.5, 'fill-antialias': true } }, label);
     map.addLayer({ id: 'ol', type: 'line', source: 'o', filter: ['>', ['get', 'rank'], 0], layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2.4 } }, label);
-    map.addSource('pst', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });   // optional lightning
     map.addLayer({ id: 'os', type: 'line', source: 'o', filter: ['==', ['get', 'rank'], 0], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': 3.4 } });   // severe above everything
     return map;
   })().catch((e) => { hidden.delete(key); throw e; }));
@@ -81,19 +80,23 @@ async function drawMap(mapboxgl, geo, cats, width, height, lightning) {
     for (const f of geo.features) for (const ring of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])))
       for (const [x, y] of ring) b = [[Math.min(b[0][0], x), Math.min(b[0][1], y)], [Math.max(b[1][0], x), Math.max(b[1][1], y)]];
     map.fitBounds(b, { padding: 30, animate: false });
-    // lightning sits above the categories, under the severe outline
-    if (lightning && !map.getLayer('pst')) map.addLayer({ ...lightning.layer, id: 'pst', source: 'pst' }, 'os');
-    if (map.getLayer('pst')) map.setLayoutProperty('pst', 'visibility', lightning ? 'visible' : 'none');
-    map.getSource('pst').setData(lightning?.geo || { type: 'FeatureCollection', features: [] });
     await settled(map);
-    let shown = 0;
-    if (lightning) {
-      const vb = map.getBounds();
-      for (const f of lightning.geo.features) { const [x, y] = f.geometry.coordinates; if (vb.contains([x, y])) shown++; }
-    }
     const out = document.createElement('canvas'); out.width = width; out.height = height;
-    out.getContext('2d').drawImage(map.getCanvas(), 0, 0, width, height);
-    out.strikes = shown;
+    const octx = out.getContext('2d');
+    octx.drawImage(map.getCanvas(), 0, 0, width, height);
+    // Lightning is painted straight onto the image (tens of thousands of points would slow the map down a
+    // lot), oldest first so the newest gold strikes sit on top; the severe outline is drawn again above them.
+    if (lightning) {
+      const k = width / map.getContainer().clientWidth;
+      out.strikes = paintStrikes(octx, map, k, lightning, width, height);
+      octx.save(); octx.strokeStyle = '#111111'; octx.lineWidth = 3.4 * k; octx.lineJoin = 'round';
+      for (const f of fc.features) if (!f.properties.rank) for (const poly of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)) {
+        octx.beginPath();
+        for (const ring of poly) ring.forEach(([x, y], i) => { const p = map.project([x, y]); i ? octx.lineTo(p.x * k, p.y * k) : octx.moveTo(p.x * k, p.y * k); });
+        octx.stroke();
+      }
+      octx.restore();
+    }
     return out;
   }
 }
@@ -118,6 +121,28 @@ export async function renderPoster({ mapboxgl, geo, cats, validFrom, validTo, is
     const t = TEXT[k]; ctx.font = `500 ${t.size * SCALE}px Inter, system-ui, sans-serif`; fitText(ctx, text, t.x * SCALE, t.y * SCALE, t.maxWidth * SCALE);
   }
   return c;
+}
+
+// Strike dots as on the live map: newest gold and larger, older ones smaller and darker.
+function paintStrikes(ctx, map, k, { geo, classes }, width, height) {
+  const z = map.getZoom(), lerp = (a, b) => a + (b - a) * Math.min(1, Math.max(0, (z - 4) / 5));
+  const radius = [lerp(3.6, 6.5), ...Array(4).fill(lerp(2.4, 4.5))].map(r => r * k);
+  const alpha = [0.95, 0.95, 0.95, 0.95, 0.75];
+  const groups = [[], [], [], [], []];
+  let shown = 0;
+  for (const f of geo.features) {
+    const p = map.project(f.geometry.coordinates), x = p.x * k, y = p.y * k;
+    if (x < -10 || y < -10 || x > width + 10 || y > height + 10) continue;
+    shown++; groups[Math.min(4, Math.max(0, +f.properties.c || 0))].push(x, y);
+  }
+  ctx.save(); ctx.strokeStyle = '#1a1205';
+  for (let c = 4; c >= 0; c--) {
+    const g = groups[c]; if (!g.length) continue;
+    ctx.fillStyle = classes[c][0]; ctx.globalAlpha = alpha[c]; ctx.lineWidth = (c ? 0.4 : 0.9) * k;
+    for (let i = 0; i < g.length; i += 2) { ctx.beginPath(); ctx.arc(g[i], g[i + 1], radius[c], 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  }
+  ctx.restore();
+  return shown;
 }
 
 // Small key in the map's bottom-left corner: how many strikes and what the colours mean.
