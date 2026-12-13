@@ -975,11 +975,13 @@ export function initExport(deps) {
     ctx.textBaseline = 'bottom';
     ctx.font = F(12.5, 600);
     if (manual) {   // five category swatches with their names, then the severe outline
+      // short names (LOW, SLGT…) for every cell if any full name would not fit
+      const shortNames = bands.some((r) => ctx.measureText(MCATS()[r]?.title || 'Severe').width > cellW - 4 * u);
       bands.forEach((r, i) => {
         const cx = barX + i * cellW, c = MCATS()[r];
         if (c) { ctx.fillStyle = c.color; ctx.fillRect(cx, barTop, cellW + 0.5, barH); }
         else { ctx.fillStyle = '#ffffff'; ctx.fillRect(cx, barTop, cellW, barH); ctx.strokeStyle = '#111111'; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeRect(cx + 2 * u, barTop + 2 * u, cellW - 4 * u, barH - 4 * u); }
-        ctx.fillStyle = '#0f172a'; ctx.fillText(c ? c.title : 'Severe', cx + cellW / 2, barTop - 5 * u);
+        ctx.fillStyle = '#0f172a'; ctx.fillText(shortNames ? (c ? c.short : 'SEV') : (c ? c.title : 'Severe'), cx + cellW / 2, barTop - 5 * u);
       });
       ctx.strokeStyle = '#1e293b'; ctx.lineWidth = Math.max(1.2, 1.3 * u); ctx.strokeRect(barX, barTop, barW, barH);
     } else bands.forEach((b, i) => {
