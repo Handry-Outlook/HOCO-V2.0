@@ -11,7 +11,7 @@
 <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
 <link rel="stylesheet" href="styles.css?v=14">
-<link rel="stylesheet" href="outlooks.css?v=4">
+<link rel="stylesheet" href="outlooks.css?v=5">
 </head>
 <body class="oa-body">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -19,6 +19,7 @@
   <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 0v14m6-12v14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m4 17 5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="15.5" cy="9" r="1.6" fill="currentColor"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 3 5.5 13.4h5.6L10.3 21l8.2-11h-5.7z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/></symbol>
@@ -95,13 +96,14 @@
 <div class="oa-modal hidden" id="oaPosterView" role="dialog" aria-modal="true" aria-labelledby="oaPTitle">
   <section class="oa-sheet">
     <header><b id="oaPTitle">Poster</b>
-      <span class="oa-sheet-acts"><button class="oa-btn primary" id="oaDownload"><svg width="17" height="17"><use href="#i-down"/></svg><span>Download PNG</span></button>
+      <span class="oa-sheet-acts"><button class="oa-btn toggle" id="oaPStrikes" aria-pressed="false" title="Show the lightning observed during the outlook"><svg width="17" height="17"><use href="#i-bolt"/></svg><span>Lightning</span></button>
+      <button class="oa-btn primary" id="oaDownload"><svg width="17" height="17"><use href="#i-down"/></svg><span>Download PNG</span></button>
       <button class="oa-icon" id="oaPClose" aria-label="Close"><svg width="18" height="18"><use href="#i-x"/></svg></button></span>
     </header>
     <div class="oa-poster" id="oaPoster" aria-live="polite"></div>
   </section>
 </div>
 <div class="oa-toast hidden" id="oaToast" role="status"></div>
-<script type="module" src="outlooks.js?v=8"></script>
+<script type="module" src="outlooks.js?v=9"></script>
 </body>
 </html>

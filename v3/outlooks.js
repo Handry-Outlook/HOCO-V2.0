@@ -2,7 +2,7 @@
 // Opening one shows an interactive map (outlook, lightning, radar with a time slider), the details and
 // the discussion; the classic poster is drawn on request.
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
-import { renderPoster } from './forecaster-poster.js?v=5';
+import { renderPoster } from './forecaster-poster.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
@@ -125,7 +125,7 @@ function discussionHtml(text) {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const D = { map: null, ready: null, run: null, versions: [], strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;   // radar + lightning helpers shared with the main HOCO page (loaded on first use)
-const obsHelpers = () => obs ??= import('./extras.js?v=42');
+const obsHelpers = () => obs ??= import('./extras.js?v=43');
 const STEP = 5 * 60000;
 
 function ensureMap() {
@@ -241,27 +241,41 @@ $('oaKey').innerHTML = Object.values(MANUAL_CATS).map(c => `<span><i style="back
 // ------------------------------------------------------------------ poster
 // The forecaster's saved poster when there is one (made after the last edit); otherwise drawn here at
 // full size (3561 px wide) — the same file the Download button saves.
+// With "Lightning" on, the strikes observed during the outlook are drawn over it (never the saved poster).
 const posters = new Map();
-function posterFor(run) {
-  if (!posters.has(run.id)) posters.set(run.id, manual.geo(run).then(g => renderPoster({
-    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale: 0.5,
-    geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
-  })).catch(e => { posters.delete(run.id); throw e; }));
-  return posters.get(run.id);   // a canvas: shown as it is (no image encoding), encoded only for Download
+let posterStrikes = false;
+async function strikesFor(run) {
+  const h = await obsHelpers(), t0 = run.validFrom.toDate().getTime(), t1 = Math.min(run.validTo.toDate().getTime(), Date.now());
+  const list = t1 > t0 ? (await h.loadStrikes(t0, t1 + 60000)).filter(p => p.t >= t0 && p.t <= t1) : [];
+  return { geo: h.strikeFeatures(list, t1, t0), layer: h.strikeLayer('pst'), classes: h.STRIKE_CLASSES, from: t0, to: t1 };
 }
-const posterBlob = (run) => run.manual.posterUrl ? fetch(run.manual.posterUrl).then(r => { if (!r.ok) throw Error('Poster unavailable'); return r.blob(); })
+function posterFor(run, withStrikes = posterStrikes) {
+  const key = run.id + (withStrikes ? '|L' : '');
+  if (!posters.has(key)) posters.set(key, Promise.all([manual.geo(run), withStrikes ? strikesFor(run) : null]).then(([g, lightning]) => renderPoster({
+    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale: 0.5, lightning,
+    geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
+  })).catch(e => { posters.delete(key); throw e; }));
+  return posters.get(key);   // a canvas: shown as it is (no image encoding), encoded only for Download
+}
+const savedPoster = (run) => !posterStrikes && run.manual.posterUrl;
+const posterBlob = (run) => savedPoster(run) ? fetch(run.manual.posterUrl).then(r => { if (!r.ok) throw Error('Poster unavailable'); return r.blob(); })
   : posterFor(run).then(c => new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(Error('Could not encode the poster')), 'image/png')));
-$('oaPosterBtn').onclick = async () => {
+async function showPoster() {
   const run = D.run; if (!run) return;
   $('oaPTitle').textContent = `${dayText(run.manual.day, { year: 'numeric' })} · poster${D.versions.length > 1 ? ` (v${run.manual.version})` : ''}`;
   $('oaPosterView').classList.remove('hidden'); $('oaPClose').focus();
-  $('oaPoster').innerHTML = '<div class="oa-loading"><span class="oa-spin"></span>Drawing the poster…</div>';
+  $('oaPoster').innerHTML = `<div class="oa-loading"><span class="oa-spin"></span>${posterStrikes ? 'Loading the lightning and drawing the poster…' : 'Drawing the poster…'}</div>`;
   try {
-    if (run.manual.posterUrl) { $('oaPoster').innerHTML = `<img src="${esc(run.manual.posterUrl)}" alt="Poster for ${esc(dayText(run.manual.day, { year: 'numeric' }))}">`; return; }
+    if (savedPoster(run)) { $('oaPoster').innerHTML = `<img src="${esc(run.manual.posterUrl)}" alt="Poster for ${esc(dayText(run.manual.day, { year: 'numeric' }))}">`; return; }
     const c = await posterFor(run); if (D.run !== run) return;
     c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Poster for ${dayText(run.manual.day, { year: 'numeric' })}`);
     $('oaPoster').replaceChildren(c);
   } catch (e) { $('oaPoster').innerHTML = `<p class="oa-empty">Could not draw the poster (${esc(e.message)}).</p>`; }
+}
+$('oaPosterBtn').onclick = showPoster;
+$('oaPStrikes').onclick = () => {
+  posterStrikes = !posterStrikes; $('oaPStrikes').setAttribute('aria-pressed', String(posterStrikes));
+  if (D.run) showPoster();
 };
 const closePoster = () => $('oaPosterView').classList.add('hidden');
 $('oaPClose').onclick = closePoster;
@@ -270,7 +284,7 @@ $('oaDownload').onclick = async () => {
   const run = D.run; if (!run) return;
   const btn = $('oaDownload'); btn.disabled = true;
   try {
-    const a = document.createElement('a'); a.download = `ManualHOCO-${run.manual.day}-v${run.manual.version}-poster.png`;
+    const a = document.createElement('a'); a.download = `ManualHOCO-${run.manual.day}-v${run.manual.version}-poster${posterStrikes ? '-lightning' : ''}.png`;
     a.href = URL.createObjectURL(await posterBlob(run)); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) { toast('Could not prepare the poster'); } finally { btn.disabled = false; }
 };

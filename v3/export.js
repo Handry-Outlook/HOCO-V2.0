@@ -2,7 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
-import { renderPoster } from './forecaster-poster.js?v=5';
+import { renderPoster } from './forecaster-poster.js?v=6';
 import {
   drawSeverityOnCanvas,
   formatHazards,
@@ -158,6 +158,15 @@ export function initExport(deps) {
   const outlookSevere = (geo) => (geo?.features || []).some((f) => f.properties?.feature_type === 'manual_severe');
   const outlookCat = (geo) => MCATS()[outlookTop(geo)] || null;
 
+  // Manual HOCO covers Great Britain: "Whole UK" is the England + Scotland boxes together, so the chart
+  // has exactly the scale of a trad HOCO "All regions" chart.
+  function ukRegion() {
+    const regs = validRegions().filter((r) => r.id === 'England' || r.id === 'Scotland');
+    if (!regs.length) return { id: 'UK', name: 'UK', west: -10.234, south: 48.788, east: 5.471, north: 60 };
+    return { id: 'UK', name: 'UK', west: Math.min(...regs.map((r) => r.west)), south: Math.min(...regs.map((r) => r.south)),
+      east: Math.max(...regs.map((r) => r.east)), north: Math.max(...regs.map((r) => r.north)) };
+  }
+
   function canonicalRegion(run) {
     const regs = validRegions();
     return regs.find((r) => X.regionMatches(r.id, run))
@@ -257,6 +266,10 @@ export function initExport(deps) {
       };
     }
 
+    if (isOutlook(run)) {   // one outlook for all of GB: "all" means the whole UK
+      const entries = [{ region: ukRegion(), run }];
+      return { entries, isTiming: false, manualUK: true, resolveTiming: async () => entries };
+    }
     return { entries: [{ region: curReg, run }], isTiming: false, resolveTiming: async () => [{ region: curReg, run }] };
   }
 
@@ -607,13 +620,7 @@ export function initExport(deps) {
         await paintRadar(m, rst, rTime, false).catch(() => {});
       }
 
-      await new Promise((resolve) => {
-        let done = false;
-        const fin = () => { if (!done) { done = true; resolve(); } };
-        if (m.loaded?.() && m.areTilesLoaded?.()) return fin();
-        m.once('idle', fin);
-        setTimeout(fin, 8000);
-      });
+      await mapSettled(m);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       await Promise.race([new Promise((r) => { m.once('render', r); m.triggerRepaint(); }), new Promise((r) => setTimeout(r, 350))]);
 
@@ -650,6 +657,19 @@ export function initExport(deps) {
       try { m?.remove(); } catch {}
       host.remove();
       throw err;
+    }
+  }
+
+  // Resolve once every tile and source is loaded and drawn (up to 40 s), so a slow phone or network never
+  // exports a half-drawn base map. After the cap it carries on with what is there.
+  async function mapSettled(m, ms = 40000) {
+    const end = Date.now() + ms;
+    m.triggerRepaint();
+    for (;;) {
+      await new Promise((r) => { m.once('idle', r); setTimeout(r, 1500); });
+      if (m.loaded?.() && m.areTilesLoaded?.()) return;
+      if (Date.now() > end) return;
+      m.triggerRepaint();
     }
   }
 
@@ -1592,7 +1612,7 @@ export function initExport(deps) {
     const st = X.startOf(run)?.getTime();
     let en = X.endOf(run)?.getTime();
     if (!Number.isFinite(st) || !Number.isFinite(en)) return { available: false, reason: 'Forecast period is unavailable.' };
-    if (['automated', 'ai'].includes(run.type) && new Date(en).getUTCMinutes() === 59) en += 60000;
+    if (['automated', 'ai', 'outlook'].includes(run.type) && new Date(en).getUTCMinutes() === 59) en += 60000;
 
     const startMs = frameOf(st);
     const endMs = frameOf(Math.min(en, Date.now() - RADAR_STEP));
@@ -1997,7 +2017,7 @@ export function initExport(deps) {
 
   function fileBase(run, extent, entries) {
     const st = X.startOf(run);
-    const scope = extent === 'all' && entries.length > 1
+    const scope = extent === 'all' && isOutlook(run) ? 'UK' : extent === 'all' && entries.length > 1
       ? 'AllRegions'
       : `${canonicalRegion(run).id}${extent === 'region' ? '-full' : ''}`;
     if (run.type === 'timing') {
@@ -2006,15 +2026,24 @@ export function initExport(deps) {
     return `${isOutlook(run) ? `ManualHOCO-v${run.manual?.version || 1}` : 'HOCO'}-${scope}-${st ? `${st.getFullYear()}${pad(st.getMonth() + 1)}${pad(st.getDate())}` : 'run'}`;
   }
 
+  // Lightning for the poster: every strike in the outlook window, coloured by age like the live map.
+  async function posterStrikes(run) {
+    const t0 = X.startOf(run)?.getTime(), t1 = Math.min(X.endOf(run)?.getTime() ?? 0, Date.now());
+    if (!Number.isFinite(t0) || !(t1 > t0)) return { geo: { type: 'FeatureCollection', features: [] }, layer: strikeLayer('pst'), classes: STRIKE_CLASSES, from: t0, to: t1 };
+    const list = (await loadStrikes(t0, t1 + 60000)).filter((p) => p.t >= t0 && p.t <= t1).sort((a, b) => a.t - b.t);
+    return { geo: strikeFeatures(list, t1, t0), layer: strikeLayer('pst'), classes: STRIKE_CLASSES, from: t0, to: t1 };
+  }
+
   // Manual HOCO poster: the forecaster template (category key on the left, the outlook on the right).
   const posterCache = new Map();
-  function outlookPoster(run) {
-    const key = `${run.id}|${run.manual?.updatedAt?.getTime?.() || ''}`;
+  function outlookPoster(run, withStrikes = false) {
+    const key = `${run.id}|${run.manual?.updatedAt?.getTime?.() || ''}|${withStrikes ? 'L' : ''}`;
     if (!posterCache.has(key)) posterCache.set(key, (async () => {
       const g = await X.fetchGeo(run);
       const geo = { features: (g.features || []).filter((f) => f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe')
         .map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : Number(f.properties.m_rank) || 0 } })) };
-      return renderPoster({ mapboxgl: window.mapboxgl, geo, cats: MCATS(), validFrom: X.startOf(run), validTo: X.endOf(run), issuedAt: X.created(run), version: run.manual?.version || 1 });
+      return renderPoster({ mapboxgl: window.mapboxgl, geo, cats: MCATS(), validFrom: X.startOf(run), validTo: X.endOf(run), issuedAt: X.created(run), version: run.manual?.version || 1,
+        lightning: withStrikes ? await posterStrikes(run) : null });
     })().catch((e) => { posterCache.delete(key); throw e; }));
     return posterCache.get(key);
   }
@@ -2062,8 +2091,10 @@ export function initExport(deps) {
     const manualRun = isOutlook(run);
     if (manualRun && opts.poster !== false && EX.file !== 'poster') EX.file = 'poster';   // poster first for manual outlooks
     if (!manualRun && EX.file === 'poster') EX.file = 'png';
+    // manual and trad remember their own map area; manual starts on the whole UK
+    if (manualRun) EX.extent = EX.mExtent || 'all'; else if (EX.tExtent) EX.extent = EX.tExtent;
     const draw = () => {
-      const canAll = info.entries.length > 1;
+      const canAll = info.entries.length > 1 || !!info.manualUK;
       if (EX.extent === 'all' && !canAll) EX.extent = 'region';
       const hasSev = (runMaxSeverity ? runMaxSeverity(run) >= 1 : false)
         || (info.entries || []).some((e) => runMaxSeverity && runMaxSeverity(e.run) >= 1);
@@ -2078,15 +2109,20 @@ export function initExport(deps) {
 
       const extentLabel = EX.extent === 'current'
         ? `${curReg.name} · Current view`
+        : EX.extent === 'all' && info.manualUK ? 'Whole UK'
         : EX.extent === 'all' && canAll
           ? `All regions (${info.entries.length})`
           : `${curReg.name} · Entire region`;
 
-      const regionChips = canAll && EX.extent === 'all'
+      const regionChips = canAll && EX.extent === 'all' && !info.manualUK
         ? `<div class="exregions">${info.entries.map((e) => `<span class="exchip">${esc(e.region.name)}${e.pendingTiming ? '…' : ''}</span>`).join('')}</div>`
         : '';
 
-      const areaOpts = [
+      const areaOpts = info.manualUK ? [
+        ['current', 'Current view', 'On screen'],
+        ['region', curReg.name, 'Region only'],
+        ['all', 'Whole UK', 'England + Scotland'],
+      ] : [
         ['current', 'Current view', 'On screen'],
         ['region', 'Entire region', curReg.name],
         ['all', 'All regions', canAll ? `${info.entries.length} regions` : 'Only 1 region', !canAll],
@@ -2143,7 +2179,8 @@ export function initExport(deps) {
         </div>
         ${confirmHtml}
         ${!confirmRadar && isPoster ? `
-        <div class="exposter" id="exPoster" aria-live="polite"><span class="muted">Drawing the poster…</span></div>
+        <div class="exposter" id="exPoster" aria-live="polite"><span class="muted">${EX.posterStrikes ? 'Loading the lightning and drawing the poster…' : 'Drawing the poster…'}</span></div>
+        <label class="item layer"><span><b>Lightning strikes</b><small>Strikes observed during the outlook, newest in gold</small></span><input type="checkbox" class="switch" id="exPosterStrikes" ${EX.posterStrikes ? 'checked' : ''}></label>
         <div class="setgrp"><span class="kicker">Format</span>
           <div class="seg wide filegrid" role="group">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div></div>
         <div class="chips" style="justify-content:flex-end">
@@ -2169,7 +2206,7 @@ export function initExport(deps) {
           <label class="item layer"><span><b>Animate rain radar</b><small>Observed radar frames through the HOCO period</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
           <label class="item layer"><span><b>Accumulate lightning strikes</b><small>Strikes persist and decay in colour as storms evolve</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
         `}
-        ${isMedia ? `<label class="item layer"><span><b>Show colour key</b><small>Probability scale &amp; legend below the map</small></span><input type="checkbox" class="switch" id="exKey" ${EX.key ? 'checked' : ''}></label>` : ''}
+        ${isMedia ? `<label class="item layer"><span><b>Show colour key</b><small>${manualRun ? 'Category key' : 'Probability scale'} &amp; legend below the map</small></span><input type="checkbox" class="switch" id="exKey" ${EX.key ? 'checked' : ''}></label>` : ''}
         <div class="setgrp"><span class="kicker">Format</span>
           <div class="seg wide filegrid" role="group">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>
           ${isAnim ? `<small class="muted" id="exAnimNote">${animWin.available ? `${animWin.frames.length} frames (${Math.round(animWin.stepMs / 60000)} min steps) · ${fmtUtcShort(new Date(animWin.startMs))} → ${fmtUtcShort(new Date(animWin.endMs))}` : esc(animWin.reason)}</small>` : ''}
@@ -2208,7 +2245,7 @@ export function initExport(deps) {
         try {
           let blob, ext = EX.file;
           if (EX.file === 'poster') {
-            const c = await outlookPoster(run);
+            const c = await outlookPoster(run, EX.posterStrikes);
             blob = await new Promise((resolve, reject) => c.toBlob((b) => b ? resolve(b) : reject(new Error('PNG encode failed')), 'image/png'));
             ext = 'png';
           } else if (EX.file === 'kml') {
@@ -2239,7 +2276,7 @@ export function initExport(deps) {
 
           const outExt = ext;
           const hzTag = activeLayout === 'hazards4' && showSev && EX.severity && EX.file !== 'kml' ? '-4panel-hazards' : '';
-          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? '-poster' : `-${EX.size}${hzTag}`;
+          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? (EX.posterStrikes ? '-poster-lightning' : '-poster') : `-${EX.size}${hzTag}`;
           const filename = `${fileBase(run, EX.extent, info.entries)}${suffix}.${outExt}`;
 
           if (action === 'share') {
@@ -2282,7 +2319,8 @@ export function initExport(deps) {
       }
 
       if (isPoster) {
-        outlookPoster(run).then((c) => {
+        $('exPosterStrikes').onchange = (e) => { EX.posterStrikes = e.target.checked; draw(); };
+        outlookPoster(run, EX.posterStrikes).then((c) => {
           const box = $('exPoster'); if (!box || !alive() || EX.file !== 'poster') return;
           c.toBlob((b) => { if (b && alive() && EX.file === 'poster' && $('exPoster')) $('exPoster').innerHTML = `<img src="${URL.createObjectURL(b)}" alt="Poster of the manual outlook">`; }, 'image/png');
         }).catch((e) => { const box = $('exPoster'); if (box) box.innerHTML = `<span class="muted">Could not draw the poster: ${esc(e.message || 'error')}</span>`; });
@@ -2297,7 +2335,7 @@ export function initExport(deps) {
       $('exAnimStrikes') && ($('exAnimStrikes').onchange = (e) => { EX.animStrikes = e.target.checked; });
       $('exKey') && ($('exKey').onchange = (e) => { EX.key = e.target.checked; });
       d.querySelectorAll('[data-extent]:not([disabled])').forEach((b) => {
-        b.onclick = () => { if (busy) return; EX.extent = b.dataset.extent; draw(); };
+        b.onclick = () => { if (busy) return; EX.extent = b.dataset.extent; if (manualRun) EX.mExtent = EX.extent; else EX.tExtent = EX.extent; draw(); };
       });
       d.querySelectorAll('[data-file]:not([disabled])').forEach((b) => {
         b.onclick = () => { if (busy) return; EX.file = b.dataset.file; draw(); };

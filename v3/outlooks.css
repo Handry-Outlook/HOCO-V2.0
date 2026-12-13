@@ -49,6 +49,7 @@
 .oa-btn:hover{background:var(--chip)}
 .oa-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .oa-btn.primary:hover{filter:brightness(1.07)}
+.oa-btn.toggle[aria-pressed="true"]{background:#fff4c2;border-color:#d9a400;color:#5c4300}
 .oa-btn[disabled]{opacity:.55;cursor:progress}
 .oa-icon{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--solid);color:var(--text);cursor:pointer;flex:none}
 .oa-icon:hover{background:var(--chip)}
@@ -142,4 +143,5 @@
   .oa-sheet{max-height:100vh;height:100%;border-radius:0}
   .oa-sheet .oa-btn.primary span{display:inline}
   .oa-sheet .oa-btn.primary{width:auto;padding:0 12px}
+  .oa-sheet .oa-btn.toggle{padding:0 10px}
 }
