@@ -92,6 +92,7 @@ function ensureMap() {
   const dark = document.documentElement.dataset.theme === 'dark';
   D.map = new mapboxgl.Map({ container: 'oaMap', style: dark ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11', center: [-2.5, 54.4], zoom: 4.6, attributionControl: true });
   D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
+  new ResizeObserver(() => D.map.resize()).observe($('oaMap'));   // the detail view opens after the map is made
   D.ready = new Promise(ok => D.map.on('load', () => {
     const m = D.map, label = m.getStyle().layers.find(l => l.type === 'symbol')?.id;
     m.addSource('o', { type: 'geojson', data: EMPTY });
@@ -166,7 +167,7 @@ async function showVersion(run) {
     ${run.manual.forecaster ? `<div><dt>Forecaster</dt><dd>${esc(run.manual.forecaster)}</dd></div>` : ''}`;
   $('oaText').innerHTML = '<p class="muted">Loading…</p>';
   manual.full(run.docId).then(r => { if (D.run === run) $('oaText').innerHTML = discussionHtml(r.description); }).catch(() => {});
-  await ensureMap();
+  await ensureMap(); D.map.resize();
   const g = await manual.geo(run); if (D.run !== run) return;
   D.map.getSource('o').setData(g);
   const pts = g.features.flatMap(f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0]))).flat();
