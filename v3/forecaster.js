@@ -7,7 +7,7 @@ import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, add
 import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
-import { renderPoster } from "./forecaster-poster.js?v=6";
+import { renderPoster } from "./forecaster-poster.js?v=7";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.

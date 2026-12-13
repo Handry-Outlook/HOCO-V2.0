@@ -53,7 +53,7 @@ function hiddenMap(mapboxgl, width, height) {
     // start already framed on Great Britain: starting on the whole world made the first poster take ~20 s
     const map = new mapboxgl.Map({ container: box, style: await posterStyle(mapboxgl), bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
     map.on('error', (e) => console.warn('Poster map:', e.error?.message || e));   // the style has a layer it warns about
-    await new Promise((ok, fail) => { if (map.isStyleLoaded()) ok(); else map.once('style.load', ok); setTimeout(() => fail(Error('Poster map timed out')), 25000); });
+    await new Promise((ok, fail) => { if (map.isStyleLoaded()) ok(); else map.once('style.load', ok); setTimeout(() => fail(Error('the map style did not load — check the connection and try again')), 60000); });
     map.addSource('o', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const label = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
     map.addLayer({ id: 'of', type: 'fill', source: 'o', filter: ['>', ['get', 'rank'], 0], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.5, 'fill-antialias': true } }, label);
