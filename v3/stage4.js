@@ -675,6 +675,9 @@ function renderStat(i, here) {
       if (!here) el.innerHTML = `<small>${esc(verification.entry.label)}</small>`;
       else if (hindcast === null) el.innerHTML = '<b>Unverified</b>';
       else el.innerHTML = `<b>${pctTxt(hindcast)}</b><span>hindcast</span>`;
+    } else if (isOutlook(verification.entry.run)) {
+      const c = MANUAL_CATS[catOf(here && here.v[i] !== null ? here.v[i] : pk?.risk ?? 0)];
+      el.innerHTML = here ? `<b>${c ? c.short : 'NONE'}</b><span>${c ? c.title : 'outside the outlook'} here</span>` : `<b>${c ? c.short : '–'}</b><span>top category</span><small>${esc(verification.entry.label)}</small>`;
     } else if (here && here.v[i] !== null) {
       el.innerHTML = `<b>${pctTxt(here.v[i])}</b><span>here</span>`;
     } else if (pk) {
@@ -875,7 +878,7 @@ function renderOutlookVerification(body, run, v, results, region, coverage, d, o
   const pct = (x) => x == null ? '–' : (100 * x).toFixed(x < 0.1 ? 1 : 0) + '%';
   const rows = [1, 2, 3, 4, 5].filter(r => v.cats[r].cells).map(r => {
     const c = MANUAL_CATS[r], rate = v.cats[r].rate, guide = c.pct / 100, next = MANUAL_CATS[r + 1] ? MANUAL_CATS[r + 1].pct / 100 : 1;
-    const verdict = rate >= guide && rate < next ? 'about right' : rate < guide ? 'too high' : 'could have been higher';
+    const verdict = rate < guide ? 'too high' : rate < next || r === 5 ? 'about right' : 'could have been higher';
     return `<tr><th scope="row"><span class="mo-cat" style="--mo:${c.color}">${c.title}</span></th><td>${pct(rate)}</td><td>${c.pct}%${r < 5 ? `–${MANUAL_CATS[r + 1].pct}%` : '+'}</td><td>${verdict}</td></tr>`;
   }).join('');
   const outside = v.cats[0].cells ? v.cats[0].rate : null;
