@@ -1,6 +1,8 @@
 // Poster for a manual outlook: the old Forecast Desk's category template with the map and times.
 // Improvement over the old tool: the map is drawn by a hidden Mapbox map at full poster resolution
 // (no Static API, so no URL-length limit and no simplified shapes).
+import { layerOutlook } from './outlook-geom.js?v=1';
+const GB = [[-8.6, 49.7], [2.1, 59.2]];
 const TEMPLATE = (rank) => `https://raw.githubusercontent.com/Handry-Outlook/Thunderstorms/main/assets/${['low', 'low', 'slight', 'enhanced', 'moderate', 'high'][rank] || 'low'}_risk.png`;
 const MAP_FRAME = { x: 3245, y: 2, width: 3876, height: 5016, radius: 42 };
 const TEXT = { valid: { x: 520, y: 414, maxWidth: 2400, size: 100 }, issued: { x: 680, y: 584, maxWidth: 2440, size: 100 } };
@@ -25,14 +27,15 @@ function hiddenMap(mapboxgl, width, height) {
     const box = document.createElement('div'), ratio = 2;
     Object.assign(box.style, { position: 'fixed', left: '-10000px', top: '0', width: Math.round(width / ratio) + 'px', height: Math.round(height / ratio) + 'px' });
     document.body.append(box);
-    const map = new mapboxgl.Map({ container: box, style: STYLE, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
+    // start already framed on Great Britain: starting on the whole world made the first poster take ~20 s
+    const map = new mapboxgl.Map({ container: box, style: STYLE, bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
     map.on('error', (e) => console.warn('Poster map:', e.error?.message || e));   // the style has a layer it warns about
-    await new Promise((ok, fail) => { map.once('load', ok); setTimeout(() => fail(Error('Poster map timed out')), 25000); });
+    await new Promise((ok, fail) => { if (map.isStyleLoaded()) ok(); else map.once('style.load', ok); setTimeout(() => fail(Error('Poster map timed out')), 25000); });
     map.addSource('o', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const label = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
-    map.addLayer({ id: 'of', type: 'fill', source: 'o', filter: ['>', ['get', 'rank'], 0], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.42 } }, label);
-    map.addLayer({ id: 'ol', type: 'line', source: 'o', filter: ['>', ['get', 'rank'], 0], paint: { 'line-color': ['get', 'c'], 'line-width': 2.2 } }, label);
-    map.addLayer({ id: 'os', type: 'line', source: 'o', filter: ['==', ['get', 'rank'], 0], paint: { 'line-color': '#111111', 'line-width': 3 } }, label);
+    map.addLayer({ id: 'of', type: 'fill', source: 'o', filter: ['>', ['get', 'rank'], 0], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.5, 'fill-antialias': true } }, label);
+    map.addLayer({ id: 'ol', type: 'line', source: 'o', filter: ['>', ['get', 'rank'], 0], layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2.4 } }, label);
+    map.addLayer({ id: 'os', type: 'line', source: 'o', filter: ['==', ['get', 'rank'], 0], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': 3.4 } });   // severe above everything
     return map;
   })().catch((e) => { hidden.delete(key); throw e; }));
   return hidden.get(key);
@@ -46,10 +49,11 @@ async function mapImage(mapboxgl, geo, cats, width, height) {
 async function drawMap(mapboxgl, geo, cats, width, height) {
   const map = await hiddenMap(mapboxgl, width, height);
   {
-    const fc = { type: 'FeatureCollection', features: geo.features.map(f => ({ ...f, properties: { ...f.properties, c: f.properties.rank ? cats[f.properties.rank].color : '#111111' } })) };
+    const layered = layerOutlook(geo.features.map(f => ({ geometry: f.geometry, rank: f.properties.rank || 0 })));   // one colour per place, severe last
+    const fc = { type: 'FeatureCollection', features: layered.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.rank, c: f.rank ? cats[f.rank].color : '#111111' } })) };
     map.getSource('o').setData(fc);
     // GB framing, widened to whatever the outlook covers
-    let b = [[-8.6, 49.7], [2.1, 59.2]];
+    let b = GB.map(p => p.slice());
     for (const f of geo.features) for (const ring of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map(p => p[0])))
       for (const [x, y] of ring) b = [[Math.min(b[0][0], x), Math.min(b[0][1], y)], [Math.max(b[1][0], x), Math.max(b[1][1], y)]];
     map.fitBounds(b, { padding: 30, animate: false });
@@ -66,7 +70,7 @@ export async function renderPoster({ mapboxgl, geo, cats, validFrom, validTo, is
   const top = Math.max(1, ...geo.features.map(f => f.properties.rank || 0));
   const [template] = await Promise.all([loadImage(TEMPLATE(top)), document.fonts?.ready]);
   const c = document.createElement('canvas'); c.width = Math.round(template.width * SCALE); c.height = Math.round(template.height * SCALE);
-  const ctx = c.getContext('2d'); ctx.drawImage(template, 0, 0, c.width, c.height);
+  const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(template, 0, 0, c.width, c.height);
   const f = Object.fromEntries(Object.entries(MAP_FRAME).map(([k, v]) => [k, v * SCALE]));
   const img = await mapImage(mapboxgl, geo, cats, Math.round(f.width), Math.round(f.height));
   ctx.save(); ctx.shadowColor = 'rgba(15,23,42,.38)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; roundRect(ctx, f.x, f.y, f.width, f.height, f.radius); ctx.fillStyle = '#050505'; ctx.fill(); ctx.restore();

@@ -2,7 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
-import { renderPoster } from './forecaster-poster.js?v=2';
+import { renderPoster } from './forecaster-poster.js?v=3';
 import {
   drawSeverityOnCanvas,
   formatHazards,
@@ -2284,7 +2284,7 @@ export function initExport(deps) {
       if (isPoster) {
         outlookPoster(run).then((c) => {
           const box = $('exPoster'); if (!box || !alive() || EX.file !== 'poster') return;
-          box.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.86)}" alt="Poster of the manual outlook">`;
+          c.toBlob((b) => { if (b && alive() && EX.file === 'poster' && $('exPoster')) $('exPoster').innerHTML = `<img src="${URL.createObjectURL(b)}" alt="Poster of the manual outlook">`; }, 'image/png');
         }).catch((e) => { const box = $('exPoster'); if (box) box.innerHTML = `<span class="muted">Could not draw the poster: ${esc(e.message || 'error')}</span>`; });
       }
       $('exBbox') && ($('exBbox').onchange = (e) => { EX.bbox = e.target.checked; });

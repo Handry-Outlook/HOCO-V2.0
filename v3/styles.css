@@ -1129,3 +1129,6 @@ body.manual-active .mo-key{display:flex}
 .cal-more:hover{text-decoration:underline}
 .exposter{display:grid;place-items:center;min-height:180px;border-radius:12px;background:var(--chip);overflow:hidden;margin:4px 0 2px}
 .exposter img{display:block;width:100%;height:auto}
+.empty .empty-act{margin-top:10px;align-self:center;text-decoration:none}
+.mo-archive{display:block;margin-top:10px;padding-top:9px;border-top:1px solid var(--border);font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
+.mo-archive:hover{text-decoration:underline}

@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=13">
+<link rel="stylesheet" href="styles.css?v=14">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -132,7 +132,7 @@
 <div class="installbar card hidden" id="installBar" role="region" aria-label="Install HOCO"></div>
 <a class="embed-credit card" id="embedCredit" target="_blank" rel="noopener"><img src="icons/icon-192.png" alt="">HOCO by Handry Outlook ↗</a>
 <div class="pop hidden" id="accountPop" role="menu" aria-label="Account"></div>
-<div class="card empty hidden" id="empty"><b id="emptyTitle">No runs yet</b><span class="muted" id="emptyText"></span></div>
+<div class="card empty hidden" id="empty"><b id="emptyTitle">No runs yet</b><span class="muted" id="emptyText"></span><a class="btn primary empty-act hidden" id="emptyArchive" href="outlooks.html">Browse past manual outlooks</a></div>
 
 <div class="skel" id="skel" aria-busy="true" aria-label="Loading the forecast">
   <div class="s sk-sum"></div>
@@ -166,7 +166,7 @@
 
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=12";
-import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=3";
+import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=4";
 import { hourcastRegion, traditionalOnlyRegion } from "./products.js?v=2";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=4";
@@ -680,7 +680,8 @@ async function renderManualSummary(run, runs, i) {
   $('moDisc').innerHTML = `<div class="mo-head"><span class="mo-cat" style="--mo:${cat ? cat.color : 'var(--border)'}">${cat ? cat.title : 'Outlook'}</span>
       <span class="muted">v${rec.version}${rec.version > 1 ? ' · updated' : ''}${rec.forecaster ? ` · by ${escHtml(rec.forecaster)}` : ''}${upd ? ` · edited ${hhmm(upd)}` : ''}</span></div>
     ${cat ? `<p class="mo-what">${cat.text}</p>` : ''}${severe ? `<p class="mo-sev"><i></i>${MANUAL_SEVERE.text}</p>` : ''}
-    ${text ? `<div class="mo-text clamp" title="Show all">${text}</div>` : '<p class="muted mo-none">No written discussion with this outlook.</p>'}`;
+    ${text ? `<div class="mo-text clamp" title="Show all">${text}</div>` : '<p class="muted mo-none">No written discussion with this outlook.</p>'}
+    <a class="mo-archive" href="outlooks.html?day=${encodeURIComponent(run.manual.day)}">Lightning, radar &amp; poster · all past outlooks →</a>`;
   const tx = $('moDisc').querySelector('.mo-text'); if (tx) tx.onclick = () => tx.classList.toggle('clamp');
   $('moDisc').classList.remove('hidden');
   S.peaks[run.id] = cat ? cat.pct : 0;
@@ -1110,6 +1111,7 @@ async function renderAll() {
     clearAiCmp();
     $('empty').classList.remove('hidden'); $('summary').classList.add('hidden'); setNotice(null);
     $('emptyTitle').textContent = isManual() ? 'No manual outlook for this day' : S.product === 'ai' ? 'No AI HOCO runs for this day yet' : 'No runs for this day yet';
+    $('emptyArchive').classList.toggle('hidden', !isManual());
     $('emptyText').textContent = isManual() ? 'Manual outlooks are issued by the forecaster on thunderstorm days, mostly in summer. Traditional and AI HOCO update every 3 hours.' : S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
     if (S.archive) setNotice(`Archive · ${dayDate(baseDay())}`, 'Back to today', 'arch');
     $('runSlider').max = 0; $('runTime').textContent = '–'; $('runNote').textContent = ''; $('covers').textContent = '–'; $('runCount').textContent = '0 runs';
@@ -1236,6 +1238,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
   const name = (u?.displayName || (u?.email || '').split('@')[0] || '').replace(/^./, c => c.toUpperCase());
   $('accountPop').innerHTML = `<div class="acct-head"><span class="avatar big">${(name || '?')[0]}</span><div><b>${name}</b><small class="muted">${u?.email || ''}</small><small>${role} · ${cap === Infinity ? 'unlimited runs' : `${Math.max(0, cap - used)} of ${cap} runs left today`}</small></div></div>
     <button class="item" id="acctRuns">My runs</button>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="outlooks.html">Manual outlook archive</a>
     ${S.role === 'developer' ? '<a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="forecaster.html">Forecast Desk (manual outlooks)</a>' : ''}
     ${S.role !== 'developer' && S.role !== 'exclusive' ? '<button class="item" id="acctUpgrade">Apply for an upgrade</button>' : ''}
     <button class="item" id="acctApi">API access</button>
@@ -1432,7 +1435,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=39').then((m) => {
+import('./extras.js?v=40').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
@@ -1448,7 +1451,7 @@ import('./extras.js?v=39').then((m) => {
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
-import('./stage4.js?v=40').then((m) => {
+import('./stage4.js?v=41').then((m) => {
   m.initStage4({ hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
