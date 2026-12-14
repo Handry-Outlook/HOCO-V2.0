@@ -638,6 +638,7 @@ function renderRuns() {
   }).join('') : `<p class="muted" style="margin:8px">No ${S.guide === 'ai' ? 'AI' : 'Traditional'} HOCO runs for this day.</p>`;
   for (const g of S.groups) paintPeak(g);
   $('fdBlendRow').classList.toggle('hidden', selectedGroups().length < 2);
+  for (const el of [document.querySelector('.fd-picks'), $('fdFromHoco'), document.querySelector('#fdHocoBody .fd-note')]) el?.classList.toggle('hidden', !S.groups.length);
 }
 function paintPeak(g) {
   const el = $('fdRuns').querySelector(`[data-peak="${CSS.escape(g.key)}"]`); if (!el || g.peak == null) return;
@@ -663,7 +664,7 @@ let guideSeq = 0;
 async function refreshGuide() {
   const src = map.getSource('guide'); if (!src) return;
   const sel = selectedGroups(), seq = ++guideSeq;
-  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' ? '' : 'Tick a run to show it on the map.'; return; }
+  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' || !S.groups.length ? '' : 'Tick a run to show it on the map.'; return; }
   $('fdGuideInfo').textContent = sel.length > 1 ? `Building the ensemble of ${sel.length} runs…` : 'Loading…';
   try {
     let feats;
