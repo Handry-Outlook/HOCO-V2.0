@@ -512,9 +512,11 @@ function showHourcast(run) {
   $('oaVerify').innerHTML = `<p class="note">Each hour is checked in the full map: open it and press <b>Verify</b>.</p><a class="avbtn" href="${esc(linkFor(run))}" target="_top">${icon('i-map', 16)}Open in the full map</a>`;
   $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('');
 }
+let listY = 0;
 async function openDay(p, region, day, runId) {
   D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
   // sit right under the site bar, whatever its height (on iPhones it grows by the status-bar area)
+  if (!document.documentElement.classList.contains('oa-lock')) listY = scrollY;
   scrollTo(0, 0);
   const nav = document.querySelector('nav.site'); if (nav) document.documentElement.style.setProperty('--navb', nav.getBoundingClientRect().bottom + 'px');
   document.documentElement.classList.add('oa-lock');   // the page behind must not scroll (iPhone scrolls it otherwise)
@@ -547,6 +549,7 @@ async function openDay(p, region, day, runId) {
 function closeDetail() {
   stopPlay(); D.run = null; D.day = null; document.body.classList.remove('oa-detail-open'); $('oaDetail').classList.add('hidden');
   document.documentElement.classList.remove('oa-lock');
+  scrollTo(0, listY);   // back where the list was
   syncUrl();
 }
 $('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) showVersion(D.versions.find(r => (r.docId || r.id) === b.dataset.id)); };
