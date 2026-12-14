@@ -1273,6 +1273,13 @@ function postLiteState() {
       days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region), here: hereNow() }, location.origin);
   }, 120);
 }
+// ?export=1 (from the archive's Export menu): open the export dialog once the linked run is on screen
+if (params.get('export') === '1' && !EMBED) {
+  const t0 = Date.now(), iv = setInterval(() => {
+    if (Date.now() - t0 > 40000) return clearInterval(iv);
+    if (S.current && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), 500); }
+  }, 500);
+}
 if (LITE) {
   const liteObs = new MutationObserver(postLiteState);
   ['summary', 'empty', 'dock', 'skel'].forEach(id => liteObs.observe($(id), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] }));

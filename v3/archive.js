@@ -135,37 +135,43 @@ function autoGeo(run) {
 // ------------------------------------------------------------------ thumbnails (drawn here, crisp at any size)
 const TW = 400, TH = 300;
 const MX = lon => (lon + 180) / 360, MY = lat => { const s = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
-function projection(region) {
-  if (region === 'GB') { const z = 3.62, w = 512 * 2 ** z, x0 = MX(-3.4) * w - TW / 2, y0 = MY(54.75) * w - TH / 2; return { lon: -3.4, lat: 54.75, z, x: lo => MX(lo) * w - x0, y: la => MY(la) * w - y0 }; }
+function projection(region, PW = TW, PH = TH) {
+  if (region === 'GB' && PW === TW && PH === TH) { const z = 3.62, w = 512 * 2 ** z, x0 = MX(-3.4) * w - TW / 2, y0 = MY(54.75) * w - TH / 2; return { lon: -3.4, lat: 54.75, z, x: lo => MX(lo) * w - x0, y: la => MY(la) * w - y0 }; }
   const [we, s, e, n] = REG[region], dx = MX(e) - MX(we), dy = MY(s) - MY(n);
-  const z = Math.min(Math.log2(TW / (dx * 512)), Math.log2(TH / (dy * 512))), w = 512 * 2 ** z, cx = (MX(we) + MX(e)) / 2, cy = (MY(s) + MY(n)) / 2;
-  return { lon: cx * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) * 180 / Math.PI, z, x: lo => MX(lo) * w - (cx * w - TW / 2), y: la => MY(la) * w - (cy * w - TH / 2) };
+  const z = Math.min(Math.log2(PW / (dx * 512)), Math.log2(PH / (dy * 512))), w = 512 * 2 ** z, cx = (MX(we) + MX(e)) / 2, cy = (MY(s) + MY(n)) / 2;
+  return { lon: cx * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) * 180 / Math.PI, z, x: lo => MX(lo) * w - (cx * w - PW / 2), y: la => MY(la) * w - (cy * w - PH / 2) };
 }
 const bases = new Map();
-function baseMap(region) {
-  if (!bases.has(region)) bases.set(region, new Promise((ok) => {
-    const p = projection(region), img = new Image(); img.crossOrigin = 'anonymous';
+function baseMap(region, PW = TW, PH = TH) {
+  const key = `${region}|${PW}x${PH}`;
+  if (!bases.has(key)) bases.set(key, new Promise((ok) => {
+    const p = projection(region, PW, PH), img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = () => ok(img); img.onerror = () => ok(null);
-    img.src = `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/${p.lon.toFixed(4)},${p.lat.toFixed(4)},${p.z.toFixed(2)},0/${TW}x${TH}@2x?attribution=false&logo=false&access_token=${TOKEN}`;
+    img.src = `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/${p.lon.toFixed(4)},${p.lat.toFixed(4)},${p.z.toFixed(2)},0/${PW}x${PH}@2x?attribution=false&logo=false&access_token=${TOKEN}`;
   }));
-  return bases.get(region);
+  return bases.get(key);
+}
+function paintForecast(ctx, p, g, isManual, lw = 1) {
+  const path = (geom) => { const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+    ctx.beginPath(); for (const poly of polys) for (const ring of poly) ring.forEach(([lo, la], i) => { const x = p.x(lo), y = p.y(la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); };
+  ctx.lineJoin = 'round';
+  let severe = false;
+  for (const f of g.features) {
+    if (!f.geometry || f.geometry.type === 'Point') continue;
+    if (isManual) { if (f.properties.feature_type === 'manual_severe') { severe = true; continue; } if (f.properties.feature_type !== 'polygon') continue; }
+    const col = isManual ? f.properties.m_color : band(riskOf(f.properties)); if (!col) continue;
+    path(f.geometry); ctx.globalAlpha = isManual ? 0.6 : 0.7; ctx.fillStyle = col; ctx.fill('evenodd');
+    ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 0.8 * lw; ctx.stroke();
+  }
+  if (severe) for (const f of g.features) if (f.properties.feature_type === 'manual_severe') { path(f.geometry); ctx.strokeStyle = '#111'; ctx.lineWidth = 1.8 * lw; ctx.stroke(); }
+  return severe;
 }
 async function drawThumb(el, region, g, isManual) {
   const base = await baseMap(region), p = projection(region), dpr = Math.min(3, Math.max(2, devicePixelRatio || 1));
   const cv = document.createElement('canvas'); cv.width = TW * dpr; cv.height = TH * dpr;
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   if (base) ctx.drawImage(base, 0, 0, TW, TH); else { ctx.fillStyle = '#e9edf2'; ctx.fillRect(0, 0, TW, TH); }
-  const path = (geom) => { const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
-    ctx.beginPath(); for (const poly of polys) for (const ring of poly) ring.forEach(([lo, la], i) => { const x = p.x(lo), y = p.y(la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); };
-  ctx.lineJoin = 'round';
-  let severe = false;
-  for (const f of g.features) {
-    if (isManual) { if (f.properties.feature_type === 'manual_severe') { severe = true; continue; } if (f.properties.feature_type !== 'polygon') continue; }
-    const col = isManual ? f.properties.m_color : band(riskOf(f.properties)); if (!col) continue;
-    path(f.geometry); ctx.globalAlpha = isManual ? 0.6 : 0.7; ctx.fillStyle = col; ctx.fill('evenodd');
-    ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 0.8; ctx.stroke();
-  }
-  if (severe) for (const f of g.features) if (f.properties.feature_type === 'manual_severe') { path(f.geometry); ctx.strokeStyle = '#111'; ctx.lineWidth = 1.8; ctx.stroke(); }
+  const severe = paintForecast(ctx, p, g, isManual);
   el.prepend(cv); el.classList.add('ready');
   if (severe) el.querySelector('.oa-tags')?.insertAdjacentHTML('beforeend', '<span class="oa-chip sev">Severe</span>');
 }
@@ -391,7 +397,7 @@ async function drawStrikes() {
 }
 async function drawRadar() {
   const m = D.map, h = await obsHelpers();
-  if (!$('oaLayRadar').checked) { if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'none'); return; }
+  if (!$('oaLayRadar').checked || D.t1 <= D.t0) { if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'none'); return; }
   if (!D.radar) { D.radar = h.newRadarState('oa-radar'); D.radar.add = (coords, map, s) => h.addCanvasRadar(coords, map, s, map.getLayer('o-line') ? 'o-line' : undefined, 0.8); }
   if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'visible');
   await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => { $('oaTInfo').textContent = msg || strikeText(); });
@@ -421,9 +427,9 @@ const leadText = (r) => r.lead === 0 ? 'same day' : r.lead === 1 ? 'the day befo
 async function showVersion(run) {
   stopPlay(); D.run = run; D.strikes = null; D.count = null; D.tok++;
   const manualRun = D.p === 'manual', n = D.versions.length;
-  $('oaVersions').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === (run.docId || run.id))));
+  syncRuns(run);
   $('oaOpen').href = linkFor(run);
-  $('oaPosterBtn').hidden = !manualRun;
+  closeExport();
   $('oaTitleNote')?.remove();
   $('oaDTitle').textContent = dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' });
   $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '<p class="muted">Loading…</p>';
@@ -468,14 +474,19 @@ async function showVersion(run) {
   if (pts.length && manualRun) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); D.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 70, bottom: 100, left: 40, right: 60 }, maxZoom: 7, duration: 0 }); }
   else D.map.fitBounds([[w, s], [e, nn]], { padding: { top: 60, bottom: 90, left: 20, right: 50 }, duration: 0 });
   if (D.radar) D.radar.key = '';
-  setupTime(); redrawObs();
+  setupTime();
+  const started = fromOf(run).getTime() <= Date.now();
+  $('oaLayers').classList.toggle('hidden', !started);
+  $('oaFuture').classList.toggle('hidden', started);
+  if (!started) $('oaFuture').textContent = `Starts ${when(fromOf(run))}. Lightning and radar show here once it begins.`;
+  redrawObs();
   renderVerifyIntro(run);
 }
 async function openDay(p, region, day, runId) {
   D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
   document.body.classList.add('oa-detail-open'); $('oaDetail').classList.remove('hidden');
   $('oaDTitle').textContent = dayText(day, { weekday: 'long', month: 'long', year: 'numeric' });
-  $('oaDSub').textContent = 'Loading…'; $('oaVersions').innerHTML = ''; $('oaFacts').innerHTML = ''; $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '';
+  $('oaDSub').textContent = 'Loading…'; $('oaVersions').innerHTML = ''; renderSwitch(); $('oaFacts').innerHTML = ''; $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '';
   $('oaKey').innerHTML = p === 'manual' ? Object.values(MANUAL_CATS).map(c => `<span><i style="background:${c.color}"></i>${c.title}</span>`).join('') + '<span><i class="sev"></i>Severe</span>'
     : LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('');
   syncUrl({ product: MODE === 'forecasts' ? p : null, day, run: runId });
@@ -485,10 +496,9 @@ async function openDay(p, region, day, runId) {
   else { try { versions = await runsForDay(p, region, day); } catch (e) { versions = []; } }
   if (D.day !== day || D.p !== p) return;
   D.versions = versions;
-  if (!versions.length) { $('oaDSub').textContent = 'Nothing was issued for this day.'; return; }
-  const label = (r) => p === 'manual' ? `v${r.manual.version}<small>${hm(r.createdAt)}</small>` : `${r.lead ? dayText(ukDay(r.createdAt)).split(' ')[0] + ' ' : ''}${hm(r.createdAt)}`;
-  const dot = (r) => p === 'manual' ? `<i style="background:${MANUAL_CATS[r.manual.maxRank]?.color || '#94a3b8'}"></i>` : '';
-  $('oaVersions').innerHTML = versions.length > 1 ? `<span class="lbl">${p === 'manual' ? 'Versions' : 'Runs'}</span>` + versions.map(r => `<button data-id="${esc(r.docId || r.id)}" aria-pressed="false">${dot(r)}${label(r)}</button>`).join('') : '';
+  renderSwitch();
+  if (!versions.length) { $('oaDSub').textContent = `No ${PRODUCTS[p].label.toLowerCase()} was issued for this day.`; $('oaVersions').innerHTML = ''; return; }
+  renderRuns();
   const run = versions.find(r => (r.docId || r.id) === runId) || (p === 'manual' ? versions.at(-1) : mainRun(versions, day));
   showVersion(run);
 }
@@ -497,6 +507,125 @@ function closeDetail() {
   syncUrl();
 }
 $('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) showVersion(D.versions.find(r => (r.docId || r.id) === b.dataset.id)); };
+
+// Same day, another forecast: the forecaster outlook (if one was issued), the automatic forecast, AI HOCO.
+function autoRegionFor(p) { const want = D.p === 'manual' ? st.region : D.region; return PRODUCTS[p].regions.includes(want) ? want : PRODUCTS[p].regions[0]; }
+function renderSwitch() {
+  const mv = manualDays().find(([d]) => d === D.day)?.[1], mc = mv ? MANUAL_CATS[mv.at(-1).manual.maxRank] : null;
+  const aiOk = D.p === 'manual' ? true : PRODUCTS.ai.regions.includes(D.region);
+  const items = [
+    ['manual', 'Forecaster', !!mv, mv ? '' : 'No forecaster outlook for this day', mc ? `<i style="background:${mc.color}"></i>` : ''],
+    ['traditional', 'Automatic', true, '', ''],
+    ['ai', 'AI HOCO', aiOk, aiOk ? '' : `AI HOCO covers England and Scotland only`, '']
+  ];
+  $('oaSwitch').innerHTML = '<span class="lbl">This day</span>' + items.map(([p, t, ok, why, dot]) =>
+    `<button data-sw="${p}" aria-pressed="${p === D.p}" ${ok ? '' : `disabled title="${esc(why)}"`}>${dot}${t}${p === 'manual' && !mv ? '<small>none</small>' : ''}</button>`).join('');
+}
+$('oaSwitch').onclick = (e) => { const b = e.target.closest('[data-sw]'); if (!b || b.disabled || b.dataset.sw === D.p) return;
+  const p = b.dataset.sw; openDay(p, p === 'manual' ? 'GB' : autoRegionFor(p), D.day, null); };
+
+// Runs: chips for a handful of forecaster versions, otherwise a slider with the lead days marked under it.
+const LEAD = { 2: ['2 days before', '#94a3b8'], 1: ['Day before', '#60a5fa'], 0: ['On the day', '#2c6092'] };
+let runTimer = 0;
+function renderRuns() {
+  const v = D.versions, n = v.length;
+  if (n <= 1) { $('oaVersions').innerHTML = ''; $('oaVersions').classList.remove('slide'); return; }
+  if (D.p === 'manual' && n <= 6) {
+    $('oaVersions').classList.remove('slide');
+    $('oaVersions').innerHTML = '<span class="lbl">Versions</span>' + v.map(r => `<button data-id="${esc(r.docId)}" aria-pressed="false"><i style="background:${MANUAL_CATS[r.manual.maxRank]?.color || '#94a3b8'}"></i>v${r.manual.version}<small>${hm(r.createdAt)}</small></button>`).join('');
+    return;
+  }
+  const groups = []; for (const r of v) { const k = D.p === 'manual' ? 'v' : r.lead; if (groups.at(-1)?.k === k) groups.at(-1).n++; else groups.push({ k, n: 1 }); }
+  $('oaVersions').classList.add('slide');
+  $('oaVersions').innerHTML = `<span class="lbl">${D.p === 'manual' ? 'Versions' : 'Runs'}</span>
+    <button class="oa-icon" id="rsPrev" aria-label="Earlier run">${icon('i-prev', 15)}</button>
+    <div class="rs-wrap"><input type="range" id="rsRange" min="0" max="${n - 1}" step="1" aria-label="Run">
+      <div class="rs-leads">${groups.map(g => { const [t, c] = LEAD[g.k] || ['Versions', '#2c6092']; return `<span style="flex:${g.n};--c:${c}" title="${t}">${g.n > 1 || groups.length === 1 ? t : ''}</span>`; }).join('')}</div></div>
+    <button class="oa-icon" id="rsNext" aria-label="Later run">${icon('i-next', 15)}</button>
+    <div class="rs-read"><b id="rsTime">–</b><small id="rsSub"></small></div>`;
+  const pick = (i, now) => { i = Math.max(0, Math.min(n - 1, i)); $('rsRange').value = i; readout(v[i]); clearTimeout(runTimer);
+    if (now) showVersion(v[i]); else runTimer = setTimeout(() => showVersion(v[i]), 250); };
+  $('rsRange').oninput = () => readout(v[+$('rsRange').value]);
+  $('rsRange').onchange = () => pick(+$('rsRange').value, true);
+  $('rsPrev').onclick = () => pick(v.indexOf(D.run) - 1);
+  $('rsNext').onclick = () => pick(v.indexOf(D.run) + 1);
+}
+function readout(r) {
+  if (!$('rsTime') || !r) return;
+  const i = D.versions.indexOf(r);
+  $('rsTime').textContent = `${dayText(ukDay(r.createdAt)).split(' ')[0].replace(',', '')} ${hm(r.createdAt)}`;
+  $('rsSub').textContent = D.p === 'manual' ? `version ${r.manual.version} of ${D.versions.length}` : `run ${i + 1} of ${D.versions.length} · ${leadText(r)}`;
+}
+function syncRuns(run) {
+  $('oaVersions').querySelectorAll('[data-id]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === (run.docId || run.id))));
+  if ($('rsRange')) { const i = D.versions.indexOf(run); $('rsRange').value = i; $('rsPrev').disabled = i <= 0; $('rsNext').disabled = i >= D.versions.length - 1; readout(run); }
+}
+
+// ------------------------------------------------------------------ export
+const menuOpen = () => !$('oaExportMenu').classList.contains('hidden');
+function closeExport() { $('oaExportMenu').classList.add('hidden'); $('oaExportBtn').setAttribute('aria-expanded', 'false'); }
+$('oaExportBtn').onclick = (e) => {
+  e.stopPropagation(); if (menuOpen()) return closeExport(); if (!D.run) return;
+  const started = fromOf(D.run).getTime() <= Date.now(), full = new URL(linkFor(D.run)); full.searchParams.set('export', '1');
+  $('oaExportMenu').innerHTML = `<button data-ex="png">Map image (PNG)<small>The forecast with its key and times</small></button>
+    ${started ? '<button data-ex="png-l">Map image with lightning (PNG)<small>Plus every strike seen during the period</small></button>' : ''}
+    ${D.p === 'manual' ? '<button data-ex="poster">Poster (PNG)<small>The classic Handry Outlook poster</small></button>' : ''}
+    <hr><a href="${esc(full.href)}">More in the full map ↗<small>GIF, video, KML, the HOCO poster and more</small></a>`;
+  $('oaExportMenu').classList.remove('hidden'); $('oaExportBtn').setAttribute('aria-expanded', 'true');
+};
+$('oaExportMenu').onclick = async (e) => {
+  const b = e.target.closest('[data-ex]'); if (!b) return; closeExport();
+  if (b.dataset.ex === 'poster') return showPoster();
+  try { toast('Drawing the image…'); await exportChart(b.dataset.ex === 'png-l'); } catch (err) { toast('Could not make the image'); }
+};
+document.addEventListener('click', (e) => { if (menuOpen() && !e.target.closest('.oa-exp')) closeExport(); });
+
+// A clean chart: navy title bar, the forecast over a light map of the region, optional lightning, key and times.
+async function exportChart(withStrikes) {
+  const run = D.run, g = D.g; if (!run || !g) return;
+  const PW = 800, PH = 520, S = 2, W = PW * S, HEAD = 150, MAPH = PH * S, FOOT = 130, H = HEAD + MAPH + FOOT;
+  const isManual = D.p === 'manual', p = projection(D.region, PW, PH);
+  try { await document.fonts?.load?.('800 40px Inter'); } catch (e) { }
+  const [base, strikes] = await Promise.all([baseMap(D.region, PW, PH), withStrikes ? (async () => {
+    const h = await obsHelpers(), t0 = fromOf(run).getTime(), t1 = Math.min(toOf(run).getTime(), Date.now());
+    const list = (await h.loadStrikes(t0, t1 + 60000)).filter(x => x.t >= t0 && x.t <= t1);
+    return { feats: h.strikeFeatures(list, t1, t0).features, classes: h.STRIKE_CLASSES };
+  })() : null]);
+  if (D.run !== run) return;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), F = (w, px) => `${w} ${px}px Inter, system-ui, sans-serif`;
+  // map
+  ctx.save(); ctx.translate(0, HEAD);
+  if (base) ctx.drawImage(base, 0, 0, W, MAPH); else { ctx.fillStyle = '#e9edf2'; ctx.fillRect(0, 0, W, MAPH); }
+  ctx.scale(S, S); paintForecast(ctx, p, g, isManual, 1.4);
+  if (strikes) for (let c = 4; c >= 0; c--) { ctx.fillStyle = strikes.classes[c][0]; ctx.strokeStyle = '#1a1205'; ctx.lineWidth = 0.4;
+    for (const f of strikes.feats) { if (f.properties.c !== c) continue; const [lo, la] = f.geometry.coordinates; ctx.beginPath(); ctx.arc(p.x(lo), p.y(la), c ? 1.5 : 2.2, 0, 7); ctx.fill(); ctx.stroke(); } }
+  ctx.restore();
+  // title bar
+  ctx.fillStyle = '#1a2a44'; ctx.fillRect(0, 0, W, HEAD);
+  ctx.fillStyle = '#fff'; ctx.font = F(900, 46); ctx.textBaseline = 'alphabetic';
+  ctx.fillText(`HOCO · ${PRODUCTS[D.p].label}`, 48, 70);
+  ctx.globalAlpha = 0.85; ctx.font = F(600, 28); ctx.fillText(`${dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' })} · ${regionName(D.region)}`, 48, 118); ctx.globalAlpha = 1;
+  const top = isManual ? (MANUAL_CATS[run.manual.maxRank] ? { text: MANUAL_CATS[run.manual.maxRank].title, color: MANUAL_CATS[run.manual.maxRank].color } : null) : chipOf(D.p, (await autoGeo(run)).peak.risk);
+  if (top) { ctx.font = F(900, 30); const tw = ctx.measureText(top.text).width + 44, x = W - 48 - tw;
+    ctx.fillStyle = top.color; roundRect(ctx, x, 46, tw, 58, 12); ctx.fill(); ctx.fillStyle = ink(top.color); ctx.fillText(top.text, x + 22, 86); }
+  // key and times
+  const y0 = HEAD + MAPH; ctx.fillStyle = '#fff'; ctx.fillRect(0, y0, W, FOOT);
+  ctx.fillStyle = '#d9e3ef'; ctx.fillRect(0, y0, W, 2);
+  const keys = isManual ? Object.values(MANUAL_CATS).map(c => [c.color, c.title]) : LEVELS.map((l, i) => [band(LEVEL_MIN[i]), `${l} ${LEVEL_MIN[i]}%+`]);
+  if (strikes) keys.push([strikes.classes[0][0], 'Lightning']);
+  let x = 48; ctx.font = F(700, 24); ctx.textBaseline = 'middle';
+  for (const [col, t] of keys) { ctx.fillStyle = col; roundRect(ctx, x, y0 + 26, 28, 28, 6); ctx.fill(); ctx.fillStyle = '#1f2937'; ctx.fillText(t, x + 38, y0 + 41); x += 38 + ctx.measureText(t).width + 34; }
+  ctx.font = F(500, 22); ctx.fillStyle = '#64748b';
+  ctx.fillText(`Valid ${when(fromOf(run))} – ${when(toOf(run))} · issued ${when(run.createdAt)}${isManual && D.versions.length > 1 ? ` (v${run.manual.version})` : ''}`, 48, y0 + 92);
+  ctx.textAlign = 'right'; ctx.fillText('Chance of lightning within 20 km · handry-outlook.github.io', W - 48, y0 + 92); ctx.textAlign = 'left';
+  ctx.font = F(500, 16); ctx.fillStyle = 'rgba(31,41,55,.6)'; ctx.fillText('© Mapbox © OpenStreetMap', 14, HEAD + MAPH - 14);
+  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+  const a = document.createElement('a'); a.download = `HOCO-${D.p === 'traditional' ? 'automatic' : D.p === 'ai' ? 'AI' : 'forecaster'}-${D.region}-${D.day}${withStrikes ? '-lightning' : ''}.png`;
+  a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast('Image saved');
+}
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 $('oaBack').onclick = closeDetail;
 
 // ------------------------------------------------------------------ how it verified (on request: it downloads a day of lightning)
@@ -563,7 +692,6 @@ async function showPoster() {
     $('oaPoster').replaceChildren(c);
   } catch (e) { $('oaPoster').innerHTML = `<p class="oa-empty">Could not draw the poster (${esc(e.message)}).</p>`; }
 }
-$('oaPosterBtn').onclick = showPoster;
 $('oaPStrikes').onclick = () => { posterStrikes = !posterStrikes; $('oaPStrikes').setAttribute('aria-pressed', String(posterStrikes)); if (D.run) showPoster(); };
 const closePoster = () => $('oaPosterView').classList.add('hidden');
 $('oaPClose').onclick = closePoster;
@@ -578,7 +706,7 @@ $('oaDownload').onclick = async () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (!$('oaPosterView').classList.contains('hidden')) closePoster(); else if (D.run || D.day) closeDetail();
+  if (menuOpen()) closeExport(); else if (!$('oaPosterView').classList.contains('hidden')) closePoster(); else if (D.run || D.day) closeDetail();
 });
 $('oaShare').onclick = async () => {
   if (!D.run) return;

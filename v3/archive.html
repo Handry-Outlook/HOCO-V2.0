@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="styles.css?v=21">
 <link rel="stylesheet" href="outlooks.css?v=5">
 <link rel="stylesheet" href="site.css?v=2">
-<link rel="stylesheet" href="archive.css?v=1">
+<link rel="stylesheet" href="archive.css?v=2">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="oa-body site-body" data-mode="archive">
@@ -70,15 +70,18 @@
     </div>
     <div class="oa-dacts">
       <a class="oa-btn ghost" id="oaOpen"><svg width="17" height="17"><use href="#i-map"/></svg><span>Open in HOCO</span></a>
-      <button class="oa-btn ghost" id="oaPosterBtn"><svg width="17" height="17"><use href="#i-image"/></svg><span>Poster</span></button>
+      <div class="oa-exp"><button class="oa-btn ghost" id="oaExportBtn" aria-haspopup="menu" aria-expanded="false"><svg width="17" height="17"><use href="#i-down"/></svg><span>Export</span></button>
+        <div class="oa-menu hidden" id="oaExportMenu" role="menu"></div></div>
       <button class="oa-btn primary" id="oaShare"><svg width="17" height="17"><use href="#i-share"/></svg><span>Share</span></button>
     </div>
   </header>
+  <div class="oa-switch" id="oaSwitch" role="group" aria-label="Forecast for this day"></div>
   <div class="oa-versions" id="oaVersions" role="group" aria-label="Version"></div>
   <div class="oa-dbody">
     <div class="oa-mapwrap">
       <div id="oaMap" aria-label="Forecast map"></div>
-      <div class="oa-layers" role="group" aria-label="Map layers">
+      <div class="oa-future hidden" id="oaFuture"></div>
+      <div class="oa-layers" id="oaLayers" role="group" aria-label="Map layers">
         <label><input type="checkbox" class="switch" id="oaLayOutlook" checked><span>Forecast</span></label>
         <label><input type="checkbox" class="switch" id="oaLayStrikes" checked><span>Lightning</span></label>
         <label><input type="checkbox" class="switch" id="oaLayRadar"><span>Radar</span></label>
@@ -116,6 +119,6 @@
 </div>
 <div class="oa-toast hidden" id="oaToast" role="status"></div>
 <footer class="site"></footer>
-<script type="module" src="archive.js?v=4"></script>
+<script type="module" src="archive.js?v=5"></script>
 </body>
 </html>
