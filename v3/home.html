@@ -87,6 +87,8 @@ nav.top .wrap{display:flex;align-items:stretch;height:56px;gap:4px}
 .ladder{border-radius:8px;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.18)}
 .rung{display:flex;height:44px;transition:opacity .2s;position:relative}
 .rung + .rung{border-top:1px solid rgba(0,0,0,.06)}
+.rung.none{height:34px;background:#e6ecf3;color:#334155}
+.rung.none .n{font-size:14px}
 .rung .n{width:46px;display:grid;place-items:center;font-weight:900;font-size:18px;background:rgba(0,0,0,.14)}
 .rung .d{flex:1;display:flex;flex-direction:column;justify-content:center;padding-left:14px;min-width:0}
 .rung .d b{font-size:13px;font-weight:900;letter-spacing:.04em}
@@ -361,8 +363,8 @@ footer a:hover{color:#fff}
     // ladder
     let lvl = 0;
     if (s && s.summary) lvl = manual ? (+(Object.entries(MANUAL).find(([, v]) => v[0] === s.peak)?.[0]) || 0) : levelOf(pctOf(s.peak) || 0);
-    $('ladder').className = 'ladder' + (lvl ? ' has-level' : '');
-    $('ladder').innerHTML = LEVELS.map(([name, min, text], i) => {
+    $('ladder').className = 'ladder' + (s && s.summary ? ' has-level' : '');
+    $('ladder').innerHTML = `<div class="rung none${s && s.summary && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
       const col = manual ? MANUAL[i + 1][2] : band(min);
       return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${text}</small></span></div>`;
     }).join('');
