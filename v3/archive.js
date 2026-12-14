@@ -517,6 +517,7 @@ async function openDay(p, region, day, runId) {
   // sit right under the site bar, whatever its height (on iPhones it grows by the status-bar area)
   scrollTo(0, 0);
   const nav = document.querySelector('nav.site'); if (nav) document.documentElement.style.setProperty('--navb', nav.getBoundingClientRect().bottom + 'px');
+  document.documentElement.classList.add('oa-lock');   // the page behind must not scroll (iPhone scrolls it otherwise)
   document.body.classList.add('oa-detail-open'); $('oaDetail').classList.remove('hidden');
   $('oaDTitle').textContent = dayText(day, { weekday: 'long', month: 'long', year: 'numeric' });
   $('oaDSub').textContent = 'Loading…'; $('oaVersions').innerHTML = ''; renderSwitch(); $('oaFacts').innerHTML = ''; $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '';
@@ -545,6 +546,7 @@ async function openDay(p, region, day, runId) {
 }
 function closeDetail() {
   stopPlay(); D.run = null; D.day = null; document.body.classList.remove('oa-detail-open'); $('oaDetail').classList.add('hidden');
+  document.documentElement.classList.remove('oa-lock');
   syncUrl();
 }
 $('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) showVersion(D.versions.find(r => (r.docId || r.id) === b.dataset.id)); };
