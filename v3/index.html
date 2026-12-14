@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=15">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -1067,9 +1067,9 @@ async function showCustom(run) {
   $('sumIssued').textContent = c ? `${dayDate(c)}, ${hhmm(c)}` : '–';
   const mine = run.userId && run.userId === auth.currentUser?.uid;
   const what = { ai: 'an AI HOCO run', automated: 'an AUTO-HOCO run', 'human-mimic': mine ? 'your ensemble' : 'an ensemble', manual: mine ? 'your manual run' : 'a manual run' }[run.type] || 'a HOCO run';
-  setNotice(`Viewing ${what}, issued ${c ? `${dayName(c)} ${c.getDate()} ${hhmm(c)}` : ''}`, 'Back to forecast');
+  setNotice(run.preview ? `Previewing an unsaved ensemble of ${run.sourceRunCount || ''} runs` : `Viewing ${what}, issued ${c ? `${dayName(c)} ${c.getDate()} ${hhmm(c)}` : ''}`, 'Back to forecast');
   $('summary').classList.remove('hidden');
-  const u = new URL(location.href); u.search = ''; u.searchParams.set('open', run.id); history.replaceState(null, '', u);
+  if (!run.preview) { const u = new URL(location.href); u.search = ''; u.searchParams.set('open', run.id); history.replaceState(null, '', u); }   // a preview has nothing to link to
   try {
     const g = await fetchGeo(run); if (tok !== loadToken) return;
     setGeo(g); loadSeverityForRun(run, tok); Extras.onShown(run, g, null);
@@ -1471,7 +1471,7 @@ function openHourcast(source, window) {
 }
 
 // ---------- tools (runs, ensemble, manual run, developer) ----------
-import('./tools.js?v=16').then((m) => {
+import('./tools.js?v=17').then((m) => {
   m.initTools({ initialOpen: params.get('open'), initialTools: params.get('tools'), hourcastWindows: timing.windowsFor, openHourcast, baseDay, app, auth, db, S, BANDS, REGIONS, fetchGeo, cachePut: (id, g) => cache.set(id, g), showCustom, clearCustom, toast,
     created, startOf, endOf, hhmm, dayName, dayDate, addDays, parseHocoTime, regionMatches, notifyDefault: SETTINGS.notifyRuns !== false,
     renderSettings: (b) => Stage4.renderSettings(b), comparing: () => Stage4.comparing(), loadTo: (r) => Stage4.loadTo(r), renderAds: () => Stage4.renderAds() });

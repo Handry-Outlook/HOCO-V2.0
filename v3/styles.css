@@ -1132,3 +1132,11 @@ body.manual-active .mo-key{display:flex}
 .empty .empty-act{margin-top:10px;align-self:center;text-decoration:none}
 .mo-archive{display:block;margin-top:10px;padding-top:9px;border-top:1px solid var(--border);font-size:13px;font-weight:600;color:var(--accent);text-decoration:none}
 .mo-archive:hover{text-decoration:underline}
+
+/* ensemble builder: per-run peak, combine method, live preview */
+.ens-meta{display:inline-flex;align-items:center;gap:5px}
+.ens-pk{min-width:38px;text-align:center;font:800 11px/1 Inter,system-ui;padding:4px 5px;border-radius:6px;background:var(--chip);color:#111}
+.ens-pk.dark{color:#fff}
+.ens-method{margin:8px 0 4px;gap:10px}
+.ens-method .seg button{height:30px;padding:0 10px;font-size:12.5px}
+.ens-live{margin:4px 0 8px;font-size:13px;gap:10px}

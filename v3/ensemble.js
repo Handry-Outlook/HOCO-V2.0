@@ -37,8 +37,11 @@ function riskPoints(geo) {
 const median = (v) => { if (!v.length) return 0; const s = v.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 // Same blend as the classic ensemble: weighted mean, median and latest run, nudged by trend and agreement.
-function combine(values, weights) {
+// method 'mean' is the plain weighted average; 'max' the highest chance in any run (worst case).
+function combine(values, weights, method = 'consensus') {
   if (!values.length) return 0;
+  if (method === 'max') return Math.max(0, Math.min(100, Math.max(...values)));
+  if (method === 'mean') { let s = 0, t = 0; values.forEach((v, i) => { const w = Number.isFinite(weights[i]) ? weights[i] : 1; s += v * w; t += w; }); return t ? Math.max(0, Math.min(100, s / t)) : 0; }
   if (values.length === 1) return Math.max(0, Math.min(100, values[0]));
   let ws = 0, wt = 0; values.forEach((v, i) => { const w = Number.isFinite(weights[i]) ? weights[i] : 1; ws += v * w; wt += w; });
   const mean = wt ? ws / wt : 0, med = median(values), latest = values[values.length - 1];
@@ -127,7 +130,7 @@ function componentRings(comp, lonE, latE, simp, passes) {
  * entries: [{ geojson, weight, createdMs }] — weight 0 drops the run.
  * bands: [{min, fill}] (HOCO bands). Returns a FeatureCollection of nested band polygons.
  */
-export function blendRuns(entries, bands, { allowQuiet = false } = {}) {
+export function blendRuns(entries, bands, { allowQuiet = false, method = 'consensus' } = {}) {
   const list = entries.filter(e => e.weight > 0).sort((a, b) => a.createdMs - b.createdMs);
   if (!list.length) throw new Error('Pick at least one run with a weight above 0.');
   const weights = list.map(e => e.weight), coords = new Map();
@@ -140,7 +143,7 @@ export function blendRuns(entries, bands, { allowQuiet = false } = {}) {
   const all = [...coords.values()];
   const lons = [...new Set(all.map(c => c.lon))].sort((a, b) => a - b), lats = [...new Set(all.map(c => c.lat))].sort((a, b) => b - a);
   const li = new Map(lons.map((v, i) => [v, i])), ai = new Map(lats.map((v, i) => [v, i])), m = matrix(lats.length, lons.length, 0);
-  coords.forEach((c, k) => { const v = combine(maps.map(mm => mm.get(k) ?? 0), weights); if (v <= 0.5) return; m[ai.get(c.lat)][li.get(c.lon)] = v; });
+  coords.forEach((c, k) => { const v = combine(maps.map(mm => mm.get(k) ?? 0), weights, method); if (v <= 0.5) return; m[ai.get(c.lat)][li.get(c.lon)] = v; });
   const lonE = axisEdges(lons, false), latE = axisEdges(lats, true);
   const step = Math.max(lons.length > 1 ? Math.abs(lons[1] - lons[0]) : 0.15, lats.length > 1 ? Math.abs(lats[0] - lats[1]) : 0.15);
   const simp = Math.max(0.025, Math.min(0.1, step * 0.85)), sm = smooth(m, 3), features = [];

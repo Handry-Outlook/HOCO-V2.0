@@ -2,7 +2,7 @@
 // Writes the same Firestore documents as the classic site so both sites and the backend keep working.
 import { collection, query, where, orderBy, limit, getDocs, addDoc, updateDoc, doc, getDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
-import { blendRuns } from './ensemble.js?v=4';
+import { blendRuns } from './ensemble.js?v=5';
 import { encodeRunSpread } from './model-spread.js?v=1';
 import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=2';
 
@@ -16,7 +16,7 @@ const ROLES = [['guest', 'Guest'], ['normal', 'Normal'], ['exclusive', 'Exclusiv
 
 let X;               // context from the main page
 let T = { open: false, tab: 'runs', filter: 'all', product: 'all', region: null, date: null, archive: null, archiveKey: '', showMore: false,
-  ens: { key: '', src: 'automated', mix: 50, sel: new Set(), w: {}, busy: false },
+  ens: { key: '', src: 'automated', mix: 50, sel: new Set(), w: {}, busy: false, method: 'consensus', live: true },
   man: { scen: [], model: 'swisseu', scenMode: 'standard', showAllOpts: false, busy: false, notify: true },
   known: new Map(), devUnsubs: [], runner: null, myToday: 0 };
 
@@ -560,9 +560,10 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
         : E.wmode === 'custom'
           ? `<input type="range" min="0.1" max="2" step="0.1" value="${w}" data-w="${esc(r.id)}" aria-label="Weight for run issued ${X.hhmm(c)}" style="--pct:${(w - 0.1) / 1.9 * 100}%"><output>${p}%</output>`
           : `<button type="button" class="wbar" data-wbar="${esc(r.id)}" title="Click to adjust weights" aria-label="${p}% share — click to customise"><i style="width:${p}%"></i></button><output>${p}%</output>`;
+      const lead = timed ? '' : leadOf(r, grp);
       return `<div class="wrow${E.wmode === 'custom' ? '' : ' ens-bar-row'}${on ? '' : ' off'}" data-wrow="${esc(r.id)}">
-        <label class="chk"><input type="checkbox" data-sel="${esc(r.id)}" ${on ? 'checked' : ''}><span><b>${X.hhmm(c)}</b> <small>${idx === 0 ? 'Latest' : X.dayName(c)}</small></span></label>
-        ${E.src === 'both' ? `<span class="tag ${ti.cls}">${ti.chip}</span>` : '<span></span>'}
+        <label class="chk"><input type="checkbox" data-sel="${esc(r.id)}" ${on ? 'checked' : ''}><span><b>${X.hhmm(c)}</b> <small>${idx === 0 ? 'Latest' : X.dayName(c)}${lead}</small></span></label>
+        <span class="ens-meta">${E.src === 'both' ? `<span class="tag ${ti.cls}">${ti.chip}</span>` : ''}${timed ? '' : peakPill(r)}</span>
         ${rightCtrl}
       </div>`;
     }).join('');
@@ -588,6 +589,9 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
         <button data-wmode="custom" aria-pressed="${E.wmode === 'custom'}">Custom</button>
       </div>
       <p class="t-helper">${modeHint}</p>
+      ${timed ? '' : `<div class="rowbetween ens-method"><span class="kicker">Combine</span>
+        <div class="seg" role="group" aria-label="How runs are combined">${ENS_METHODS.map(([k, t, tip]) => `<button data-method="${k}" aria-pressed="${E.method === k}" title="${tip}">${t}</button>`).join('')}</div></div>
+      <label class="rowbetween ens-live"><span>Show on the map as you change it</span><input type="checkbox" class="switch" id="ensLive" ${E.live ? 'checked' : ''}></label>`}
       ${mixOn ? `<div class="mix-card">
         <div class="rowbetween"><span class="kicker">Traditional vs AI share</span><b style="font-size:12px" id="mixReadout">Trad ${shares.tradPct}% · AI ${shares.aiPct}%</b></div>
         <div class="mix-bar" aria-hidden="true"><i class="mix-trad" id="mixBarTrad" style="width:${shares.tradPct}%"></i><i class="mix-ai"></i></div>
@@ -601,11 +605,11 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
         ${readyToBuild
           ? `<span class="t-sumline">Blending ${chosen.length} run${chosen.length === 1 ? '' : 's'} · ${esc(X.S.region)} · ${weightSummary}</span>`
           : `<div class="t-warn">Select at least ${minReq} run${minReq > 1 ? 's' : ''} above to build an ensemble.</div>`}
-        <small id="ensStatus">${timed ? 'Saved privately to My runs in Hourcast format.' : 'Saved to My runs. Only visible to you unless made public.'}</small>
+        <small id="ensStatus">${timed ? 'Saved privately to My runs in Hourcast format.' : E.live ? 'The map shows a live preview. Save to keep it in My runs (only you can see it unless made public).' : 'Saved to My runs. Only visible to you unless made public.'}</small>
       </div>
       <div class="runfoot-acts">
         <button class="btn" id="resetW">Reset</button>
-        <button class="btn primary big" id="buildEns" ${E.busy || !readyToBuild ? 'disabled' : ''}>${E.busy ? '<span class="spin light"></span> Building…' : `Build ensemble (${chosen.length})`}</button>
+        <button class="btn primary big" id="buildEns" ${E.busy || !readyToBuild ? 'disabled' : ''}>${E.busy ? '<span class="spin light"></span> Saving…' : `${!timed && E.live ? 'Save' : 'Build'} ensemble (${chosen.length})`}</button>
       </div>
     </div>`;
 
@@ -630,7 +634,7 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
     const t = e.target.nextElementSibling.children;
     t[0].textContent = `Traditional ${E.mix}%`;
     t[1].textContent = `AI HOCO ${100 - E.mix}%`;
-    syncSharesUi();
+    syncSharesUi(); if (!timed) schedulePreview(grp, chosen, mixOn, effMap);
   });
   body.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { c.checked ? E.sel.add(c.dataset.sel) : E.sel.delete(c.dataset.sel); render(); });
   body.querySelectorAll('[data-wbar]').forEach(b => b.onclick = () => {
@@ -643,7 +647,7 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
     x.oninput = () => {
       E.w[x.dataset.w] = +x.value; effMap[x.dataset.w] = +x.value;
       x.style.setProperty('--pct', (x.value - 0.1) / 1.9 * 100 + '%');
-      syncSharesUi();
+      syncSharesUi(); if (!timed) schedulePreview(grp, chosen, mixOn, effMap);
     };
   });
   body.querySelectorAll('[data-wmode]').forEach(b => b.onclick = () => {
@@ -656,6 +660,61 @@ function renderEnsembleControls(body, groups, step1Controls, timed = false) {
   $('selNone').onclick = () => { E.sel = new Set(); render(); };
   $('resetW').onclick = () => { E.w = { ...dw }; E.wmode = 'auto'; E.sel = new Set(pool.slice(-6).map(r => r.id)); E.mix = 50; render(); };
   $('buildEns').onclick = () => buildEnsemble(grp, chosen, mixOn, timed, effMap);
+  body.querySelectorAll('[data-method]').forEach(b => b.onclick = () => { E.method = b.dataset.method; render(); });
+  if ($('ensLive')) $('ensLive').onchange = (e) => { E.live = e.target.checked; lastPreview = ''; render(); };
+  if (!timed) { loadEnsPeaks(pool); schedulePreview(grp, chosen, mixOn, effMap); }
+}
+
+// ---- live preview (like the Forecast Desk): every change re-blends the ticked runs and shows the result
+const ENS_METHODS = [
+  ['consensus', 'Consensus', 'Classic HOCO blend: weighted mean, median and latest run, nudged by trend and agreement'],
+  ['mean', 'Mean', 'Weighted average chance across the ticked runs'],
+  ['max', 'Highest', 'Highest chance in any ticked run (worst case)']];
+const ensPeaks = new Map();
+const peakFromGeo = (g) => (g?.features || []).reduce((m, f) => Math.max(m, +(f.properties?.risk ?? 0) || 0), 0);
+const bandColour = (v) => { let c = null; for (const b of X.BANDS) if (v >= b.min) c = b.fill; return c; };
+function peakPill(r) {
+  const v = ensPeaks.get(r.id), c = v ? bandColour(v) : null;
+  return `<span class="ens-pk${v >= 60 ? ' dark' : ''}" data-epk="${esc(r.id)}" ${c ? `style="background:${c}"` : ''}>${v == null ? '…' : v >= 5 ? Math.round(v) + '%' : '<5%'}</span>`;
+}
+function leadOf(r, grp) {   // which day ahead the run was for: issued the day before = Day 1, and so on
+  const c = X.created(r); if (!c) return '';
+  const d = Math.round((new Date(grp.start).setHours(0, 0, 0, 0) - new Date(c).setHours(0, 0, 0, 0)) / 864e5);
+  return d >= 1 ? ` · Day ${d}` : '';
+}
+async function loadEnsPeaks(pool) {
+  const todo = pool.filter(r => !ensPeaks.has(r.id));
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let r; (r = todo.shift());) {
+      try { ensPeaks.set(r.id, peakFromGeo(await X.fetchGeo(r))); } catch (e) { ensPeaks.set(r.id, 0); }
+      const el = document.querySelector(`[data-epk="${CSS.escape(r.id)}"]`); if (el) el.outerHTML = peakPill(r);
+    }
+  }));
+}
+let previewTimer = null, previewSeq = 0, lastPreview = '';
+function schedulePreview(grp, chosen, mixOn, effMap) {
+  const E = T.ens; if (!E.live || !chosen.length || E.busy) return;
+  const key = [grp.key, E.src, E.method, mixOn ? E.mix : '', ...chosen.map(r => r.id + ':' + effMap[r.id])].join('|');
+  if (key === lastPreview && X.S.custom?.preview) return;   // already on the map
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    lastPreview = key; const seq = ++previewSeq, say = (t) => { const s = $('ensStatus'); if (s) s.textContent = t; };
+    say(`Blending ${chosen.length} run${chosen.length === 1 ? '' : 's'}…`);
+    try {
+      const share = (r) => !mixOn ? 1 : (r.type === 'ai' ? (100 - E.mix) / 50 : E.mix / 50);
+      const loaded = (await Promise.allSettled(chosen.map(async r => ({ r, geojson: await X.fetchGeo(r) })))).filter(x => x.status === 'fulfilled').map(x => x.value);
+      if (seq !== previewSeq) return;
+      if (!loaded.length) throw Error('None of the ticked runs could be loaded.');
+      const entries = loaded.map(({ r, geojson }) => ({ geojson, weight: +((effMap[r.id] ?? 1) * share(r)).toFixed(3), createdMs: X.created(r)?.getTime() || 0, r }));
+      const geo = blendRuns(entries, X.BANDS, { allowQuiet: true, method: E.method });
+      if (seq !== previewSeq) return;
+      const id = 'ensemble-preview-' + seq; X.cachePut(id, geo);
+      X.showCustom({ id, preview: true, type: 'human-mimic', tag: 'ENSEMBLE', region: X.S.region, startTime: fmtHoco(new Date(grp.start)), endTime: fmtHoco(new Date(grp.end)),
+        createdAt: new Date(), userId: uid(), sourceRunCount: entries.length, sourceTypes: [...new Set(entries.map(e => e.r.type))] });
+      const pk = peakFromGeo(geo);
+      say(`Map: live preview of ${entries.length} run${entries.length === 1 ? '' : 's'} (${ENS_METHODS.find(m => m[0] === E.method)[1].toLowerCase()}), peak ${pk >= 5 ? Math.round(pk) + '%' : 'under 5%'}. Save to keep it.`);
+    } catch (e) { if (seq === previewSeq) { lastPreview = ''; say(e.message || 'Could not blend these runs'); } }
+  }, 350);
 }
 
 async function buildEnsemble(grp, chosen, mixOn, timed, effWeights = T.ens.w) {
@@ -672,7 +731,7 @@ async function buildEnsemble(grp, chosen, mixOn, timed, effWeights = T.ens.w) {
     status('Blending…');
     await new Promise(r => setTimeout(r, 30));
     const entries = loaded.map(({ r, geojson }) => ({ geojson, weight: +((weights[r.id] ?? 1) * share(r)).toFixed(3), createdMs: X.created(r)?.getTime() || 0, r }));
-    const geo = blendRuns(entries, X.BANDS, { allowQuiet: timed });
+    const geo = blendRuns(entries, X.BANDS, { allowQuiet: timed, method: timed ? 'consensus' : E.method });
     const used = entries.filter(e => e.weight > 0);
     const area = X.REGIONS.find(item => item.id === region && Number.isFinite(item.west));
     if (area && used.length >= 2 && used.every(({ r }) => r.region === region)) {
@@ -695,7 +754,7 @@ async function buildEnsemble(grp, chosen, mixOn, timed, effWeights = T.ens.w) {
       userId: user, validFrom: grp.start, validTo: grp.end, ...(timed ? { forecastProduct: 'timing' } : {}), createdAt: new Date(), status: 'complete', public: false, type: 'human-mimic', tag: 'ENSEMBLE',
       sourceRunIds: used.map(e => e.r.sourceRunId || e.r.id), sourceRunCount: used.length, sourceTypes: [...new Set(used.map(e => e.r.type))],
       inlineGeojsonText: JSON.stringify(geo),
-      humanMimic: { anomalyAware: true, noiseFilter: true, validPeriodKey: `${region}|${grp.key}`, weights: Object.fromEntries(used.map(e => [e.r.id, e.weight])),
+      humanMimic: { method: timed ? 'consensus' : E.method, anomalyAware: true, noiseFilter: true, validPeriodKey: `${region}|${grp.key}`, weights: Object.fromEntries(used.map(e => [e.r.id, e.weight])),
         traditionalShare: mixOn ? mix / 100 : null, builtWith: 'v3',
         latestIssuedAt: X.created(used[used.length - 1].r)?.toISOString() || null, earliestIssuedAt: X.created(used[0].r)?.toISOString() || null }
     };
