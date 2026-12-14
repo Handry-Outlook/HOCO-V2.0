@@ -7,7 +7,23 @@ const SAMPLE_KM = 15;
 const MAP_CELL_KM = 5;
 const EVENT_KM = 20;
 const EARTH_RADIUS_KM = 6371;
-const HINDCAST_SIGMA_KM = 30;
+const HINDCAST_SIGMA_KM = 10;
+// Observed map: each place scores the busiest 10 minutes of lightning within 20 km, put on the forecast's
+// 0–100% scale. From summer 2026 (busiest 10 min, places that saw lightning): a typical place saw ~5
+// strikes, storm cores 200–900, so 1 strike → 5%, 3 → 15%, 10 → 30%, 30 → 50%, 100 → 70%, 300 → 90%,
+// capped at 95%. Only the strongest storms reach the top colour, like UKWX's storm-strength map.
+const INTENSITY_BIN = 10 * MINUTE;
+const INTENSITY_SCALE = [[1, 5], [3, 15], [10, 30], [30, 50], [100, 70], [300, 90], [1000, 95]];
+function intensityPercent(peak) {
+  if (!(peak >= 1)) return 0;
+  const last = INTENSITY_SCALE[INTENSITY_SCALE.length - 1];
+  if (peak >= last[0]) return last[1];
+  for (let i = 1; i < INTENSITY_SCALE.length; i++) {
+    const [n1, p1] = INTENSITY_SCALE[i - 1], [n2, p2] = INTENSITY_SCALE[i];
+    if (peak < n2) return p1 + (p2 - p1) * Math.log(peak / n1) / Math.log(n2 / n1);
+  }
+  return last[1];
+}
 const BUCKET_DEGREES = 0.5;
 // UKWX Europe lightning (archive from 1 Apr 2026) covers roughly 25°W–50°E, 34°N–70°N. The old box was the
 // UK-only feed's area and blocked every non-UK region. slope 0 / intercept = south: no slanted edge any more.
@@ -156,22 +172,41 @@ function hindcastField(region, observations) {
   const originLon = west - pad * lonStep, originLat = south - pad * latStep;
   const width = columns + 2 * pad + 1, height = rows + 2 * pad + 1;
   const struck = new Float32Array(width * height), coverage = new Float32Array(width * height);
-  const strikes = indexObservations({
-    west: originLon, east: originLon + (width - 1) * lonStep,
-    south: originLat, north: originLat + (height - 1) * latStep
-  }, observations);
-  // Grid the same 20 km event used in verification, then smooth the binary field.
-  // The blurred coverage mask keeps missing observations out of the average.
   for (let y = 0; y < height; y++) {
     const lat = originLat + y * latStep;
-    for (let x = 0; x < width; x++) {
-      const lon = originLon + x * lonStep;
-      if (!withinCoverage(lon, lat)) continue;
-      const i = y * width + x;
-      coverage[i] = 1;
-      struck[i] = lightningNearby(strikes, lon, lat) ? 1 : 0;
-    }
+    for (let x = 0; x < width; x++) if (withinCoverage(originLon + x * lonStep, lat)) coverage[y * width + x] = 1;
   }
+  // Busiest 10 minutes within 20 km of each grid point: count strikes per grid cell and 10-minute slot, then
+  // spread each slot's counts over a 20 km disc and keep the highest slot per point.
+  const reach = Math.round(EVENT_KM / MAP_CELL_KM), disc = [];
+  for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) if (dx * dx + dy * dy <= reach * reach) disc.push([dx, dy]);
+  let first = Infinity; for (const o of observations) if (o[2] < first) first = o[2];
+  const slots = new Map();
+  for (const [lon, lat, t] of observations) {
+    const x = Math.round((lon - originLon) / lonStep), y = Math.round((lat - originLat) / latStep);
+    if (x < -reach || y < -reach || x >= width + reach || y >= height + reach) continue;
+    const slot = Math.floor((t - first) / INTENSITY_BIN);
+    let cells = slots.get(slot); if (!cells) slots.set(slot, cells = new Map());
+    const key = y * (width + 2 * reach + 1) + x;   // keys may sit just outside the grid
+    cells.set(key, (cells.get(key) || 0) + 1);
+  }
+  const peak = new Float32Array(width * height), sum = new Float32Array(width * height), touched = [];
+  const stride = width + 2 * reach + 1;
+  for (const cells of slots.values()) {
+    for (const [key, n] of cells) {
+      const y0 = Math.floor((key + reach * stride + reach) / stride) - reach, x0 = key - y0 * stride;
+      for (const [dx, dy] of disc) {
+        const x = x0 + dx, y = y0 + dy;
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const i = y * width + x;
+        if (!sum[i]) touched.push(i);
+        sum[i] += n;
+      }
+    }
+    for (const i of touched) { if (sum[i] > peak[i]) peak[i] = sum[i]; sum[i] = 0; }
+    touched.length = 0;
+  }
+  for (let i = 0; i < peak.length; i++) struck[i] = coverage[i] ? intensityPercent(peak[i]) / 100 : 0;
   const numerator = gaussianSmooth(struck, width, height, sigmaCells);
   const denominator = gaussianSmooth(coverage, width, height, sigmaCells);
   for (let i = 0; i < numerator.length; i++) {

@@ -328,7 +328,7 @@ function paneHead(i) {
       <div class="cx-stat" id="cxStat${i}" aria-live="polite">Loading…</div>`;
   }
   if (C.verification) {
-    const label = i === 0 ? typeLabel(C.verification.entry.run) : 'Lightning hindcast';
+    const label = i === 0 ? typeLabel(C.verification.entry.run) : 'Observed lightning';
     return `<div class="cx-chip cx-ver-label"><b>${esc(label)}</b></div>
       <div class="cx-stat" id="cxStat${i}" aria-live="polite"></div>`;
   }
@@ -386,10 +386,10 @@ function drawCompare() {
     </div>
     <div id="cxObsHost"></div>
     ${verification ? `<div class="cx-reference-key" aria-label="Observed lightning map key">
-      <b>Smoothed lightning hindcast</b>
+      <b title="Each place: the busiest 10 minutes of lightning within 20 km. 1 strike = 5%, 10 = 30%, 30 = 50%, 100 = 70%, 300+ = 90%">Observed lightning</b>
       ${X.BANDS.filter(band => [5, 15, 30, 50, 70, 90].includes(band.min)).map(band =>
         `<span><i style="background:${band.fill}"></i>${band.min}%${band.min === 90 ? '+' : ''}</span>`).join('')}
-      <span title="Gaussian smoothing of observed lightning within 20 km">Shown within observation coverage${verification.entry.coverage < 1 ? ` · ${(verification.entry.coverage * 100).toFixed(2)}% time coverage` : ''}</span>
+      <span>Busiest 10 min within 20 km: 1 strike = 5%, 30 = 50%, 300+ = 90%${verification.entry.coverage < 1 ? ` · ${(verification.entry.coverage * 100).toFixed(2)}% time coverage` : ''}</span>
     </div>` : ''}
     <div class="cx-menu hidden" id="cxMenu" role="menu"></div>`;
   discardCompareMaps();
@@ -674,7 +674,7 @@ function renderStat(i, here) {
       const hindcast = here?.v[i];
       if (!here) el.innerHTML = `<small>${esc(verification.entry.label)}</small>`;
       else if (hindcast === null) el.innerHTML = '<b>Unverified</b>';
-      else el.innerHTML = `<b>${pctTxt(hindcast)}</b><span>hindcast</span>`;
+      else el.innerHTML = `<b>${pctTxt(hindcast)}</b><span>observed</span>`;
     } else if (isOutlook(verification.entry.run)) {
       const c = MANUAL_CATS[catOf(here && here.v[i] !== null ? here.v[i] : pk?.risk ?? 0)];
       el.innerHTML = here ? `<b>${c ? c.short : 'NONE'}</b><span>${c ? c.title : 'outside the outlook'} here</span>` : `<b>${c ? c.short : '–'}</b><span>top category</span><small>${esc(verification.entry.label)}</small>`;
@@ -793,7 +793,7 @@ async function openRunVerification() {
     }
     let timeout;
     try {
-      const { OBSERVATION_DELAY, loadObservations, verifyMap, verifyOutlook, combinedVerification, observedReference } = await import('./run-verification.js?v=8');
+      const { OBSERVATION_DELAY, loadObservations, verifyMap, verifyOutlook, combinedVerification, observedReference } = await import('./run-verification.js?v=9');
       if (Date.now() < end + OBSERVATION_DELAY) {
         status('Verification is available after the forecast period ends and lightning observations have arrived.');
         return;
