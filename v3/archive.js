@@ -107,6 +107,9 @@ async function runsForDay(product, region, day) {
   const runs = await listRuns(product, t1 - 2 * 864e5 - 2 * 3600e3, t1 + 864e5 + 2 * 3600e3);
   return runs.filter(r => r.region === region && r.day === day).sort((a, b) => a.createdAt - b.createdAt);
 }
+// The run that represents a day: for past days the first one made on the day itself (it covers the whole
+// day, so its map and verification are fair); for days still ahead the newest.
+const mainRun = (runs, day) => (day < TODAY && runs.find(r => r.lead === 0)) || runs.at(-1);
 // the newest cycle's run for each of the next three days
 async function latestRuns(product, region) {
   const runs = (await listRuns(product, Date.now() - 10 * 3600e3, Date.now() + 3600e3)).filter(r => r.region === region);
@@ -177,8 +180,10 @@ async function thumbJob(el) {
   const { p, day, region, run: runId } = el.dataset;
   if (p === 'manual') { const run = manual.runs().find(r => r.docId === runId); if (run) await drawThumb(el, 'GB', await manual.geo(run), true); return; }
   let run = knownRuns.get(runId);
-  if (!run) { const runs = await runsForDay(p, region, day); run = runs.at(-1); if (!run) { el.classList.add('ready', 'none'); return; } }
-  const { g } = await autoGeo(run); await drawThumb(el, region, g, false);
+  if (!run) { const runs = await runsForDay(p, region, day); run = mainRun(runs, day); if (!run) { el.classList.add('ready', 'none'); return; } }
+  const { g, peak } = await autoGeo(run); await drawThumb(el, region, g, false);
+  const chip = el.querySelector('.oa-tags .oa-chip'), c = chipOf(p, peak.risk);   // the drawn run's own peak
+  if (chip && c) { chip.textContent = c.text; chip.style.setProperty('--c', c.color); chip.style.setProperty('--ci', ink(c.color)); }
 }
 const thumbs = new IntersectionObserver((entries) => {
   for (const en of entries) if (en.isIntersecting) { thumbs.unobserve(en.target); waiting.push(en.target); }
@@ -225,7 +230,7 @@ function renderFilters() {
   $('aMin').hidden = st.view === 'calendar';
   $('pTitle').textContent = `${PRODUCTS[st.product].label}${st.product === 'manual' ? 's' : ''} · ${regionName(r)}`;
   $('pText').textContent = st.product === 'manual' ? 'Every outlook our forecaster has issued for Great Britain. Open one for its map with the lightning and radar that followed, the discussion, every version and how it verified.'
-    : `HOCO's ${st.product === 'ai' ? 'AI' : 'automatic'} forecast for every past day in ${regionName(r)}: the last run made on the day. Open one for its map with the lightning and radar, every run made for that day and how it verified.`;
+    : `HOCO's ${st.product === 'ai' ? 'AI' : 'automatic'} forecast for every past day in ${regionName(r)}. Open one for its map with the lightning and radar, every run made for that day and how it verified.`;
 }
 async function render() {
   if (MODE !== 'archive') return renderForecasts();
@@ -250,7 +255,7 @@ async function render() {
 function card({ p, day, region, value, run, versions, lead }) {
   const c = chipOf(p, value), n = versions?.length || 0;
   const sub = p === 'manual' ? (n > 1 ? `${n} versions · final ${hm(run.createdAt)}` : `Issued ${when(run.createdAt)}`)
-    : run ? `Issued ${when(run.createdAt)}` : `${PRODUCTS[p].short} · last run of the day`;
+    : run ? `Issued ${when(run.createdAt)}` : `${PRODUCTS[p].short} · first run of the day`;
   return `<button class="oa-card" data-open="${p}|${region}|${day}|${run ? (run.docId || run.id) : ''}" aria-label="${esc(`${dayText(day, { weekday: 'long', year: 'numeric' })}: ${c ? c.text : ''}`)}">
     <span class="oa-thumb" data-thumb data-p="${p}" data-day="${day}" data-region="${region}" data-run="${run ? esc(run.docId || run.id) : ''}"><span class="oa-tags">${chipHtml(c)}</span>${lead ? `<span class="lead">${esc(lead)}</span>` : ''}</span>
     <span class="oa-meta"><b>${dayText(day, day.slice(0, 4) === TODAY.slice(0, 4) ? {} : { year: 'numeric' })}</b><small>${esc(sub)}</small></span></button>`;
@@ -481,7 +486,7 @@ async function openDay(p, region, day, runId) {
   const label = (r) => p === 'manual' ? `v${r.manual.version}<small>${hm(r.createdAt)}</small>` : `${r.lead ? dayText(ukDay(r.createdAt)).split(' ')[0] + ' ' : ''}${hm(r.createdAt)}`;
   const dot = (r) => p === 'manual' ? `<i style="background:${MANUAL_CATS[r.manual.maxRank]?.color || '#94a3b8'}"></i>` : '';
   $('oaVersions').innerHTML = versions.length > 1 ? `<span class="lbl">${p === 'manual' ? 'Versions' : 'Runs'}</span>` + versions.map(r => `<button data-id="${esc(r.docId || r.id)}" aria-pressed="false">${dot(r)}${label(r)}</button>`).join('') : '';
-  const run = versions.find(r => (r.docId || r.id) === runId) || versions.at(-1);
+  const run = versions.find(r => (r.docId || r.id) === runId) || (p === 'manual' ? versions.at(-1) : mainRun(versions, day));
   showVersion(run);
 }
 function closeDetail() {
