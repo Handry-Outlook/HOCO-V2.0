@@ -68,7 +68,7 @@ let peaksFile = null;
 const loadPeaks = () => peaksFile ??= fetch('data/day-peaks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { series: {} }).catch(() => ({ series: {} }));
 async function autoDays(product, region) {
   const s = (await loadPeaks()).series?.[`${region}|${PRODUCTS[product].series}`]; if (!s) return [];
-  const out = []; s.v.forEach((v, i) => { if (v != null) out.push([addDay(s.from, i), v]); });
+  const out = []; s.v.forEach((v, i) => { if (v != null && v >= 0) out.push([addDay(s.from, i), v]); });   // -1: nothing issued that day
   return out.sort((a, b) => b[0].localeCompare(a[0]));
 }
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
