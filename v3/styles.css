@@ -1215,3 +1215,6 @@ body.embed #homeBtn{display:none!important}
 html:has(body.xonly),body.xonly{background:transparent!important}
 body.xonly>*:not(#cookieDlg):not(#toast):not(#actToast):not(#map){visibility:hidden!important}
 body.xonly #map{visibility:hidden}
+
+/* inside map.html: the Handry Outlook bar above already has the logo and the way home */
+body.framed .topbar .brand,body.framed #homeBtn{display:none!important}

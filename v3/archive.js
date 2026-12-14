@@ -18,7 +18,9 @@ mapboxgl.accessToken = TOKEN;
 const PRODUCTS = {
   manual: { label: 'Forecaster outlook', short: 'Forecaster', regions: ['GB'] },
   traditional: { label: 'Automatic forecast', short: 'Automatic', prefix: 'AUTO-', series: 'automated', regions: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'] },
-  ai: { label: 'AI HOCO', short: 'AI HOCO', prefix: 'AI-AUTO-', series: 'ai', regions: ['England', 'Scotland'] }
+  ai: { label: 'AI HOCO', short: 'AI HOCO', prefix: 'AI-AUTO-', series: 'ai', regions: ['England', 'Scotland'] },
+  // Hourcast: the same automatic runs, shown one hour-long window at a time (the full map draws the windows)
+  hourcast: { label: 'Hour by hour', short: 'Hour by hour', prefix: 'AUTO-', series: 'timing', regions: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'] }
 };
 const REG = { England: [-10.234, 48.788, 5.471, 56.578], Scotland: [-9.4482, 55.9161, 0, 60], France: [-7.0322, 39.9218, 13.0095, 52.0203],
   Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], GB: [-10.234, 48.788, 5.471, 60] };
@@ -43,7 +45,8 @@ const relDay = (k) => k === TODAY ? 'Today' : k === addDay(TODAY, 1) ? 'Tomorrow
 function chipOf(product, v) {
   if (product === 'manual') { const c = MANUAL_CATS[v]; return c ? { text: c.title, color: c.color } : null; }
   if (v == null) return null;
-  const l = levelOf(v); return l ? { text: `${LEVELS[l - 1]} · ${Math.round(v)}%`, color: band(v) } : { text: `Under 5%`, color: '#cbd5e1' };
+  const l = levelOf(v);
+  if (product === 'hourcast') return l ? { text: `Peak hour · ${Math.round(v)}%`, color: band(v) } : { text: 'Peak hour under 5%', color: '#cbd5e1' }; return l ? { text: `${LEVELS[l - 1]} · ${Math.round(v)}%`, color: band(v) } : { text: `Under 5%`, color: '#cbd5e1' };
 }
 const chipHtml = (c, id = '') => c ? `<span class="oa-chip"${id ? ` id="${id}"` : ''} style="--c:${c.color};--ci:${ink(c.color)}">${esc(c.text)}</span>` : (id ? `<span class="oa-chip" id="${id}"></span>` : '');
 let toastTimer;
@@ -69,7 +72,7 @@ async function autoDays(product, region) {
   return out.sort((a, b) => b[0].localeCompare(a[0]));
 }
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
-const RUN_FIELDS = ['region', 'type', 'status', 'geojsonPath', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt'];
+const RUN_FIELDS = ['region', 'type', 'status', 'geojsonPath', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt', 'stormHour', 'stormHourPeak'];
 const val = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
 const hocoTime = s => { const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(s || ''); return m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5])) : null; };
 const normRegion = (r) => { r = String(r || 'UK').trim(); return r === 'UK' || r.startsWith('England') ? 'England' : r.startsWith('Scotland') ? 'Scotland' : r; };
@@ -96,10 +99,11 @@ async function listRuns(product, fromMs, toMs) {
 function toRun(d, product) {
   const id = d.name.split('/').pop(), f = Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
   const m = /^(?:AI-)?AUTO-(\d+)-(.+?)-Day(\d)-\d+$/.exec(id); if (!m || (f.status && f.status !== 'completed')) return null;
+  if (product === 'hourcast' && f.stormHour !== true) return null;
   const lead = +m[3], made = f.createdAt ? new Date(f.createdAt) : new Date(+m[1]);
   const from = f.validFrom ? new Date(f.validFrom) : hocoTime(f.startTime), to = f.validTo ? new Date(f.validTo) : hocoTime(f.endTime);
   const day = from ? ukDay(from) : addDay(ukDay(made), lead);
-  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: f.geojsonPath || `forecasts/${id}.geojson` };
+  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: f.geojsonPath || `forecasts/${id}.geojson`, hourPeak: f.stormHourPeak };
 }
 // every run made for one day (up to two days ahead), oldest first
 async function runsForDay(product, region, day) {
@@ -188,7 +192,7 @@ async function thumbJob(el) {
   let run = knownRuns.get(runId);
   if (!run) { const runs = await runsForDay(p, region, day); run = mainRun(runs, day); if (!run) { el.classList.add('ready', 'none'); return; } }
   const { g, peak } = await autoGeo(run); await drawThumb(el, region, g, false);
-  const chip = el.querySelector('.oa-tags .oa-chip'), c = chipOf(p, peak.risk);   // the drawn run's own peak
+  const chip = el.querySelector('.oa-tags .oa-chip'), c = chipOf(p, p === 'hourcast' ? run.hourPeak : peak.risk);   // the drawn run's own peak
   if (chip && c) { chip.textContent = c.text; chip.style.setProperty('--c', c.color); chip.style.setProperty('--ci', ink(c.color)); }
 }
 const thumbs = new IntersectionObserver((entries) => {
@@ -236,6 +240,7 @@ function renderFilters() {
   $('aMin').hidden = st.view === 'calendar';
   $('pTitle').textContent = `${PRODUCTS[st.product].label}${st.product === 'manual' ? 's' : ''} · ${regionName(r)}`;
   $('pText').textContent = st.product === 'manual' ? 'Every outlook our forecaster has issued for Great Britain. Open one for its map with the lightning and radar that followed, the discussion, every version and how it verified.'
+    : st.product === 'hourcast' ? `HOCO's hour-by-hour forecast for every past day in ${regionName(r)}, by its busiest hour. Open one to step through its hours with the radar and lightning.`
     : `HOCO's ${st.product === 'ai' ? 'AI' : 'automatic'} forecast for every past day in ${regionName(r)}. Open one for its map with the lightning and radar, every run made for that day and how it verified.`;
 }
 async function render() {
@@ -310,16 +315,17 @@ async function renderForecasts() {
   const slot = (p) => `<div class="oa-grid" id="fc-${p}"><div class="oa-loading"><span class="oa-spin"></span>Loading the latest run…</div></div>`;
   $('oaMain').innerHTML = sec('Forecaster outlooks', 'Great Britain', 'Drawn by our forecaster. Open one for the map, the discussion and every version.', mHtml)
     + sec('Automatic forecast', esc(st.region), 'HOCO blends several weather models and updates every 3 hours. These are from the latest run.', slot('traditional'))
-    + (PRODUCTS.ai.regions.includes(st.region) ? sec('AI HOCO', esc(st.region) + ' · beta', 'HOCO’s machine-learning forecast, trained on years of lightning.', slot('ai')) : '');
+    + (PRODUCTS.ai.regions.includes(st.region) ? sec('AI HOCO', esc(st.region) + ' · beta', 'HOCO’s machine-learning forecast, trained on years of lightning.', slot('ai')) : '')
+    + sec('Hour by hour', esc(st.region) + ' · beta', 'When storms are most likely, one hour at a time. Open a day to step through its hours.', slot('hourcast'));
   $('aCount').textContent = '';
   $('oaMain').setAttribute('aria-busy', 'false');
   document.querySelectorAll('[data-thumb]').forEach(el => thumbs.observe(el));
-  for (const p of ['traditional', 'ai']) {
+  for (const p of ['traditional', 'ai', 'hourcast']) {
     const el = $('fc-' + p); if (!el) continue;
     latestRuns(p, st.region).then(async runs => {
       if (!runs.length) { el.innerHTML = '<div class="fc-none">No run yet. Runs arrive every 3 hours.</div>'; return; }
       runs.forEach(r => knownRuns.set(r.id, r));
-      const peaks = await Promise.all(runs.map(r => autoGeo(r).then(x => x.peak.risk).catch(() => null)));
+      const peaks = p === 'hourcast' ? runs.map(r => r.hourPeak ?? null) : await Promise.all(runs.map(r => autoGeo(r).then(x => x.peak.risk).catch(() => null)));
       el.innerHTML = runs.map((r, i) => card({ p, day: r.day, region: st.region, value: peaks[i], run: r, lead: relDay(r.day) })).join('');
       el.querySelectorAll('[data-thumb]').forEach(t => thumbs.observe(t));
     }).catch(() => { el.innerHTML = '<div class="fc-none">Could not load the latest run. Try again in a moment.</div>'; });
@@ -419,7 +425,7 @@ $('oaLayStrikes').onchange = redrawObs;
 $('oaLayRadar').onchange = () => { if ($('oaLayRadar').checked && D.t >= D.t1) { D.t = D.t1 - STEP; $('oaSlider').value = Math.round((D.t - D.t0) / STEP); updateTimeUi(); } redrawObs(); };
 
 const linkFor = (run) => run.type === 'outlook' ? new URL(`./?region=England&view=manual&outlook=${encodeURIComponent(run.docId)}`, location.href).href
-  : new URL(`./?region=${encodeURIComponent(run.region)}&run=${encodeURIComponent(run.id)}${run.product === 'ai' ? '&view=ai' : ''}`, location.href).href;
+  : new URL(`./?region=${encodeURIComponent(run.region)}&run=${encodeURIComponent(run.id)}${run.product === 'ai' ? '&view=ai' : run.product === 'hourcast' ? '&view=timing' : ''}`, location.href).href;
 const shareUrl = () => { const u = new URL('archive.html', location.href); u.searchParams.set('product', D.p); if (D.p !== 'manual') u.searchParams.set('region', D.region);
   u.searchParams.set('day', D.day); u.searchParams.set('run', D.run.docId || D.run.id); return u.href; };
 const leadText = (r) => r.lead === 0 ? 'same day' : r.lead === 1 ? 'the day before' : `${r.lead} days before`;
@@ -430,6 +436,8 @@ async function showVersion(run) {
   syncRuns(run);
   $('oaOpen').href = linkFor(run);
   closeExport();
+  if (D.p === 'hourcast') return showHourcast(run);
+  $('oaLite')?.remove(); $('oaMap').classList.remove('hidden');
   $('oaTitleNote')?.remove();
   $('oaDTitle').textContent = dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' });
   $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '<p class="muted">Loading…</p>';
@@ -482,6 +490,28 @@ async function showVersion(run) {
   redrawObs();
   renderVerifyIntro(run);
 }
+// Hour by hour: the full map itself (simple form) does the hour windows, their slider and the radar player.
+function showHourcast(run) {
+  const n = D.versions.length, c = chipOf('hourcast', run.hourPeak);
+  $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
+  $('oaDSub').textContent = `Hour by hour · ${regionName(run.region)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
+  ['oaLayers', 'oaTime', 'oaFuture'].forEach(id => $(id).classList.add('hidden')); $('oaMap').classList.add('hidden');
+  const u = new URL('./', location.href);
+  ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
+  u.searchParams.set('region', run.region); u.searchParams.set('view', 'timing'); u.searchParams.set('run', run.id);
+  let fr = $('oaLite');
+  if (!fr) { fr = document.createElement('iframe'); fr.id = 'oaLite'; fr.title = 'Hour-by-hour map'; $('oaMap').after(fr); }
+  if (fr.dataset.src !== u.href) { fr.dataset.src = u.href; fr.src = u.href; }
+  $('oaFacts').innerHTML = `<div><dt>Covers</dt><dd>${when(fromOf(run))} –<br>${when(toOf(run))}</dd></div>
+    <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
+    <div><dt>Peak hour</dt><dd>${run.hourPeak != null && run.hourPeak >= 5 ? `${Math.round(run.hourPeak)}% chance of lightning in the busiest hour` : 'Under 5% in every hour'}</dd></div>
+    <div><dt>Region</dt><dd>${regionName(run.region)}</dd></div>`;
+  $('oaTextHead').textContent = 'About hour by hour';
+  $('oaText').innerHTML = `<p>Hour by hour splits HOCO’s automatic forecast into one-hour windows, so you can see when storms are most likely as well as where.
+    Use the hour slider under the map, or press play, to step through the day. Radar and lightning for the same time are on the map.</p>`;
+  $('oaVerify').innerHTML = `<p class="note">Each hour is checked in the full map: open it and press <b>Verify</b>.</p><a class="avbtn" href="${esc(linkFor(run))}" target="_top">${icon('i-map', 16)}Open in the full map</a>`;
+  $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('');
+}
 async function openDay(p, region, day, runId) {
   D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
   document.body.classList.add('oa-detail-open'); $('oaDetail').classList.remove('hidden');
@@ -516,7 +546,8 @@ function renderSwitch() {
   const items = [
     ['manual', 'Forecaster', !!mv, mv ? '' : 'No forecaster outlook for this day', mc ? `<i style="background:${mc.color}"></i>` : ''],
     ['traditional', 'Automatic', true, '', ''],
-    ['ai', 'AI HOCO', aiOk, aiOk ? '' : `AI HOCO covers England and Scotland only`, '']
+    ['ai', 'AI HOCO', aiOk, aiOk ? '' : `AI HOCO covers England and Scotland only`, ''],
+    ['hourcast', 'Hour by hour', true, '', '']
   ];
   $('oaSwitch').innerHTML = '<span class="lbl">This day</span>' + items.map(([p, t, ok, why, dot]) =>
     `<button data-sw="${p}" aria-pressed="${p === D.p}" ${ok ? '' : `disabled title="${esc(why)}"`}>${dot}${t}${p === 'manual' && !mv ? '<small>none</small>' : ''}</button>`).join('');

@@ -31,7 +31,7 @@ nav.site :focus-visible{outline:3px solid #ffd23f;outline-offset:-3px}
 .pband h1{margin:6px 0 4px;font-size:30px;font-weight:900;letter-spacing:-.01em}
 .pband p{margin:0;opacity:.88;font-size:14.5px;max-width:720px;line-height:1.5}
 .pband .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:18px}
-.ppills{display:inline-grid;grid-auto-flow:column;gap:8px}
+.ppills{display:flex;flex-wrap:wrap;gap:8px}
 .ppill{height:40px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.06);color:#fff;font:800 12px/1 Inter,system-ui;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .ppill:hover{background:rgba(255,255,255,.14)}
 .ppill[aria-pressed="true"]{background:#fff;color:var(--site-blue);border-color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18)}

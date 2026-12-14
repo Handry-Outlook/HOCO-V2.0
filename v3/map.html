@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HOCO · Thunderstorm outlook</title>
+<meta name="description" content="HOCO thunderstorm outlooks for the UK and Europe, by Handry Outlook: the full map with every run, AI HOCO, compare, export and storm alerts.">
+<link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/map.html">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=3">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#1a2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  html,body{height:100%}
+  body{display:flex;flex-direction:column;overflow:hidden;height:100dvh}
+  #app{flex:1;width:100%;border:0;display:block;background:#eef2f7}
+</style>
+</head>
+<body class="site-body">
+<nav class="site" data-page="map" aria-label="Main"></nav>
+<script src="site.js?v=3"></script>
+<!-- The full HOCO map, inside the Handry Outlook frame. It keeps this page's address in step with what it shows. -->
+<iframe id="app" title="HOCO full map" allow="geolocation; fullscreen; clipboard-write; web-share; autoplay" allowfullscreen></iframe>
+<script>
+  (() => {
+    const app = document.getElementById('app');
+    app.src = './' + location.search + location.hash;
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.source !== app.contentWindow || e.data?.hoco !== 'url') return;
+      const u = new URL(location.href); u.search = e.data.search || ''; u.hash = e.data.hash || '';
+      if (u.href !== location.href) history.replaceState(null, '', u);
+      if (e.data.title) document.title = e.data.title;
+      // keep the bar's links on the same region
+      const r = new URLSearchParams(e.data.search || '').get('region');
+      if (r) try { const s = JSON.parse(localStorage.getItem('hocoHome') || '{}'); if (!s.byUser) localStorage.setItem('hocoHome', JSON.stringify({ ...s, region: r })); } catch (err) { }
+    });
+  })();
+</script>
+</body>
+</html>

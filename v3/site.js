@@ -14,7 +14,7 @@
         <a href="obs.html"${cur('obs')}><span class="lbl-long">Observations</span><span class="lbl-short" hidden>Obs</span> <i>LIVE</i></a>
         <a href="forecasts.html"${cur('forecasts')}>Forecasts <i class="count" id="siteFcCount" hidden>0</i></a>
         <a href="archive.html"${cur('archive')}>Archive</a>
-        <a href="./" id="fullLink" title="The full HOCO map: AI HOCO, every run, compare, export">${MAP}<span class="lbl-long">Full map</span></a>
+        <a href="map.html" id="fullLink"${cur('map')} title="The full HOCO map: AI HOCO, every run, compare, export">${MAP}<span class="lbl-long">Full map</span></a>
       </div>
       ${nav.dataset.region ? `<label class="sr" for="region">Region</label><select class="regsel" id="region">
         ${['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'].map(r => `<option value="${r}">${r}</option>`).join('')}</select>` : ''}
@@ -24,7 +24,7 @@
     short(); mq.addEventListener?.('change', short);
   }
   const foot = document.querySelector('footer.site');
-  if (foot) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="./">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>|<a href="../classic.html">Classic site</a>';
+  if (foot) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="map.html">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>|<a href="../classic.html">Classic site</a>';
 
   // Forecasts badge: forecaster outlooks for today or later (light query, no maps).
   const badge = document.getElementById('siteFcCount');

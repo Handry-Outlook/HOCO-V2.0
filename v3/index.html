@@ -2,6 +2,12 @@
 <html lang="en-GB" data-theme="light">
 <head>
 <meta charset="utf-8">
+<script>
+  // The full map lives inside the Handry Outlook frame (map.html): opened on its own, it moves into it.
+  // ?embed=1 (sites using HOCO, the home page's map) and ?frame=0 stay as they are.
+  (function () { var q = new URLSearchParams(location.search);
+    if (window.top === window && q.get('embed') !== '1' && q.get('frame') !== '0') location.replace('map.html' + location.search + location.hash); })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HOCO · Thunderstorm outlook</title>
 <meta name="google-adsense-account" content="ca-pub-6850588636991409">
@@ -12,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -241,6 +247,15 @@ if (LITE) document.body.classList.add('lite');
 // xonly: the archive shows the full map's own Export window over its page (same window, same images)
 const XONLY = EMBED && new URLSearchParams(location.search).get('xonly') === '1';
 if (XONLY) document.body.classList.add('xonly');
+// Inside map.html (the Handry Outlook frame): links open in the whole window, and the frame's address follows this page.
+const FRAMED = !EMBED && window.parent !== window && (() => { try { return /\/map\.html$/.test(parent.location.pathname); } catch (e) { return false; } })();
+if (FRAMED) {
+  document.body.classList.add('framed');
+  const base = document.createElement('base'); base.target = '_top'; document.head.append(base);
+  const tell = () => parent.postMessage({ hoco: 'url', search: location.search, hash: location.hash, title: document.title }, location.origin);
+  for (const k of ['replaceState', 'pushState']) { const orig = history[k].bind(history); history[k] = (...a) => { const r = orig(...a); tell(); return r; }; }
+  tell();
+}
 const S = { custom: null, theme: localStorage.getItem('hocoTheme') || 'auto', product: localStorage.getItem('hocoAutoProduct') === 'ai' ? 'ai' : 'traditional',
   region: 'England', day: 0, follow: [true, true, true], runs: [], byDay: [[],[],[]], idx: [null,null,null], current: null, geo: null, sevGeo: null, peaks: {}, role: 'guest' };
 const params = new URLSearchParams(location.search);
