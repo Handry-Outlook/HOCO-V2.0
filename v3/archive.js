@@ -427,6 +427,11 @@ async function showVersion(run) {
   $('oaTitleNote')?.remove();
   $('oaDTitle').textContent = dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' });
   $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '<p class="muted">Loading…</p>';
+  if (manualRun) {
+    const c = MANUAL_CATS[run.manual.maxRank];
+    $('oaDChip').outerHTML = chipHtml(c ? { text: c.title, color: c.color } : { text: 'Outlook', color: '#94a3b8' }, 'oaDChip');
+    $('oaDSub').textContent = `Forecaster outlook · ${n > 1 ? `version ${run.manual.version} of ${n} · ` : ''}issued ${when(run.createdAt)}`;
+  } else $('oaDSub').textContent = `${PRODUCTS[D.p].label} · ${regionName(run.region)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
   await ensureMap(); D.map.resize();
   let g, pk = null;
   try {
@@ -437,8 +442,6 @@ async function showVersion(run) {
   const from = fromOf(run), to = toOf(run);
   if (manualRun) {
     const c = MANUAL_CATS[run.manual.maxRank];
-    $('oaDChip').outerHTML = chipHtml(c ? { text: c.title, color: c.color } : { text: 'Outlook', color: '#94a3b8' }, 'oaDChip');
-    $('oaDSub').textContent = `Forecaster outlook · ${n > 1 ? `version ${run.manual.version} of ${n} · ` : ''}issued ${when(run.createdAt)}`;
     $('oaFacts').innerHTML = `<div><dt>Valid</dt><dd>${when(from)} –<br>${when(to)}</dd></div>
       <div><dt>Issued</dt><dd>${when(run.createdAt)}${n > 1 ? ` · v${run.manual.version}` : ''}</dd></div>
       ${run.manual.forecaster ? `<div><dt>Forecaster</dt><dd>${esc(run.manual.forecaster)}</dd></div>` : ''}
