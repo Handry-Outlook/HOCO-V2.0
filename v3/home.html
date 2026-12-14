@@ -52,6 +52,11 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:30px;background
 .risk{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:6px 12px 6px 6px;border-radius:999px;background:rgba(255,255,255,.14);font-weight:700;font-size:14px}
 .risk i{display:inline-grid;place-items:center;min-width:46px;height:28px;padding:0 8px;border-radius:999px;font-style:normal;font-weight:800;color:#111;background:#fff}
 .hero .act{margin-top:12px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.pills .risk{margin-top:0}
+.locbtn{display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-weight:700;font-size:14px}
+.locbtn:hover{background:rgba(255,255,255,.12)}
+.locnote{margin-top:8px!important;font-size:13px!important;opacity:.85}
 .hero .act button{background:#fff;color:#1d2b64;border:0}
 
 /* main grid */
@@ -160,7 +165,12 @@ footer a{color:inherit;margin:0 6px}
     <div class="date" id="heroDate">Today</div>
     <h1 id="heroTitle">Loading the latest forecast…</h1>
     <p id="heroText">Live rain radar and lightning are on the map below.</p>
-    <div class="risk" id="heroRisk" hidden><i id="heroBadge">–</i><span id="heroRiskText"></span></div>
+    <div class="pills">
+      <div class="risk" id="heroRisk" hidden><i id="heroBadge">–</i><span id="heroRiskText"></span></div>
+      <div class="risk" id="hereRisk" hidden><i id="hereBadge">–</i><span id="hereText"></span></div>
+      <button class="locbtn" id="locBtn" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg><span>Use my location</span></button>
+    </div>
+    <p class="locnote" id="locNote" hidden></p>
     <div class="act" id="heroAct" hidden><button class="btn" id="heroBtn" type="button"></button></div>
   </div>
 </section>
@@ -238,11 +248,25 @@ footer a{color:inherit;margin:0 6px}
 
   const q = new URLSearchParams(location.search);
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('hocoHome') || '{}'); } catch (e) { }
+  // First visit: guess the region from the device's time zone (no permission needed, nothing leaves the device).
+  const TZ = { 'Europe/London': 'England', 'Europe/Dublin': 'England', 'Europe/Belfast': 'England', 'Europe/Guernsey': 'England', 'Europe/Jersey': 'England', 'Europe/Isle_of_Man': 'England',
+    'Europe/Paris': 'France', 'Europe/Monaco': 'France', 'Europe/Andorra': 'France', 'Europe/Berlin': 'Germany', 'Europe/Vienna': 'Germany', 'Europe/Zurich': 'Germany', 'Europe/Amsterdam': 'Germany',
+    'Europe/Brussels': 'Germany', 'Europe/Luxembourg': 'Germany', 'Europe/Prague': 'Germany', 'Europe/Copenhagen': 'Germany', 'Europe/Warsaw': 'Poland',
+    'Europe/Vilnius': 'Baltics', 'Europe/Riga': 'Baltics', 'Europe/Tallinn': 'Baltics' };
+  let tzRegion = null; try { tzRegion = TZ[Intl.DateTimeFormat().resolvedOptions().timeZone] || null; } catch (e) { }
+  const REG = { England: [-10.234, 48.788, 5.471, 56.578], Scotland: [-9.4482, 55.9161, 0, 60], France: [-7.0322, 39.9218, 13.0095, 52.0203],
+    Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481] };
+  // Of the region boxes holding a point (they overlap), the one whose centre is nearest.
+  const regionAt = (lon, lat) => { let best = null, bd = Infinity;
+    for (const [id, [w, so, e, n]] of Object.entries(REG)) { if (lon < w || lon > e || lat < so || lat > n) continue;
+      const d = (((w + e) / 2 - lon) * Math.cos(lat * Math.PI / 180)) ** 2 + ((so + n) / 2 - lat) ** 2; if (d < bd) { bd = d; best = id; } } return best; };
+  const okRegion = (r) => Object.hasOwn(REG, r);
   const want = {
-    region: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'].includes(q.get('region') || saved.region) ? (q.get('region') || saved.region) : 'England',
+    region: okRegion(q.get('region')) ? q.get('region') : okRegion(saved.region) ? saved.region : tzRegion || 'England',
     product: ['manual', 'traditional', 'hourcast'].includes(q.get('view')) ? q.get('view') : 'traditional',
     day: 0
   };
+  let userRegion = !!saved.byUser || okRegion(q.get('region'));   // a region the visitor picked beats their location
   let picked = !!q.get('view');   // the visitor chose a forecast: don't switch it for them
   let state = null, ready = false;
   $('region').value = want.region;
@@ -257,7 +281,7 @@ footer a{color:inherit;margin:0 6px}
     return u.href;
   }
   frame.src = frameSrc();
-  const send = () => { if (ready) win().postMessage({ hoco: 'set', product: want.product, day: want.day, region: want.region }, location.origin); };
+  const send = () => { if (ready) win().postMessage({ hoco: 'set', product: want.product, day: want.day, region: want.region, here }, location.origin); };
 
   function fullUrl() {
     const u = new URL('./', location.href);
@@ -271,11 +295,37 @@ footer a{color:inherit;margin:0 6px}
   function choose(patch, byUser = true) {
     Object.assign(want, patch);
     if (byUser && patch.product) picked = true;
-    try { localStorage.setItem('hocoHome', JSON.stringify({ region: want.region })); } catch (e) { }
+    try { localStorage.setItem('hocoHome', JSON.stringify({ region: want.region, byUser: userRegion })); } catch (e) { }
     renderControls(); syncLinks(); send();
   }
   document.querySelectorAll('.prod').forEach(b => b.onclick = () => choose({ product: b.dataset.p }));
-  $('region').onchange = () => choose({ region: $('region').value, product: !GB.includes($('region').value) && want.product === 'manual' ? 'traditional' : want.product }, false);
+  $('region').onchange = () => { userRegion = true; if (here && here.region !== $('region').value) { here = null; } choose({ region: $('region').value, product: !GB.includes($('region').value) && want.product === 'manual' ? 'traditional' : want.product }, false); };
+
+  // Near you: the browser asks once; after that (permission granted) the page finds you by itself on each visit.
+  let here = null;
+  function located(pos, quiet) {
+    const lat = Math.round(pos.coords.latitude * 100) / 100, lon = Math.round(pos.coords.longitude * 100) / 100;   // ~1 km is plenty
+    const r = regionAt(lon, lat);
+    $('locBtn').querySelector('span').textContent = 'Update my location';
+    if (!r) { here = null; $('locNote').textContent = 'HOCO does not cover where you are yet. It covers the UK, Ireland, France, Germany, Poland and the Baltics.'; $('locNote').hidden = false; return; }
+    $('locNote').hidden = true;
+    if (quiet && userRegion && r !== want.region) return;   // they chose another region: leave it
+    if (!quiet) userRegion = false;
+    here = { lat, lon, region: r };
+    if (r !== want.region) choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+    $('region').value = want.region;
+    if (ready) win().postMessage({ hoco: 'set', here }, location.origin);
+  }
+  function locate(quiet) {
+    if (!navigator.geolocation) { if (!quiet) { $('locNote').textContent = 'Location is not available on this device.'; $('locNote').hidden = false; } return; }
+    if (!quiet) $('locBtn').querySelector('span').textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition((p) => located(p, quiet), () => {
+      $('locBtn').querySelector('span').textContent = 'Use my location';
+      if (!quiet) { $('locNote').textContent = 'Could not get your location. You can still pick a region at the top.'; $('locNote').hidden = false; }
+    }, { maximumAge: 30 * 60e3, timeout: 12000 });
+  }
+  $('locBtn').onclick = () => locate(false);
+  try { navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') locate(true); }).catch(() => { }); } catch (e) { }
 
   function renderKey() {
     if (want.product === 'manual') {
@@ -318,6 +368,18 @@ footer a{color:inherit;margin:0 6px}
     renderKey();
   }
 
+  function renderHere() {
+    const h = state?.here, show = h && here && state.summary && state.product === want.product && state.day === want.day && state.region === want.region;
+    $('hereRisk').hidden = !show; if (!show) return;
+    if (want.product === 'manual') {
+      const c = MANUAL[h.rank]; $('hereBadge').textContent = c ? c[0] : 'None'; $('hereBadge').style.background = c ? c[2] : '#fff'; $('hereBadge').style.color = c ? ink(c[2]) : '#111';
+      $('hereText').textContent = `near you (${h.place})${c ? '' : ': outside the risk areas'}`; return;
+    }
+    if (h.risk == null) { $('hereRisk').hidden = true; return; }
+    const v = Math.round(h.risk), f = band(v) || '#ffffff';
+    $('hereBadge').textContent = v >= 5 ? v + '%' : '<5%'; $('hereBadge').style.background = f; $('hereBadge').style.color = ink(f);
+    $('hereText').textContent = `near you (${h.place})`;
+  }
   function renderHero() {
     const s = state, date = addDays(want.day), when = dayWord(want.day, date);
     $('heroDate').textContent = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + want.region;
@@ -366,12 +428,12 @@ footer a{color:inherit;margin:0 6px}
   addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== win() || e.data?.hoco !== 'state') return;
     const first = !ready; ready = true; state = e.data;
-    if (first && (state.product !== want.product || state.day !== want.day || state.region !== want.region)) send();
+    if (first && (here || state.product !== want.product || state.day !== want.day || state.region !== want.region)) send();
     // The forecaster's outlook comes first when one is issued for today (unless the visitor already chose).
     if (!picked && state.manualReady && state.manualRegion && state.days[0]?.manualRank && want.product === 'traditional' && want.day === 0) {
       picked = true; choose({ product: 'manual' }, false); return;
     }
-    renderControls(); renderHero();
+    renderControls(); renderHero(); renderHere();
   });
   renderControls(); renderHero(); syncLinks();
 })();

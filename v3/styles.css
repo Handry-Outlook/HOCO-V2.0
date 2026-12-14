@@ -1207,3 +1207,6 @@ body.lite:not(.timing-active) #dock{display:none!important}
 body.lite .ctrls{top:10px}
 .topbar a.brand{text-decoration:none;color:inherit}
 body.lite #timingPeriods>label{display:none}
+.here-dot{width:16px;height:16px;border-radius:50%;background:#2f5fe0;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,95,224,.25),0 2px 6px rgba(0,0,0,.35)}
+body.embed #homeBtn{display:none!important}
+.ctrls a.btn{color:var(--text);text-decoration:none}

@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -75,6 +75,7 @@
 </aside>
 
 <div class="ctrls" id="ctrlsBox">
+  <a class="btn" id="homeBtn" href="home.html" aria-label="Home: today at a glance" title="Home: today at a glance"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></a>
   <button class="btn" id="zoomIn" aria-label="Zoom in"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="btn" id="zoomOut" aria-label="Zoom out"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
   <button class="btn" data-compare aria-label="Compare maps side by side" title="Compare maps (C)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="16" rx="2"/></svg></button>
@@ -164,7 +165,7 @@
         <div><b>External developer</b><span>API access and GeoJSON downloads</span><em>By request</em></div>
       </div></details>
     <p class="wkeys muted">On a keyboard? Press <kbd>?</kbd> any time for shortcuts. <kbd>Esc</kbd> closes this and lets you look around.</p>
-    <div class="wlinks"><button class="linkbtn" id="wTour">Quick tutorial</button><a href="scorecard.html" id="wAcc">How accurate is HOCO?</a><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
+    <div class="wlinks"><a href="home.html">Simple view</a><button class="linkbtn" id="wTour">Quick tutorial</button><a href="scorecard.html" id="wAcc">How accurate is HOCO?</a><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
   </section>
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
@@ -1235,7 +1236,28 @@ function setProduct(p) {
   buildDays(); keepSourceRun(source); loadPeaks(); renderAll();
 }
 // ---------- home page bridge (lite embed only) ----------
-let liteTimer = 0;
+let liteTimer = 0, liteHere = null, hereMarker = null;
+// "near you" on the home page: a dot on the map and the risk at that spot for what is shown
+function inRing(ring, lon, lat) { let ins = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j];
+  if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; }
+function hereNow() {
+  if (!liteHere || !S.geo || !S.current) return liteHere ? { place: nearestPlace(liteHere.lat, liteHere.lon) } : null;
+  const { lat, lon } = liteHere, place = nearestPlace(lat, lon);
+  if (isManual()) {
+    let rank = 0;
+    for (const f of S.geo.features || []) { const g = f.geometry, r = +f.properties?.m_rank || 0; if (!g || r <= rank) continue;
+      const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      if (polys.some(pg => inRing(pg[0], lon, lat) && !pg.slice(1).some(h => inRing(h, lon, lat)))) rank = r; }
+    return { place, rank };
+  }
+  return { place, risk: riskAtGeo(S.geo, lon, lat) };
+}
+function setHere(lat, lon) {
+  liteHere = { lat, lon };
+  if (!hereMarker) { const el = document.createElement('div'); el.className = 'here-dot'; el.title = 'You are here'; hereMarker = new mapboxgl.Marker({ element: el }); }
+  hereMarker.setLngLat([lon, lat]).addTo(map);
+  map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 6.3) });
+}
 function postLiteState() {
   if (!LITE || parent === window) return;
   clearTimeout(liteTimer);
@@ -1248,7 +1270,7 @@ function postLiteState() {
       summary: shown('summary'), peak: $('sumPeak').textContent, where: $('sumWhere').textContent, valid: $('sumValid').textContent,
       issued: $('sumIssued').textContent, empty: shown('empty') ? $('emptyTitle').textContent : '', loading: shown('skel'),
       window: S.timing ? ($('timingPreview')?.textContent || '') : '', windowBusy: S.timing && $('timingPeriods').classList.contains('loading'),
-      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region) }, location.origin);
+      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region), here: hereNow() }, location.origin);
   }, 120);
 }
 if (LITE) {
@@ -1256,8 +1278,10 @@ if (LITE) {
   ['summary', 'empty', 'dock', 'skel'].forEach(id => liteObs.observe($(id), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] }));
   addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.source !== parent || e.data?.hoco !== 'set') return;
-    const { product, day, region } = e.data;
+    const { product, day, region, here } = e.data;
     if (region && region !== S.region) setRegion(region);
+    if (here === null && liteHere) { liteHere = null; hereMarker?.remove(); }
+    if (here && Number.isFinite(here.lat) && Number.isFinite(here.lon) && (here.lat !== liteHere?.lat || here.lon !== liteHere?.lon)) setHere(here.lat, here.lon);
     if (product === 'hourcast') { if (!S.timing && supportsTiming()) setTiming(true); }
     else if (product && (S.timing || product !== S.product)) { if (S.timing) setTiming(false); if (product !== S.product) setProduct(product); }
     if (Number.isInteger(day) && day !== S.day) { S.day = day; clearCustom(); renderAll(); }
