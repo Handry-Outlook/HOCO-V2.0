@@ -93,10 +93,10 @@ map.on('load', () => {
   map.addLayer({ id: 'guide-fill', type: 'fill', source: 'guide', paint: { 'fill-color': ['coalesce', ['get', 'fill'], '#94a3b8'], 'fill-opacity': 0.5 } }, map.getLayer(below) ? below : undefined);
   // HOCO as category lines (default): drawn above your shapes so they stay readable, with a dark edge and a label
   map.addSource('guide-cat', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'guide-cat-edge', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': '#0b1220', 'line-width': 5, 'line-opacity': 0.55 } });
-  map.addLayer({ id: 'guide-cat-line', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.6, 'line-dasharray': [3, 1.6] } });
+  map.addLayer({ id: 'guide-cat-edge', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 4.2, 'line-opacity': 0.85 } });
+  map.addLayer({ id: 'guide-cat-line', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.2, 'line-dasharray': [2.6, 1.3] } });
   map.addLayer({ id: 'guide-cat-label', type: 'symbol', source: 'guide-cat', layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'label'], 'text-size': 11.5, 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-keep-upright': true, 'text-max-angle': 35 },
-    paint: { 'text-color': '#0b1220', 'text-halo-color': ['get', 'color'], 'text-halo-width': 2.2 } });
+    paint: { 'text-color': '#0b1220', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
   map.addSource('prev', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'prev-line', type: 'line', source: 'prev', paint: { 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.9 } });
   map.addSource('strikes', { type: 'geojson', data: EMPTY });
@@ -717,7 +717,7 @@ document.querySelectorAll('[data-blend]').forEach(b => b.onclick = () => { S.ble
 function applyGuideOpacity() {
   const v = +$('fdGuideOp').value;
   if (map.getLayer('guide-fill')) map.setPaintProperty('guide-fill', 'fill-opacity', v);
-  if (map.getLayer('guide-cat-line')) { map.setPaintProperty('guide-cat-line', 'line-opacity', Math.min(1, v + 0.3)); map.setPaintProperty('guide-cat-edge', 'line-opacity', Math.min(0.7, v)); map.setPaintProperty('guide-cat-label', 'text-opacity', Math.min(1, v + 0.3)); }
+  if (map.getLayer('guide-cat-line')) { map.setPaintProperty('guide-cat-line', 'line-opacity', Math.min(1, v + 0.3)); map.setPaintProperty('guide-cat-edge', 'line-opacity', Math.min(0.9, v + 0.25)); map.setPaintProperty('guide-cat-label', 'text-opacity', Math.min(1, v + 0.3)); }
 }
 $('fdGuideOp').oninput = applyGuideOpacity;
 document.querySelectorAll('[data-gstyle]').forEach(b => b.onclick = () => { S.guideStyle = b.dataset.gstyle; document.querySelectorAll('[data-gstyle]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); refreshGuide(); });
