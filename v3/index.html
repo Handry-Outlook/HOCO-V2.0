@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=22">
+<link rel="stylesheet" href="styles.css?v=23">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -238,6 +238,9 @@ if (EMBED) document.body.classList.add('embed');
 // lite: the simple home page (home.html) shows this map in a frame and drives it with postMessage
 const LITE = EMBED && new URLSearchParams(location.search).get('lite') === '1';
 if (LITE) document.body.classList.add('lite');
+// xonly: the archive shows the full map's own Export window over its page (same window, same images)
+const XONLY = EMBED && new URLSearchParams(location.search).get('xonly') === '1';
+if (XONLY) document.body.classList.add('xonly');
 const S = { custom: null, theme: localStorage.getItem('hocoTheme') || 'auto', product: localStorage.getItem('hocoAutoProduct') === 'ai' ? 'ai' : 'traditional',
   region: 'England', day: 0, follow: [true, true, true], runs: [], byDay: [[],[],[]], idx: [null,null,null], current: null, geo: null, sevGeo: null, peaks: {}, role: 'guest' };
 const params = new URLSearchParams(location.search);
@@ -1274,11 +1277,19 @@ function postLiteState() {
   }, 120);
 }
 // ?export=1 (from the archive's Export menu): open the export dialog once the linked run is on screen
-if (params.get('export') === '1' && !EMBED) {
+if (params.get('export') === '1' && (!EMBED || XONLY)) {
   const t0 = Date.now(), iv = setInterval(() => {
-    if (Date.now() - t0 > 40000) return clearInterval(iv);
-    if (S.current && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), 500); }
-  }, 500);
+    if (Date.now() - t0 > 45000) { clearInterval(iv); if (XONLY) parent.postMessage({ hoco: 'xclose', failed: true }, location.origin); return; }
+    if (S.current && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), XONLY ? 300 : 500); }
+  }, 400);
+}
+if (XONLY) {   // tell the archive page when the Export window opens and closes
+  let shown = false;
+  new MutationObserver(() => {
+    const open = !$('cookieDlg').classList.contains('hidden');
+    if (open && !shown) { shown = true; parent.postMessage({ hoco: 'xready' }, location.origin); }
+    else if (!open && shown) { shown = false; parent.postMessage({ hoco: 'xclose' }, location.origin); }
+  }).observe($('cookieDlg'), { attributes: true, attributeFilter: ['class'] });
 }
 if (LITE) {
   const liteObs = new MutationObserver(postLiteState);

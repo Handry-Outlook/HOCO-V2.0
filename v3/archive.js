@@ -418,7 +418,7 @@ $('oaLayOutlook').onchange = setOutlookVisible;
 $('oaLayStrikes').onchange = redrawObs;
 $('oaLayRadar').onchange = () => { if ($('oaLayRadar').checked && D.t >= D.t1) { D.t = D.t1 - STEP; $('oaSlider').value = Math.round((D.t - D.t0) / STEP); updateTimeUi(); } redrawObs(); };
 
-const linkFor = (run) => run.type === 'outlook' ? new URL(`./?region=England&outlook=${encodeURIComponent(run.docId)}`, location.href).href
+const linkFor = (run) => run.type === 'outlook' ? new URL(`./?region=England&view=manual&outlook=${encodeURIComponent(run.docId)}`, location.href).href
   : new URL(`./?region=${encodeURIComponent(run.region)}&run=${encodeURIComponent(run.id)}${run.product === 'ai' ? '&view=ai' : ''}`, location.href).href;
 const shareUrl = () => { const u = new URL('archive.html', location.href); u.searchParams.set('product', D.p); if (D.p !== 'manual') u.searchParams.set('region', D.region);
   u.searchParams.set('day', D.day); u.searchParams.set('run', D.run.docId || D.run.id); return u.href; };
@@ -562,70 +562,26 @@ function syncRuns(run) {
 }
 
 // ------------------------------------------------------------------ export
-const menuOpen = () => !$('oaExportMenu').classList.contains('hidden');
-function closeExport() { $('oaExportMenu').classList.add('hidden'); $('oaExportBtn').setAttribute('aria-expanded', 'false'); }
-$('oaExportBtn').onclick = (e) => {
-  e.stopPropagation(); if (menuOpen()) return closeExport(); if (!D.run) return;
-  const started = fromOf(D.run).getTime() <= Date.now(), full = new URL(linkFor(D.run)); full.searchParams.set('export', '1');
-  $('oaExportMenu').innerHTML = `<button data-ex="png">Map image (PNG)<small>The forecast with its key and times</small></button>
-    ${started ? '<button data-ex="png-l">Map image with lightning (PNG)<small>Plus every strike seen during the period</small></button>' : ''}
-    ${D.p === 'manual' ? '<button data-ex="poster">Poster (PNG)<small>The classic Handry Outlook poster</small></button>' : ''}
-    <hr><a href="${esc(full.href)}">More in the full map ↗<small>GIF, video, KML, the HOCO poster and more</small></a>`;
-  $('oaExportMenu').classList.remove('hidden'); $('oaExportBtn').setAttribute('aria-expanded', 'true');
-};
-$('oaExportMenu').onclick = async (e) => {
-  const b = e.target.closest('[data-ex]'); if (!b) return; closeExport();
-  if (b.dataset.ex === 'poster') return showPoster();
-  try { toast('Drawing the image…'); await exportChart(b.dataset.ex === 'png-l'); } catch (err) { toast('Could not make the image'); }
-};
-document.addEventListener('click', (e) => { if (menuOpen() && !e.target.closest('.oa-exp')) closeExport(); });
-
-// A clean chart: navy title bar, the forecast over a light map of the region, optional lightning, key and times.
-async function exportChart(withStrikes) {
-  const run = D.run, g = D.g; if (!run || !g) return;
-  const PW = 800, PH = 520, S = 2, W = PW * S, HEAD = 150, MAPH = PH * S, FOOT = 130, H = HEAD + MAPH + FOOT;
-  const isManual = D.p === 'manual', p = projection(D.region, PW, PH);
-  try { await document.fonts?.load?.('800 40px Inter'); } catch (e) { }
-  const [base, strikes] = await Promise.all([baseMap(D.region, PW, PH), withStrikes ? (async () => {
-    const h = await obsHelpers(), t0 = fromOf(run).getTime(), t1 = Math.min(toOf(run).getTime(), Date.now());
-    const list = (await h.loadStrikes(t0, t1 + 60000)).filter(x => x.t >= t0 && x.t <= t1);
-    return { feats: h.strikeFeatures(list, t1, t0).features, classes: h.STRIKE_CLASSES };
-  })() : null]);
-  if (D.run !== run) return;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d'), F = (w, px) => `${w} ${px}px Inter, system-ui, sans-serif`;
-  // map
-  ctx.save(); ctx.translate(0, HEAD);
-  if (base) ctx.drawImage(base, 0, 0, W, MAPH); else { ctx.fillStyle = '#e9edf2'; ctx.fillRect(0, 0, W, MAPH); }
-  ctx.scale(S, S); paintForecast(ctx, p, g, isManual, 1.4);
-  if (strikes) for (let c = 4; c >= 0; c--) { ctx.fillStyle = strikes.classes[c][0]; ctx.strokeStyle = '#1a1205'; ctx.lineWidth = 0.4;
-    for (const f of strikes.feats) { if (f.properties.c !== c) continue; const [lo, la] = f.geometry.coordinates; ctx.beginPath(); ctx.arc(p.x(lo), p.y(la), c ? 1.5 : 2.2, 0, 7); ctx.fill(); ctx.stroke(); } }
-  ctx.restore();
-  // title bar
-  ctx.fillStyle = '#1a2a44'; ctx.fillRect(0, 0, W, HEAD);
-  ctx.fillStyle = '#fff'; ctx.font = F(900, 46); ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`HOCO · ${PRODUCTS[D.p].label}`, 48, 70);
-  ctx.globalAlpha = 0.85; ctx.font = F(600, 28); ctx.fillText(`${dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' })} · ${regionName(D.region)}`, 48, 118); ctx.globalAlpha = 1;
-  const top = isManual ? (MANUAL_CATS[run.manual.maxRank] ? { text: MANUAL_CATS[run.manual.maxRank].title, color: MANUAL_CATS[run.manual.maxRank].color } : null) : chipOf(D.p, (await autoGeo(run)).peak.risk);
-  if (top) { ctx.font = F(900, 30); const tw = ctx.measureText(top.text).width + 44, x = W - 48 - tw;
-    ctx.fillStyle = top.color; roundRect(ctx, x, 46, tw, 58, 12); ctx.fill(); ctx.fillStyle = ink(top.color); ctx.fillText(top.text, x + 22, 86); }
-  // key and times
-  const y0 = HEAD + MAPH; ctx.fillStyle = '#fff'; ctx.fillRect(0, y0, W, FOOT);
-  ctx.fillStyle = '#d9e3ef'; ctx.fillRect(0, y0, W, 2);
-  const keys = isManual ? Object.values(MANUAL_CATS).map(c => [c.color, c.title]) : LEVELS.map((l, i) => [band(LEVEL_MIN[i]), `${l} ${LEVEL_MIN[i]}%+`]);
-  if (strikes) keys.push([strikes.classes[0][0], 'Lightning']);
-  let x = 48; ctx.font = F(700, 24); ctx.textBaseline = 'middle';
-  for (const [col, t] of keys) { ctx.fillStyle = col; roundRect(ctx, x, y0 + 26, 28, 28, 6); ctx.fill(); ctx.fillStyle = '#1f2937'; ctx.fillText(t, x + 38, y0 + 41); x += 38 + ctx.measureText(t).width + 34; }
-  ctx.font = F(500, 22); ctx.fillStyle = '#64748b';
-  ctx.fillText(`Valid ${when(fromOf(run))} – ${when(toOf(run))} · issued ${when(run.createdAt)}${isManual && D.versions.length > 1 ? ` (v${run.manual.version})` : ''}`, 48, y0 + 92);
-  ctx.textAlign = 'right'; ctx.fillText('Chance of lightning within 20 km · handry-outlook.github.io', W - 48, y0 + 92); ctx.textAlign = 'left';
-  ctx.font = F(500, 16); ctx.fillStyle = 'rgba(31,41,55,.6)'; ctx.fillText('© Mapbox © OpenStreetMap', 14, HEAD + MAPH - 14);
-  const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
-  const a = document.createElement('a'); a.download = `HOCO-${D.p === 'traditional' ? 'automatic' : D.p === 'ai' ? 'AI' : 'forecaster'}-${D.region}-${D.day}${withStrikes ? '-lightning' : ''}.png`;
-  a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast('Image saved');
+// The full HOCO map's own Export window (same images, GIF, video, KML, poster), shown over this page:
+// the map loads this run in a hidden frame and opens only that window.
+let xwrap = null;
+function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; } }
+function openExport() {
+  if (!D.run || xwrap) return;
+  const u = new URL(linkFor(D.run));
+  if (D.p === 'manual') u.searchParams.set('view', 'manual');
+  ['embed', 'xonly', 'export'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('theme', 'light');
+  xwrap = document.createElement('div'); xwrap.className = 'oa-xwrap';
+  xwrap.innerHTML = `<div class="oa-xload"><span class="oa-spin"></span>Opening the export…<button class="oa-icon" aria-label="Cancel">${icon('i-x', 16)}</button></div><iframe title="Export" src="${esc(u.href)}"></iframe>`;
+  xwrap.querySelector('button').onclick = closeExport;
+  document.body.append(xwrap);
 }
-function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+$('oaExportBtn').onclick = openExport;
+addEventListener('message', (e) => {
+  if (!xwrap || e.origin !== location.origin || e.source !== xwrap.querySelector('iframe').contentWindow) return;
+  if (e.data?.hoco === 'xready') xwrap.classList.add('ready');
+  if (e.data?.hoco === 'xclose') { if (e.data.failed) toast('Could not open the export'); closeExport(); }
+});
 $('oaBack').onclick = closeDetail;
 
 // ------------------------------------------------------------------ how it verified (on request: it downloads a day of lightning)
@@ -706,7 +662,7 @@ $('oaDownload').onclick = async () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (menuOpen()) closeExport(); else if (!$('oaPosterView').classList.contains('hidden')) closePoster(); else if (D.run || D.day) closeDetail();
+  if (xwrap) closeExport(); else if (!$('oaPosterView').classList.contains('hidden')) closePoster(); else if (D.run || D.day) closeDetail();
 });
 $('oaShare').onclick = async () => {
   if (!D.run) return;
