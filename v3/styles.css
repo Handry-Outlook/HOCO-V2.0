@@ -1194,3 +1194,8 @@ body.manual-active .mo-key{display:flex}
 .wkeys{margin:0;font-size:12.5px}
 .wkeys kbd{font:600 11px ui-monospace,monospace;padding:1px 5px;border:1px solid var(--border);border-radius:5px;background:var(--chip)}
 @media (hover:none){.wkeys{display:none}}
+@media (max-width:640px){
+  .topbar #regionBtn{flex:none;padding:0 6px 0 9px}
+  .topbar .type{flex:0 1 auto;min-width:0;margin:0}
+  .topbar .type button{padding:0 3px;min-width:42px}
+}

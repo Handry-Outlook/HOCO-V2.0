@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -1511,7 +1511,9 @@ import('./stage4.js?v=45').then((m) => {
   m.initStage4({ goVerifiable: async () => {   // yesterday's Day 0 has ended and has lightning data
       if (S.timing) setTiming(false);
       const y = new Date(); y.setDate(y.getDate() - 1); await setArchive(dateKey(y));
-      S.day = 0; renderAll(); setTimeout(() => { if (!$('verifyBtn').disabled) $('verifyBtn').click(); }, 900);
+      // the first run of that day covers the whole day, so it is the fairest one to score
+      S.day = 0; if (S.byDay[0].length) { S.idx[0] = 0; S.follow[0] = false; } renderAll();
+      for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 250)); if (!$('verifyBtn').disabled && S.geo) { $('verifyBtn').click(); break; } }
     }, hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
