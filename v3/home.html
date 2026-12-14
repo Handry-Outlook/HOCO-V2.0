@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=4">
+<link rel="stylesheet" href="site.css?v=5">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#1a2a44">
@@ -39,6 +39,10 @@ a{color:inherit}
 .hero h1 em{font-style:normal;padding:0 .18em;border-radius:6px;text-shadow:none;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .hero p{margin:0;font-size:15.5px;line-height:1.5;opacity:.92;max-width:620px}
 .hero .act{margin-top:14px}
+.mo-note{display:flex;align-items:center;gap:10px;margin-top:14px;padding:8px 14px 8px 8px;border:0;border-radius:999px;background:#fff;color:#1a2a44;font:700 14px Inter,system-ui;box-shadow:0 8px 24px rgba(0,0,0,.3);cursor:pointer;text-align:left}
+.mo-note i{font-style:normal;font-weight:900;font-size:12px;padding:5px 10px;border-radius:999px}
+.mo-note b{color:#2c6092;white-space:nowrap}
+.mo-note:hover{transform:translateY(-1px)}
 .hbtn{height:40px;padding:0 16px;border-radius:999px;border:0;background:#fff;color:var(--navy);font-weight:800;font-size:13.5px}
 
 /* your-area card, in the spirit of the classic site's location card */
@@ -143,7 +147,7 @@ a.dark.r:hover{background:#1f2630}
 </head>
 <body>
 <nav class="site" data-page="home" aria-label="Main"></nav>
-<script src="site.js?v=3"></script>
+<script src="site.js?v=4"></script>
 
 <header class="hero">
   <div class="wrap">
@@ -152,6 +156,7 @@ a.dark.r:hover{background:#1f2630}
       <h1 id="heroTitle">Checking the skies…</h1>
       <p id="heroText">Loading the latest thunderstorm forecast, with live rain radar and lightning.</p>
       <div class="act" id="heroAct" hidden><button class="hbtn" id="heroBtn" type="button"></button></div>
+      <button class="mo-note" id="moNote" type="button" hidden></button>
     </div>
     <div class="loc" aria-label="Your area">
       <div class="loc-top">
@@ -318,6 +323,14 @@ a.dark.r:hover{background:#1f2630}
       traditional: `HOCO blends several weather models, every 3 hours.${gb && issued ? ' A forecaster outlook is out too.' : ''}`,
       hourcast: 'When storms are most likely, one hour at a time (beta).'
     }[want.product];
+    // a forecaster outlook is out for a day not on screen: say so, one tap to open it
+    const moDays = gb && state?.manualRegion ? state.days.map((d, i) => ({ i, c: MANUAL[d.manualRank] })).filter(x => x.c) : [];
+    const other = moDays.find(x => !(want.product === 'manual' && x.i === want.day));
+    $('moNote').hidden = !other || want.product === 'manual';
+    if (other && want.product !== 'manual') {
+      $('moNote').innerHTML = `<i style="background:${other.c[2]};color:${ink(other.c[2])}">${other.c[0]}</i>Our forecaster has issued an outlook for ${dayLabel(other.i).toLowerCase() === 'today' ? 'today' : dayLabel(other.i).toLowerCase() === 'tomorrow' ? 'tomorrow' : addDays(other.i).toLocaleDateString('en-GB', { weekday: 'long' })}<b>View →</b>`;
+      $('moNote').onclick = () => choose({ product: 'manual', day: other.i });
+    }
     // days: your-area card and map header
     $('days').innerHTML = [0, 1, 2].map(d => { const b = dayBadge(d);
       return `<button type="button" data-d="${d}" aria-pressed="${d === want.day}"><small>${dayLabel(d)}</small><i${b.c ? ` style="background:${b.c};color:${ink(b.c)}"` : ''}>${esc(b.t)}</i></button>`; }).join('');

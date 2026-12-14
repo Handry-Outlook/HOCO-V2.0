@@ -24,7 +24,8 @@
     short(); mq.addEventListener?.('change', short);
   }
   const foot = document.querySelector('footer.site');
-  if (foot) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="map.html">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>|<a href="../classic.html">Classic site</a>';
+  if (foot) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="map.html">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>'
+    + '<div class="old">Prefer the old look? <a href="https://handry-outlook.github.io/Thunderstorms/index.html?classic=1">Old Thunderstorms site</a>·<a href="../classic.html">Old HOCO site</a></div>';
 
   // Forecasts badge: forecaster outlooks for today or later (light query, no maps).
   const badge = document.getElementById('siteFcCount');
@@ -47,4 +48,48 @@
       badge.title = days.size ? `${days.size} forecaster outlook${days.size > 1 ? 's' : ''} ahead` : 'No forecaster outlooks ahead';
     }).catch(() => { });
   }
+
+  // ---------- add to home screen ----------
+  // Asked once on a return visit (or after a while on the page), never inside the app or a frame; "Not now" waits 30 days.
+  if (window.top !== window) return;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const iosSafari = ios && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+  let evt = null, shown = false;
+  const KEY = 'hocoA2HS';
+  const snoozed = () => { try { const t = +localStorage.getItem(KEY) || 0; return Date.now() - t < 30 * 864e5; } catch (e) { return true; } };
+  let visits = 1; try { visits = (+localStorage.getItem('hocoVisits') || 0) + (sessionStorage.getItem('hocoVisit') ? 0 : 1); if (!sessionStorage.getItem('hocoVisit')) { sessionStorage.setItem('hocoVisit', '1'); localStorage.setItem('hocoVisits', visits); } } catch (e) { }
+  function show() {
+    if (shown || snoozed() || (!evt && !iosSafari)) return; shown = true;
+    const css = document.createElement('style');
+    css.textContent = `.a2hs{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;width:min(520px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:16px;background:#1a2a44;color:#fff;box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:Inter,system-ui,sans-serif;animation:a2up .3s ease}
+      @keyframes a2up{from{transform:translate(-50%,30px);opacity:0}}
+      .a2hs img{width:44px;height:44px;border-radius:11px;flex:none}
+      .a2hs div{flex:1;min-width:0;line-height:1.3}.a2hs b{display:block;font-size:15px}.a2hs small{display:block;font-size:12.5px;opacity:.8}
+      .a2hs button{height:38px;border-radius:999px;border:0;font:800 13px Inter,system-ui;cursor:pointer;flex:none}
+      .a2hs .go{padding:0 16px;background:#fff;color:#1a2a44}.a2hs .x{width:34px;background:rgba(255,255,255,.12);color:#fff;font-size:16px}
+      .a2hs-steps{position:fixed;inset:0;z-index:90;display:grid;place-items:end center;background:rgba(7,13,22,.5);padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+      .a2hs-steps section{width:min(460px,100%);background:#fff;color:#1f2937;border-radius:18px;padding:18px 18px 14px;font-family:Inter,system-ui,sans-serif}
+      .a2hs-steps h2{margin:0 0 10px;font-size:18px}.a2hs-steps ol{margin:0;padding-left:20px;line-height:1.6;font-size:15px}
+      .a2hs-steps svg{vertical-align:-3px;color:#2c6092}.a2hs-steps button{margin-top:14px;width:100%;height:44px;border:0;border-radius:12px;background:#2c6092;color:#fff;font:800 14px Inter,system-ui}`;
+    document.head.append(css);
+    const bar = document.createElement('div'); bar.className = 'a2hs'; bar.setAttribute('role', 'dialog'); bar.setAttribute('aria-label', 'Add HOCO to your home screen');
+    bar.innerHTML = '<img src="icons/icon-192.png" alt=""><div><b>Add HOCO to your home screen</b><small>Storm outlooks in one tap, full screen like an app' + (evt ? ', with storm alerts' : '') + '</small></div><button class="go" type="button">Add</button><button class="x" type="button" aria-label="Not now">✕</button>';
+    document.body.append(bar);
+    const done = () => { bar.remove(); try { localStorage.setItem(KEY, Date.now()); } catch (e) { } };
+    bar.querySelector('.x').onclick = done;
+    bar.querySelector('.go').onclick = async () => {
+      if (evt) { evt.prompt(); try { await evt.userChoice; } catch (e) { } evt = null; done(); return; }
+      const share = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>';
+      const sh = document.createElement('div'); sh.className = 'a2hs-steps';
+      sh.innerHTML = `<section role="dialog" aria-label="How to add HOCO"><h2>Add HOCO to your home screen</h2><ol><li>Tap ${share} <b>Share</b> in Safari's toolbar.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. HOCO then opens from its own icon, full screen.</li></ol><button type="button">Got it</button></section>`;
+      sh.onclick = (e) => { if (e.target === sh || e.target.tagName === 'BUTTON') { sh.remove(); done(); } };
+      document.body.append(sh);
+    };
+  }
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); evt = e; if (visits >= 2) show(); else setTimeout(show, 25000); });
+  if (iosSafari) { if (visits >= 2) setTimeout(show, 4000); else setTimeout(show, 25000); }
+  addEventListener('appinstalled', () => { try { localStorage.setItem(KEY, Date.now() + 3650 * 864e5); } catch (e) { } document.querySelector('.a2hs')?.remove(); });
 })();
