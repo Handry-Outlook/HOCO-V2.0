@@ -424,7 +424,7 @@ applyTheme(true);
 
 // ---------- map ----------
 const initialRegion = REGIONS.find(region => region.id === S.region);
-const map = new mapboxgl.Map({ container: 'map', style: styleUrl(),
+const map = new mapboxgl.Map({ container: 'map', style: styleUrl(), cooperativeGestures: LITE,
   bounds: [[initialRegion.west, initialRegion.south], [initialRegion.east, initialRegion.north]], fitBoundsOptions: { padding: innerWidth <= 640 ? { top: 110, bottom: 130, left: 10, right: 10 } : { top: 80, bottom: 100, left: innerWidth > 1100 ? 120 : 20, right: 20 } }, attributionControl: false, logoPosition: 'bottom-left', projection: 'mercator', preserveDrawingBuffer: true });
 map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left');
 map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation?.();

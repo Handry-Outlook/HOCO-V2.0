@@ -307,6 +307,7 @@ footer a{color:inherit;margin:0 6px}
       let badge = '<i>–</i>';
       if (info) {
         if (want.product === 'manual') { const c = MANUAL[info.manualRank]; badge = c ? `<i style="background:${c[2]};color:${ink(c[2])}">${c[0]}</i>` : '<i>None</i>'; }
+        else if (d === want.day && state.summary && state.product === want.product && /^(<5%|\d+%)$/.test(state.peak)) { const v = state.peak === '<5%' ? 0 : parseInt(state.peak), f = band(v); badge = `<i${f ? ` style="background:${f};color:${ink(f)}"` : ''}>${v >= 5 ? v + '%' : '<5%'}</i>`; }
         else if (info.peak != null) { const f = band(Math.round(info.peak)); badge = `<i${f ? ` style="background:${f};color:${ink(f)}"` : ''}>${Math.round(info.peak) >= 5 ? Math.round(info.peak) + '%' : '<5%'}</i>`; }
         else if (!info.runs) badge = '<i>–</i>';
       }
