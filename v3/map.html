@@ -9,15 +9,18 @@
 <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=3">
+<link rel="stylesheet" href="site.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#1a2a44">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
-  html,body{height:100%}
-  body{display:flex;flex-direction:column;overflow:hidden;height:100dvh}
-  #app{flex:1;width:100%;border:0;display:block;background:#eef2f7}
+  /* exactly the visible screen: no min-height:100vh (on iPhone that is taller than what you see, so the
+     map's bottom bar fell under Safari's toolbar), and room for the home bar on phones without a button */
+  html,body{height:100%;overflow:hidden}
+  body.site-body{min-height:0;height:100vh;height:100dvh;display:flex;flex-direction:column;
+    padding-bottom:env(safe-area-inset-bottom);background:#1a2a44;box-sizing:border-box}
+  #app{flex:1;min-height:0;width:100%;border:0;display:block;background:#eef2f7}
 </style>
 </head>
 <body class="site-body">
