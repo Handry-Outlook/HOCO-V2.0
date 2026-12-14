@@ -52,7 +52,10 @@ footer.site a:hover{color:#fff}
   :root{--navh:52px}
   nav.site .wrap{padding:0 10px}
   nav.site .logo em,nav.site .logo span{display:none}
-  nav.site .links a{padding:0 9px;font-size:13px}
+  nav.site .logo{font-size:0;gap:0;margin-right:auto}
+  nav.site .links a{padding:0 8px;font-size:13px;gap:5px}
+  nav.site .links i:not(.count){font-size:0;width:8px;height:8px;padding:0;border-radius:50%}
+  nav.site .regsel{max-width:104px;padding:0 24px 0 9px;font-size:12.5px;margin-left:4px;background-position:right 7px center}
   nav.site .links a .lbl-long{display:none}
   .pband{padding:18px 0 16px}
   .pband .wrap{padding:0 12px}
