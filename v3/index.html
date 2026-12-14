@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=21">
+<link rel="stylesheet" href="styles.css?v=22">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -137,7 +137,7 @@
 <div class="installbar card hidden" id="installBar" role="region" aria-label="Install HOCO"></div>
 <a class="embed-credit card" id="embedCredit" target="_blank" rel="noopener"><img src="icons/icon-192.png" alt="">HOCO by Handry Outlook ↗</a>
 <div class="pop hidden" id="accountPop" role="menu" aria-label="Account"></div>
-<div class="card empty hidden" id="empty"><b id="emptyTitle">No runs yet</b><span class="muted" id="emptyText"></span><a class="btn primary empty-act hidden" id="emptyArchive" href="outlooks.html">Browse past manual outlooks</a></div>
+<div class="card empty hidden" id="empty"><b id="emptyTitle">No runs yet</b><span class="muted" id="emptyText"></span><a class="btn primary empty-act hidden" id="emptyArchive" href="archive.html?product=manual">Browse past manual outlooks</a></div>
 
 <div class="skel" id="skel" aria-busy="true" aria-label="Loading the forecast">
   <div class="s sk-sum"></div>
@@ -716,7 +716,7 @@ async function renderManualSummary(run, runs, i) {
       <span class="muted">v${rec.version}${rec.version > 1 ? ' · updated' : ''}${rec.forecaster ? ` · by ${escHtml(rec.forecaster)}` : ''}${upd ? ` · edited ${hhmm(upd)}` : ''}</span></div>
     ${cat ? `<p class="mo-what">${cat.text}</p>` : ''}${severe ? `<p class="mo-sev"><i></i>${MANUAL_SEVERE.text}</p>` : ''}
     ${text ? `<div class="mo-text clamp" title="Show all">${text}</div>` : '<p class="muted mo-none">No written discussion with this outlook.</p>'}
-    <a class="mo-archive" href="outlooks.html?day=${encodeURIComponent(run.manual.day)}">Lightning, radar &amp; poster · all past outlooks →</a>`;
+    <a class="mo-archive" href="archive.html?product=manual&day=${encodeURIComponent(run.manual.day)}">Lightning, radar &amp; poster · all past outlooks →</a>`;
   const tx = $('moDisc').querySelector('.mo-text'); if (tx) tx.onclick = () => tx.classList.toggle('clamp');
   $('moDisc').classList.remove('hidden');
   S.peaks[run.id] = cat ? cat.pct : 0;
@@ -857,7 +857,7 @@ function renderCal() {
   pop.innerHTML = `<div class="cal-head"><button class="btn icon sm" id="calPrev" aria-label="Previous month">‹</button><b>${m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button class="btn icon sm" id="calNext" aria-label="Next month">›</button></div>
     <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
     <div class="cal-key">${isManual() ? '<span><i style="background:#ff7a21"></i>Manual outlook (top category)</span>' : `<span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span>${manualRegion(S.region) ? '<span><i class="ring"></i>Manual outlook</span>' : ''}`}</div>
-    ${manualRegion(S.region) ? '<a class="cal-more" href="outlooks.html">All manual outlooks, with posters →</a>' : ''}
+    ${manualRegion(S.region) ? '<a class="cal-more" href="archive.html?product=manual">All manual outlooks, with posters →</a>' : ''}
     ${S.archive ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
   $('calPrev').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCal(); };
   $('calNext').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCal(); };
@@ -872,7 +872,7 @@ let calJob = 0;
 let sharedPeaks = null;
 function loadSharedPeaks() {
   return sharedPeaks ??= fetch('data/day-peaks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => {
-    for (const [sk, s] of Object.entries(j?.series || {})) { const t0 = new Date(s.from + 'T12:00:00');
+    for (const [k, s] of Object.entries(j?.series || {})) { const t0 = new Date(s.from + 'T12:00:00'), sk = k.replace(/\|automated$/, '|traditional');   // file says "automated", the page "traditional"
       s.v.forEach((v, i) => { if (v != null) peakCache[`${sk}|${dateKey(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i))}`] = v; }); }
     savePeakCache();
   }).catch(() => null);
@@ -1349,7 +1349,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
   $('accountPop').innerHTML = `<div class="acct-head"><span class="avatar big">${(name || '?')[0]}</span><div><b>${name}</b><small class="muted">${u?.email || ''}</small><small>${role} · ${cap === Infinity ? 'unlimited runs' : `${Math.max(0, cap - used)} of ${cap} runs left today`}</small></div></div>
     <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="home.html">Home: today at a glance</a>
     <button class="item" id="acctRuns">My runs</button>
-    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="outlooks.html">Manual outlook archive</a>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="archive.html?product=manual">Archive (all forecasts)</a>
     ${S.role === 'developer' ? '<a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="forecaster.html">Forecast Desk (manual outlooks)</a>' : ''}
     ${S.role !== 'developer' && S.role !== 'exclusive' ? '<button class="item" id="acctUpgrade">Apply for an upgrade</button>' : ''}
     <button class="item" id="acctApi">API access</button>

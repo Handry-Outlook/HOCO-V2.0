@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=1">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#1a2a44">
@@ -27,22 +28,6 @@ a{color:inherit}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
 :focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
-
-/* ---------- navigation ---------- */
-nav.top{background:var(--navy);color:#fff;position:sticky;top:0;z-index:20;box-shadow:0 2px 10px rgba(0,0,0,.25)}
-nav.top .wrap{display:flex;align-items:stretch;height:56px;gap:4px}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:16px;margin-right:auto;white-space:nowrap}
-.logo img{width:32px;height:32px;border-radius:8px}
-.logo em{font-style:normal}
-.logo span{opacity:.55;font-weight:500;margin:0 2px}
-.links{display:flex;align-items:stretch}
-.links a{display:flex;align-items:center;gap:7px;padding:0 15px;text-decoration:none;font-size:14px;font-weight:600;color:rgba(255,255,255,.82);border-bottom:3px solid transparent}
-.links a:hover{background:rgba(255,255,255,.08);color:#fff}
-.links a.on{color:#fff;background:rgba(255,255,255,.12);border-bottom-color:#fff}
-.links .live{font-style:normal;font-size:10px;font-weight:800;background:var(--red);color:#fff;border-radius:999px;padding:2px 6px;letter-spacing:.03em}
-.regsel{align-self:center;height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
-  color:#fff;font-weight:700;font-size:13.5px;padding:0 30px 0 12px;appearance:none;-webkit-appearance:none;margin-left:8px}
-.regsel option{color:#111}
 
 /* ---------- storm hero ---------- */
 .hero{position:relative;background:#26313f url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?q=80&w=2400&auto=format&fit=crop') center 40%/cover;color:#fff}
@@ -130,12 +115,8 @@ a.dark.r:hover{background:#1f2630}
 .safe{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;background:#fff;border:1px solid var(--line);border-left:5px solid var(--red);border-radius:10px;padding:16px 18px;margin-bottom:30px;box-shadow:var(--shadow)}
 .safe b{font-size:15px}
 .safe p{margin:3px 0 0;color:var(--muted);font-size:13.5px;line-height:1.5}
-footer{background:var(--navy);color:rgba(255,255,255,.75);text-align:center;padding:22px 0;font-size:13px}
-footer a{color:inherit;margin:0 8px;text-decoration:none}
-footer a:hover{color:#fff}
 
 @media (max-width:1000px){
-  .links a.opt{display:none}
   .hero .wrap{grid-template-columns:1fr}
   .band .wrap{grid-template-columns:1fr;gap:0}
   .band .side{display:contents}
@@ -144,10 +125,6 @@ footer a:hover{color:#fff}
 }
 @media (max-width:640px){
   .wrap{padding:0 12px}
-  nav.top .wrap{height:52px}
-  .logo em,.logo span{display:none}
-  .links a{padding:0 10px}
-  .links a.full span{display:none}
   .hero .wrap{padding-top:20px;padding-bottom:20px;gap:16px}
   .hero p{font-size:14.5px}
   .band{padding:20px 0 26px}
@@ -162,22 +139,8 @@ footer a:hover{color:#fff}
 </style>
 </head>
 <body>
-<nav class="top" aria-label="Main">
-  <div class="wrap">
-    <a class="logo" href="home.html"><img src="icons/icon-192.png" alt=""><em>Handry Outlook</em><span>|</span>HOCO</a>
-    <div class="links">
-      <a class="on opt" href="home.html">Outlook <i class="live">LIVE</i></a>
-      <a class="opt" href="outlooks.html">Past outlooks</a>
-      <a class="opt" href="scorecard.html">Accuracy</a>
-      <a class="full" id="fullLink" href="./"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg><span>Full map</span></a>
-    </div>
-    <label class="sr" for="region">Region</label>
-    <select class="regsel" id="region">
-      <option value="England">England</option><option value="Scotland">Scotland</option><option value="France">France</option>
-      <option value="Germany">Germany</option><option value="Poland">Poland</option><option value="Baltics">Baltics</option>
-    </select>
-  </div>
-</nav>
+<nav class="site" data-page="home" data-region="1" aria-label="Main"></nav>
+<script src="site.js?v=1"></script>
 
 <header class="hero">
   <div class="wrap">
@@ -231,8 +194,8 @@ footer a:hover{color:#fff}
 
 <main class="wrap">
   <div class="tiles">
-    <a class="tile" href="./" id="moreFull"><b>Full HOCO map</b><span>AI HOCO, every run, compare, export images and storm alerts.</span></a>
-    <a class="tile" href="outlooks.html"><b>Past outlooks</b><span>Every forecaster outlook, with posters and how it verified.</span></a>
+    <a class="tile" href="forecasts.html"><b>Forecasts ahead</b><span>Outlooks still to come, and the latest automatic and AI forecasts for 3 days.</span></a>
+    <a class="tile" href="archive.html"><b>Archive</b><span>Every past forecast (forecaster, automatic and AI) with the lightning that followed.</span></a>
     <a class="tile" href="scorecard.html"><b>How accurate is HOCO?</b><span>Forecasts checked against real lightning, day by day.</span></a>
     <a class="tile" href="developers.html"><b>For developers</b><span>Put HOCO maps and data in your own site or app.</span></a>
   </div>
@@ -240,7 +203,7 @@ footer a:hover{color:#fff}
     <div><b>When thunder roars, go indoors</b><p>If you can hear thunder you are close enough to be struck. Stay inside until 30 minutes after the last rumble, and check official weather warnings for your area.</p></div></div>
 </main>
 
-<footer>© Handry Outlook <a href="./">HOCO</a>|<a href="privacy.html">Privacy</a>|<a href="privacy.html#terms">Terms</a>|<a href="../classic.html">Classic site</a></footer>
+<footer class="site"></footer>
 
 <script>
 (() => {
@@ -291,7 +254,7 @@ footer a:hover{color:#fff}
   const send = () => { if (ready) win().postMessage({ hoco: 'set', product: want.product, day: want.day, region: want.region, here }, location.origin); };
   function syncLinks() {
     const u = new URL('./', location.href); u.searchParams.set('region', want.region); u.searchParams.set('day', want.day); viewParam(u);
-    ['fullLink', 'openFull', 'moreFull', 'fullCard'].forEach(id => $(id).href = u.href);
+    ['fullLink', 'openFull', 'fullCard'].forEach(id => $(id).href = u.href);
   }
   function choose(patch, byUser = true) {
     Object.assign(want, patch);

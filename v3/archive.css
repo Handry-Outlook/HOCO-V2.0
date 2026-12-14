@@ -1,0 +1,53 @@
+/* Archive and forecasts pages (on top of outlooks.css and site.css) */
+.site-body.oa-body{background:#f4f7fa;--bg:#f4f7fa;--accent:#2c6092;--accent-text:#fff}
+.site-body .oa-main{padding-top:8px;min-height:50vh}
+.site-body .oa-detail{top:var(--navh)}
+.site-body .oa-month{font-size:16px;font-weight:800;color:#1a2a44}
+.site-body .oa-card{border-color:#d9e3ef}
+.oa-meta .pk{display:flex;align-items:center;gap:6px}
+
+/* calendar */
+.acal{max-width:760px;margin:18px auto 30px;background:#fff;border:1px solid #d9e3ef;border-radius:14px;box-shadow:0 18px 45px rgba(15,23,42,.08);overflow:hidden}
+.acal-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #d9e3ef}
+.acal-head b{flex:1;text-align:center;font-size:16px;font-weight:800}
+.acal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:12px}
+.acal-grid .dow{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b;text-align:center;padding:2px 0 4px}
+.acal-grid button{position:relative;aspect-ratio:1/0.82;border-radius:10px;border:1px solid #e3e9f1;background:#f6f8fb;color:#1f2937;font:700 14px Inter,system-ui;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:2px}
+.acal-grid button small{font-size:11px;font-weight:800;opacity:.85}
+.acal-grid button:hover{border-color:#2c6092}
+.acal-grid button[disabled]{cursor:default;opacity:.45;border-color:transparent;background:transparent}
+.acal-grid button.today{box-shadow:inset 0 0 0 2px #2c6092}
+.acal-key{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 14px 14px;font-size:12px;color:#64748b;border-top:1px solid #eef2f7}
+.acal-key span{display:inline-flex;align-items:center;gap:5px}
+.acal-key i{width:12px;height:12px;border-radius:3px}
+
+/* verification */
+.av{font-size:14px;line-height:1.5}
+.av .avbtn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;border:1.5px solid #2c6092;background:#fff;color:#2c6092;font:800 13px Inter,system-ui;cursor:pointer}
+.av .avbtn:hover{background:#eef4fb}
+.av .note{color:var(--muted);font-size:13px}
+.av .verdict{display:inline-block;font-weight:900;font-size:13px;letter-spacing:.03em;text-transform:uppercase;padding:4px 10px;border-radius:6px;margin-bottom:8px}
+.av .verdict.good{background:#d9f5e8;color:#0b6b43}.av .verdict.high{background:#fff1d6;color:#8a5200}.av .verdict.low{background:#fde2e1;color:#a11d1d}
+.av .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:6px 0 8px}
+.av .stats div{background:#f4f7fa;border-radius:10px;padding:10px}
+.av .stats b{display:block;font-size:22px;font-weight:900;line-height:1.1}
+.av .stats small{color:var(--muted);font-size:12px}
+.av table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.av td{padding:5px 4px;border-bottom:1px solid #eef2f7}
+.av td i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.av td:last-child{text-align:right;font-weight:700}
+
+/* forecasts page */
+.fc-sec{margin:22px 0 6px}
+.fc-sec h2{display:flex;align-items:baseline;gap:10px;margin:0 2px 4px;font-size:20px;font-weight:900;color:#1a2a44}
+.fc-sec h2 small{font-size:13px;font-weight:600;color:#64748b}
+.fc-sec > p{margin:0 2px 12px;color:#64748b;font-size:13.5px}
+.fc-none{background:#fff;border:1px dashed #c9d5e3;border-radius:14px;padding:18px;color:#64748b;font-size:14px}
+.oa-card .lead{position:absolute;bottom:9px;left:9px;z-index:1;background:rgba(26,42,68,.85);color:#fff;font:800 11px/1 Inter,system-ui;letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:6px}
+
+@media (max-width:760px){
+  .acal-grid{gap:4px;padding:8px}
+  .acal-grid button{font-size:13px;border-radius:8px}
+  .acal-grid button small{font-size:9.5px}
+  .av .stats b{font-size:19px}
+}
