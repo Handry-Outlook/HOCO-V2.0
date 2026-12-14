@@ -518,7 +518,7 @@ function addRegionBoxes() {
     paint: { 'fill-color': '#000000', 'fill-opacity': 0.001 } });
   map.addLayer({ id: 'hoco-region-line', type: 'line', source, filter: polygon,
     paint: { 'line-dasharray': [0.65, 2.4], 'line-opacity': 0.80 } });
-  if (!EMBED) map.addLayer({ id: 'hoco-region-label', type: 'symbol', source,
+  if (!EMBED || LITE) map.addLayer({ id: 'hoco-region-label', type: 'symbol', source,
     filter: ['==', ['geometry-type'], 'Point'],
     layout: { 'text-field': ['get', 'name'], 'text-size': 11, 'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'] },
     paint: { 'text-halo-color': mapIsDark() ? '#111a25' : '#fff', 'text-halo-width': 1.5 } });
@@ -534,7 +534,7 @@ function syncRegionBoxes() {
   if (map.getLayer('hoco-region-label')) map.setPaintProperty('hoco-region-label', 'text-color', color);
 }
 function regionBoxAt(point, coords) {
-  if (EMBED || !map.getLayer('hoco-region-hit')) return null;
+  if ((EMBED && !LITE) || !map.getLayer('hoco-region-hit')) return null;   // the home page's map switches region too
   const close = [[point.x - 5, point.y - 5], [point.x + 5, point.y + 5]];
   const edges = ['hoco-region-label', 'hoco-region-line'].filter(id => map.getLayer(id));
   const edge = map.queryRenderedFeatures(close, { layers: edges }).find(f => f.properties.id !== S.region);
@@ -656,7 +656,7 @@ map.on('mouseout', () => probe.classList.add('hidden'));
 map.on('dragstart', () => probe.classList.add('hidden')); map.on('zoomstart', () => { if (!matchMedia('(hover:hover)').matches) probe.classList.add('hidden'); });
 map.on('click', (e) => {
   const region = regionBoxAt(e.point, e.lngLat);
-  if (region) { setRegion(region); return; }
+  if (region) { setRegion(region); if (LITE && parent !== window) parent.postMessage({ hoco: 'region', region }, location.origin); return; }
   if (innerWidth <= 640 && $('summary').classList.contains('open')) {
     $('summary').classList.remove('open');
     $('sumHead').setAttribute('aria-expanded', 'false');

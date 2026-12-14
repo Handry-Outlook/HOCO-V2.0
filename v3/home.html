@@ -100,6 +100,7 @@ a.dark.r:hover{background:#1f2630}
 .chip{margin-left:auto;background:#eef4fb;color:var(--blue);font-weight:800;font-size:12.5px;padding:7px 12px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
 #frame{display:block;width:100%;height:clamp(460px,66vh,720px);border:0;background:#e9eef5}
 .mapfoot{display:flex;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.mapfoot .tip{font-weight:700;color:#2c6092}
 .mapfoot a{margin-left:auto;font-weight:800;color:var(--blue);text-decoration:none;white-space:nowrap}
 .sw{display:inline-block;width:18px;height:10px;border-radius:3px;vertical-align:middle;margin-right:5px}
 .sw.rad{background:linear-gradient(90deg,#6cc6ff,#2b8a3e,#ffe14d,#ff7b1c,#d9214f)}
@@ -134,12 +135,14 @@ a.dark.r:hover{background:#1f2630}
   .chip{max-width:100%;margin-left:0;order:3;width:100%;text-align:center}
   #frame{height:min(70vh,560px)}
   .mapfoot a{display:none}
+  .mapfoot{flex-wrap:wrap;gap:6px 12px;padding:9px 12px}
+  .mapfoot .tip{width:100%}
   .tiles{grid-template-columns:1fr;gap:10px}
 }
 </style>
 </head>
 <body>
-<nav class="site" data-page="home" data-region="1" aria-label="Main"></nav>
+<nav class="site" data-page="home" aria-label="Main"></nav>
 <script src="site.js?v=3"></script>
 
 <header class="hero">
@@ -187,7 +190,7 @@ a.dark.r:hover{background:#1f2630}
         <span class="chip" id="chip">Loading…</span>
       </div>
       <iframe id="frame" title="Thunderstorm risk map with rain radar and lightning" loading="eager"></iframe>
-      <div class="mapfoot"><span><i class="sw rad"></i>Rain radar</span><span><i class="sw ltg"></i>Lightning, newest in gold</span><a id="openFull" href="./">Open in full map →</a></div>
+      <div class="mapfoot"><span class="tip">Tap another region on the map to switch</span><span><i class="sw rad"></i>Rain radar</span><span><i class="sw ltg"></i>Lightning, newest in gold</span><a id="openFull" href="./">Open in full map →</a></div>
     </div>
   </div>
 </section>
@@ -243,7 +246,6 @@ a.dark.r:hover{background:#1f2630}
   let userRegion = !!saved.byUser || okRegion(q.get('region'));
   let picked = !!q.get('view');        // the visitor chose a forecast: don't switch it for them
   let state = null, ready = false, here = null;
-  $('region').value = want.region;
 
   // ---------- the map: the full HOCO map in its simple "lite" form ----------
   const frame = $('frame'), win = () => frame.contentWindow;
@@ -263,8 +265,12 @@ a.dark.r:hover{background:#1f2630}
     render(); syncLinks(); send();
   }
   document.querySelectorAll('.pill').forEach(b => b.onclick = () => choose({ product: b.dataset.p }));
-  $('region').onchange = () => { userRegion = true; const r = $('region').value; if (here && here.region !== r) here = null;
-    choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false); };
+  // Region: tap another region's box on the map (the map switches itself and tells this page)
+  function mapRegion(r) {
+    if (!okRegion(r) || r === want.region) return;
+    userRegion = true; if (here && here.region !== r) here = null;
+    choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+  }
 
   // ---------- near you: the browser asks once; with permission kept, the page finds you on each visit ----------
   function note(t) { $('locNote').textContent = t; $('locNote').hidden = !t; }
@@ -278,7 +284,7 @@ a.dark.r:hover{background:#1f2630}
     if (!quiet) userRegion = false;
     here = { lat, lon, region: r };
     if (r !== want.region) choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
-    $('region').value = want.region; send(); render();
+    send(); render();
   }
   function locate(quiet) {
     if (!navigator.geolocation) { if (!quiet) note('Location is not available on this device.'); return; }
@@ -377,7 +383,9 @@ a.dark.r:hover{background:#1f2630}
   }
 
   addEventListener('message', (e) => {
-    if (e.origin !== location.origin || e.source !== win() || e.data?.hoco !== 'state') return;
+    if (e.origin !== location.origin || e.source !== win()) return;
+    if (e.data?.hoco === 'region') return mapRegion(e.data.region);
+    if (e.data?.hoco !== 'state') return;
     const first = !ready; ready = true; state = e.data;
     if (first && (here || state.product !== want.product || state.day !== want.day || state.region !== want.region)) send();
     // The forecaster's outlook comes first when one is out for today (unless the visitor already chose).
