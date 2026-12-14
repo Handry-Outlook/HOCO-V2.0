@@ -14,7 +14,7 @@
 <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
 <link rel="stylesheet" href="styles.css?v=14">
-<link rel="stylesheet" href="forecaster.css?v=4">
+<link rel="stylesheet" href="forecaster.css?v=5">
 </head>
 <body class="fd-body">
 
@@ -124,23 +124,24 @@
       <ul class="fd-checks" id="fdChecks"></ul>
     </section>
 
-    <div class="fd-actions">
-      <button class="btn primary big" id="fdPublish">Publish</button>
-      <div class="fd-two">
-        <button class="btn" id="fdSaveDraft">Save draft</button>
-        <button class="btn" id="fdCorrect" title="Fix a typo or small mistake without issuing a new version">Correct in place</button>
-      </div>
+    <section class="fd-sec fd-more">
+      <h2>More</h2>
       <div class="fd-two">
         <button class="btn" id="fdPreview" title="Open this outlook in HOCO exactly as readers will see it (with radar and strikes)">Preview in HOCO</button>
         <button class="btn" id="fdPoster">Poster</button>
       </div>
+      <button class="btn" id="fdCorrect" title="Fix a typo or small mistake without issuing a new version">Correct in place</button>
       <label class="fd-row"><span>Save a poster with each publish</span><input type="checkbox" class="switch" id="fdPosterOnPublish" checked></label>
       <button class="btn fd-danger" id="fdDeleteDraft">Delete draft</button>
+    </section>
+    <div class="fd-actions">
+      <button class="btn primary big" id="fdPublish">Publish</button>
+      <button class="btn" id="fdSaveDraft">Save draft</button>
     </div>
   </aside>
 </main>
 
 <div class="fd-toast hidden" id="fdToast" role="status"></div>
-<script type="module" src="forecaster.js?v=18"></script>
+<script type="module" src="forecaster.js?v=19"></script>
 </body>
 </html>

@@ -83,7 +83,9 @@
 .fd-checks .ok::before{content:'✓';background:#d9f5e8;color:#0d6b45}
 .fd-checks .warn::before{content:'!';background:#fff1c2;color:#6b4e00}
 .fd-checks .bad::before{content:'✕';background:#ffdcdc;color:#a51515}
-.fd-actions{display:grid;gap:8px;position:sticky;bottom:-24px;background:var(--solid);padding:10px 0 4px;border-top:1px solid var(--border)}
+.fd-actions{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px;position:sticky;bottom:-24px;background:var(--solid);padding:10px 0 10px;border-top:1px solid var(--border);margin-top:auto}
+.fd-actions .btn{height:42px}
+.fd-more .btn{width:100%}
 .fd-danger{color:#c62828}
 .fd-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:40;box-shadow:var(--shadow)}
 
