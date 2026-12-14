@@ -98,3 +98,32 @@
   .fd-layers{position:static;width:auto;margin:8px}
 }
 .fd-sec .seg button{flex:1;justify-content:center;padding:0 8px;font-size:13px}
+
+/* editor never wider than its column (date-time boxes used to push the Validity section off the right edge) */
+.fd-sec{min-width:0}
+.fd-sec>*{min-width:0}
+.fd-field input{min-width:0;max-width:100%}
+.fd-presets{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.fd-presets .seg{white-space:nowrap}
+.fd-stack{display:grid;gap:6px}
+.fd-inline{grid-template-columns:44px minmax(0,1fr);align-items:center}
+/* HOCO guidance */
+.fd-sec h2 .fd-guide{display:inline-flex;font-weight:600}
+.fd-sec h2 .fd-guide button{flex:none;height:28px;padding:0 10px;font-size:12.5px}
+.fd-hoco{display:grid;gap:8px}
+.fd-runhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fd-picks{display:flex;gap:2px}
+.fd-picks button{border:0;background:none;color:var(--accent);font-size:12.5px;font-weight:600;padding:2px 6px;border-radius:6px}
+.fd-picks button:hover{background:var(--chip)}
+.fd-runs{display:grid;gap:3px;max-height:236px;overflow:auto;padding:2px;border:1px solid var(--border);border-radius:10px}
+.fd-run{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px;cursor:pointer}
+.fd-run:hover{background:var(--chip)}
+.fd-run input{width:16px;height:16px;accent-color:var(--accent)}
+.fd-run b{font-weight:600}
+.fd-run small{display:block;color:var(--muted);font-size:11.5px}
+.fd-run .pk{min-width:44px;text-align:center;font:800 12px/1 Inter,system-ui;padding:5px 6px;border-radius:7px;color:#111;background:var(--chip)}
+.fd-run .pk.dark{color:#fff}
+.fd-blend{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fd-blend .seg button{height:28px;padding:0 10px;font-size:12.5px}
+.fd-guideinfo{font-size:12.5px;color:var(--text);background:var(--chip);border-radius:8px;padding:6px 9px;line-height:1.35}
+.fd-guideinfo:empty{display:none}

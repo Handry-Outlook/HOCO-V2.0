@@ -14,7 +14,7 @@
 <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
 <link rel="stylesheet" href="styles.css?v=14">
-<link rel="stylesheet" href="forecaster.css?v=3">
+<link rel="stylesheet" href="forecaster.css?v=4">
 </head>
 <body class="fd-body">
 
@@ -64,12 +64,8 @@
       <button class="fd-tool" id="fdTidy" title="Tidy: smooth the outlines, merge overlapping shapes of the same category, and make each category wrap the higher ones (T)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/></svg><span>Tidy</span></button>
     </div>
     <div class="fd-layers card">
-      <span class="kicker">Guidance</span>
-      <div class="seg fd-guide" role="group" aria-label="HOCO guidance under the drawing">
-        <button data-guide="off" aria-pressed="true">Off</button><button data-guide="automated" aria-pressed="false">Trad</button><button data-guide="ai" aria-pressed="false">AI</button>
-      </div>
-      <label class="fd-row" title="How strongly the HOCO guidance shows"><small>Opacity</small><input type="range" id="fdGuideOp" min="0.15" max="0.9" step="0.05" value="0.5"></label>
-      <small class="muted" id="fdGuideInfo"></small>
+      <span class="kicker">Map layers</span>
+      <label class="fd-row" title="How strongly the HOCO guidance shows under your drawing"><small>HOCO opacity</small><input type="range" id="fdGuideOp" min="0.15" max="0.9" step="0.05" value="0.5"></label>
       <label class="fd-row"><span>Previous version outline</span><input type="checkbox" class="switch" id="fdPrevOn" checked></label>
       <label class="fd-row"><span>Lightning in the valid period</span><input type="checkbox" class="switch" id="fdStrikesOn"></label>
       <small class="muted" id="fdStrikesInfo"></small>
@@ -90,22 +86,27 @@
           <button data-win="06" aria-pressed="true" title="06:00 to 05:59 next day">06–06</button><button data-win="12" aria-pressed="false" title="12:00 to 11:59 next day">12–12</button><button data-win="custom" aria-pressed="false">Custom</button>
         </div>
       </div>
-      <div class="fd-two">
-        <label class="fd-field"><span>Valid from</span><input type="datetime-local" id="fdFrom"></label>
-        <label class="fd-field"><span>Valid to</span><input type="datetime-local" id="fdTo"></label>
+      <div class="fd-stack">
+        <label class="fd-field fd-inline"><span>From</span><input type="datetime-local" id="fdFrom"></label>
+        <label class="fd-field fd-inline"><span>To</span><input type="datetime-local" id="fdTo"></label>
       </div>
     </section>
 
-    <section class="fd-sec">
-      <h2>Start from HOCO</h2>
-      <p class="muted fd-note">Turns the latest Traditional or AI HOCO map for this day (England + Scotland) into Low–High shapes: 5% → Low, 15% → Slight, 30% → Enhanced, 45% → Moderate, 60% → High.</p>
-      <div class="fd-two">
-        <div class="seg" role="group" aria-label="HOCO product"><button data-hoco="automated" aria-pressed="true">Traditional</button><button data-hoco="ai" aria-pressed="false">AI HOCO</button></div>
-        <button class="btn" id="fdFromHoco">Use as draft</button>
+    <section class="fd-sec" id="fdHocoSec">
+      <h2>HOCO guidance
+        <span class="seg fd-guide" role="group" aria-label="HOCO product shown under the drawing"><button data-guide="off" aria-pressed="true">Off</button><button data-guide="automated" aria-pressed="false">Trad</button><button data-guide="ai" aria-pressed="false">AI</button></span>
+      </h2>
+      <div class="fd-hoco hidden" id="fdHocoBody">
+        <div class="fd-runhead"><small class="muted" id="fdRunsTitle"></small>
+          <span class="fd-picks"><button data-pick="latest" title="Only the newest run">Latest</button><button data-pick="all" title="Every run: an ensemble">All</button><button data-pick="none">None</button></span></div>
+        <div class="fd-runs" id="fdRuns" role="group" aria-label="HOCO runs for this outlook day"></div>
+        <div class="fd-blend hidden" id="fdBlendRow"><small class="muted">Ensemble of the ticked runs</small>
+          <div class="seg" role="group" aria-label="How runs are combined"><button data-blend="mean" aria-pressed="true" title="Average chance across the ticked runs">Mean</button><button data-blend="max" aria-pressed="false" title="Highest chance in any ticked run">Highest</button></div></div>
+        <small class="fd-guideinfo" id="fdGuideInfo"></small>
+        <button class="btn" id="fdFromHoco">Use what's shown as a draft</button>
+        <small class="muted fd-note">5% → Low, 15% → Slight, 30% → Enhanced, 45% → Moderate, 60% → High. Then Tidy to smooth.</small>
       </div>
-      <small class="muted" id="fdHocoInfo"></small>
     </section>
-
     <section class="fd-sec">
       <h2>Discussion <small class="muted" id="fdWords">0 words</small></h2>
       <div class="fd-chips" id="fdSections"></div>
@@ -140,6 +141,6 @@
 </main>
 
 <div class="fd-toast hidden" id="fdToast" role="status"></div>
-<script type="module" src="forecaster.js?v=17"></script>
+<script type="module" src="forecaster.js?v=18"></script>
 </body>
 </html>

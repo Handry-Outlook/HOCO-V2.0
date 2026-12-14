@@ -275,8 +275,8 @@ function applyWindow() {
 }
 function markWin(w) { S.win = w; document.querySelectorAll('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === w))); }
 document.querySelectorAll('[data-win]').forEach(b => b.onclick = () => { markWin(b.dataset.win); applyWindow(); changed(); });
-$('fdDay').onchange = () => { if (S.win === 'custom') markWin('06'); applyWindow(); changed(); refreshGuide(); };
-for (const id of ['fdFrom', 'fdTo']) $(id).onchange = () => { markWin('custom'); const d = outlookDay({ validFrom: $('fdFrom').value, validTo: $('fdTo').value }); if (d) $('fdDay').value = d; changed(); refreshGuide(); };
+$('fdDay').onchange = () => { if (S.win === 'custom') markWin('06'); applyWindow(); changed(); loadGuide(); };
+for (const id of ['fdFrom', 'fdTo']) $(id).onchange = () => { markWin('custom'); const d = outlookDay({ validFrom: $('fdFrom').value, validTo: $('fdTo').value }); if (d) $('fdDay').value = d; changed(); loadGuide(); };
 function setValidity(from, to) {
   $('fdFrom').value = from || ''; $('fdTo').value = to || '';
   const d = outlookDay({ validFrom: from, validTo: to }); $('fdDay').value = d || '';
@@ -326,13 +326,13 @@ function startNew() {
   S.cur = null;
   const now = new Date(), day = +ukParts(now).hour >= 12 ? addDaysKey(today(), 1) : today();
   load({ from: `${day}T06:00`, to: `${addDaysKey(day, 1)}T05:59` });
-  S.dirty = false; renderAll(); refreshGuide(); setTool('polygon');
+  S.dirty = false; renderAll(); loadGuide(); setTool('polygon');
 }
 function open(id) {
   const d = S.docs.get(id); if (!d) return;
   S.cur = { id, data: d };
   load({ feats: geoFromDoc(d), from: d.validFrom, to: d.validTo, text: d.description || '', change: '' });
-  S.dirty = false; renderAll(); refreshGuide(); setTool('edit');
+  S.dirty = false; renderAll(); loadGuide(); setTool('edit');
   const all = features(); if (all.length) { const b = turf.bbox({ type: 'FeatureCollection', features: all }); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 80, maxZoom: 7, duration: 600 }); }
 }
 $('fdNew').onclick = () => { if (confirmDiscard()) startNew(); };
@@ -435,7 +435,7 @@ function restoreAutosave() {
   try {
     const a = JSON.parse(localStorage.getItem(AUTOSAVE) || 'null'); if (!a || Date.now() - a.at > 3 * 864e5) return false;
     if (a.cur && S.docs.has(a.cur)) S.cur = { id: a.cur, data: S.docs.get(a.cur) }; else S.cur = null;
-    load(a); S.dirty = true; renderAll(); refreshGuide();
+    load(a); S.dirty = true; renderAll(); loadGuide();
     toast(`Restored your unsaved work from ${hhmm(new Date(a.at))}.`, 5000); return true;
   } catch (e) { return false; }
 }
@@ -535,8 +535,13 @@ $('fdPoster').onclick = () => run('Drawing poster', async () => {
 const HOCO = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
 const hocoVal = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
 const hocoRuns = new Map(), hocoGeos = new Map();
-// Latest England and Scotland runs of a product made for a UK day.
-async function hocoFor(day, product) {
+const HOCO_BANDS = [[5, '#9fd8c4'], [10, '#66c2a4'], [15, '#b3e05a'], [20, '#fff200'], [30, '#ffb327'], [40, '#ff7f27'], [50, '#ff4127'], [60, '#e0182d'], [70, '#b0186b'], [80, '#8a2bbd'], [90, '#4b1fd1']];
+const bandFill = (v) => { let c = null; for (const [m, f] of HOCO_BANDS) if (v >= m) c = f; return c; };
+const issued = (r) => new Date(+String(r.id).replace(/^(AI-)?AUTO-/, '').split('-')[0]);
+const regionOf = (r) => String(r.region || r.id).includes('Scotland') ? 'Scotland' : 'England';
+// Every completed run of a product whose window starts on this UK day (Day 0 runs from that day, Day 1 and
+// Day 2 runs from the days before), grouped by issue time so England and Scotland of one run go together.
+async function hocoGroups(day, product) {
   const key = day + '|' + product; if (hocoRuns.has(key)) return hocoRuns.get(key);
   const prefix = product === 'ai' ? 'AI-AUTO-' : 'AUTO-', start = Date.parse(day + 'T00:00:00Z') - 3 * 864e5, end = Math.min(Date.now(), Date.parse(day + 'T00:00:00Z') + 1.5 * 864e5);
   const refv = s => ({ referenceValue: `projects/hoco-3b23e/databases/(default)/documents/hoco_requests/${s}` });
@@ -546,17 +551,20 @@ async function hocoFor(day, product) {
     orderBy: [{ field: { fieldPath: '__name__' } }], limit: 1000 } };
   const res = await fetch(HOCO + ':runQuery', { method: 'POST', body: JSON.stringify(body) }); if (!res.ok) throw Error('HOCO runs unavailable (' + res.status + ')');
   const rows = (await res.json()).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...Object.fromEntries(Object.entries(x.document.fields || {}).map(([k, v]) => [k, hocoVal(v)])) }));
-  const best = {};
+  const groups = new Map();
   for (const r of rows) {
     // older runs have no validFrom field, only startTime "DD/MM/YYYY HH:MM" (UTC)
     const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(r.startTime || '');
     const start = r.validFrom ? new Date(r.validFrom) : m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5])) : null;
-    if (r.status !== 'completed' || !(r.geojsonPath || r.geojsonUrl) || !start) continue;
-    const reg = String(r.region || '').startsWith('Scotland') ? 'Scotland' : /^(England|UK)/.test(r.region || 'UK') ? 'England' : null; if (!reg) continue;
-    if (ukDayKey(start) !== day) continue;
-    if (!best[reg] || r.id > best[reg].id) best[reg] = r;     // ids carry the issue time
+    if (r.status !== 'completed' || !(r.geojsonPath || r.geojsonUrl) || !start || ukDayKey(start) !== day) continue;
+    if (!/^(England|Scotland|UK)/.test(r.region || 'UK')) continue;
+    const t = issued(r), lead = +(/Day(\d)/.exec(r.id)?.[1] ?? 0), k = Math.round(t / 6e5) + '|' + lead;   // runs within 10 min = one issue
+    if (!groups.has(k)) groups.set(k, { key: k, issued: t, lead, runs: [] });
+    const g = groups.get(k), reg = regionOf(r), same = g.runs.findIndex(x => regionOf(x) === reg);
+    if (same < 0) g.runs.push(r); else if (r.id > g.runs[same].id) g.runs[same] = r;   // a re-run replaces its region
   }
-  const out = Object.values(best); hocoRuns.set(key, out); return out;
+  const out = [...groups.values()].sort((a, b) => b.issued - a.issued || a.lead - b.lead);
+  hocoRuns.set(key, out); return out;
 }
 async function hocoGeo(r) {
   if (hocoGeos.has(r.id)) return hocoGeos.get(r.id);
@@ -567,36 +575,138 @@ async function hocoGeo(r) {
   if (!res.ok) throw Error('HOCO map unavailable (' + res.status + ')');
   const g = await res.json(); hocoGeos.set(r.id, g); return g;
 }
-const issued = (r) => new Date(+String(r.id).replace(/^(AI-)?AUTO-/, '').split('-')[0]);
-async function refreshGuide() {
-  const src = map.getSource('guide'), day = $('fdDay').value;
-  if (!src) return; if (S.guide === 'off' || !day) { src.setData(EMPTY); $('fdGuideInfo').textContent = ''; return; }
-  $('fdGuideInfo').textContent = 'Loading HOCO…';
-  try {
-    const runs = await hocoFor(day, S.guide), geos = await Promise.all(runs.map(hocoGeo));
-    src.setData({ type: 'FeatureCollection', features: geos.flatMap(g => g.features.filter(f => /Polygon/.test(f.geometry?.type))) });
-    $('fdGuideInfo').textContent = runs.length ? runs.map(r => `${r.id.includes('Scotland') ? 'Scotland' : 'England'} ${hhmm(issued(r))}`).join(' · ') + ` (${nice(issued(runs[0]))})` : 'No HOCO run for this day.';
-  } catch (e) { $('fdGuideInfo').textContent = e.message; }
-}
-document.querySelectorAll('[data-guide]').forEach(b => b.onclick = () => { S.guide = b.dataset.guide; document.querySelectorAll('[data-guide]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); refreshGuide(); });
-$('fdGuideOp').oninput = (e) => map.getLayer('guide-fill') && map.setPaintProperty('guide-fill', 'fill-opacity', +e.target.value);
-document.querySelectorAll('[data-hoco]').forEach(b => b.onclick = () => { S.hocoProduct = b.dataset.hoco; document.querySelectorAll('[data-hoco]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
-$('fdFromHoco').onclick = () => run('Building from HOCO', async () => {
-  const day = $('fdDay').value; if (!day) throw Error('Pick the outlook day first.');
-  const runs = await hocoFor(day, S.hocoProduct); if (!runs.length) throw Error(`No ${S.hocoProduct === 'ai' ? 'AI' : 'Traditional'} HOCO run for ${day}.`);
-  const polys = (await Promise.all(runs.map(hocoGeo))).flatMap(g => g.features.filter(f => /Polygon/.test(f.geometry?.type)));
-  const out = [];
-  for (const [rank, t] of HOCO_THRESHOLDS) {
-    const u = unionAll(polys.filter(f => (+f.properties?.risk || 0) >= t)); if (!u) continue;
-    const s = turf.simplify(u, { tolerance: 0.02, highQuality: true });
-    for (const c of pieces(s)) { const p = turf.polygon(c); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); }
+const groupPolys = async (g) => (await Promise.all(g.runs.map(hocoGeo))).flatMap(x => x.features.filter(f => /Polygon/.test(f.geometry?.type)));
+const peakOf = (polys) => polys.reduce((m, f) => Math.max(m, +f.properties?.risk || 0), 0);
+
+// Ensemble: each run is put on a ~7 km grid over Great Britain (chance at each point = the highest band
+// covering it), the ticked runs are averaged (or the highest taken), and the result is contoured back
+// into HOCO bands.
+const GRID = { west: -10.4, east: 5.6, south: 48.6, north: 60.4, dx: 0.11, dy: 0.065 };
+GRID.nx = Math.round((GRID.east - GRID.west) / GRID.dx) + 1; GRID.ny = Math.round((GRID.north - GRID.south) / GRID.dy) + 1;
+function rasterise(polys) {
+  const { nx, ny } = GRID, out = new Float32Array(nx * ny);
+  const c = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(nx, ny) : Object.assign(document.createElement('canvas'), { width: nx, height: ny });
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const levels = [...new Set(polys.map(f => +f.properties?.risk || 0))].filter(v => v > 0).sort((a, b) => a - b);
+  for (const lv of levels) {
+    ctx.clearRect(0, 0, nx, ny); ctx.fillStyle = '#000';
+    for (const f of polys) {
+      if ((+f.properties?.risk || 0) < lv) continue;
+      for (const poly of (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)) {
+        ctx.beginPath();
+        for (const ring of poly) ring.forEach(([x, y], i) => { const px = (x - GRID.west) / GRID.dx + 0.5, py = (GRID.north - y) / GRID.dy + 0.5; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.fill('evenodd');
+      }
+    }
+    const a = ctx.getImageData(0, 0, nx, ny).data;
+    for (let i = 0; i < out.length; i++) if (a[i * 4 + 3] >= 128) out[i] = lv;
   }
-  if (!out.length) throw Error('HOCO shows no area at 5% or more for this day.');
+  return out;
+}
+function fieldPoints(field) {
+  const feats = [];
+  for (let j = 0; j < GRID.ny; j++) for (let i = 0; i < GRID.nx; i++) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [GRID.west + i * GRID.dx, GRID.north - j * GRID.dy] }, properties: { v: field[j * GRID.nx + i] } });
+  return { type: 'FeatureCollection', features: feats };
+}
+function contour(field, breaks) {
+  try { return turf.isobands(fieldPoints(field), breaks, { zProperty: 'v' }).features.filter(f => f.geometry.coordinates.length); } catch (e) { console.warn('isobands', e); return []; }
+}
+const blendCache = new Map();
+async function blendField(groups, how) {
+  const key = groups.map(g => g.key).sort().join(',') + '|' + how; if (blendCache.has(key)) return blendCache.get(key);
+  const fields = await Promise.all(groups.map(async g => rasterise(await groupPolys(g))));
+  const out = new Float32Array(fields[0].length);
+  for (let i = 0; i < out.length; i++) { let a = 0; for (const f of fields) a = how === 'max' ? Math.max(a, f[i]) : a + f[i]; out[i] = how === 'max' ? a : a / fields.length; }
+  blendCache.set(key, out); if (blendCache.size > 12) blendCache.delete(blendCache.keys().next().value); return out;
+}
+function bandsFromField(field) {
+  const breaks = [...HOCO_BANDS.map(b => b[0]), 1000];
+  return contour(field, breaks).map(f => { const lo = +String(f.properties.v).split('-')[0]; return { type: 'Feature', geometry: f.geometry, properties: { risk: lo, fill: bandFill(lo) } }; }).filter(f => f.properties.fill);
+}
+
+// ---- the HOCO guidance panel
+S.guide = 'off'; S.sel = new Set(); S.blend = 'mean'; S.groups = [];
+const runLabel = (g) => `${nice(g.issued)} ${hhmm(g.issued)}`;
+const leadLabel = (g) => g.lead ? `Day ${g.lead} run` : 'Same-day run';
+function selectedGroups() { return S.groups.filter(g => S.sel.has(g.key)); }
+function renderRuns() {
+  const day = $('fdDay').value;
+  $('fdRunsTitle').textContent = S.groups.length ? `${S.groups.length} run${S.groups.length === 1 ? '' : 's'} for ${day ? nice(new Date(day + 'T12:00:00Z')) : 'this day'}` : '';
+  $('fdRuns').innerHTML = S.groups.length ? S.groups.map(g => {
+    const regs = g.runs.map(regionOf).sort().join(' + ');
+    return `<label class="fd-run"><input type="checkbox" data-run="${g.key}" ${S.sel.has(g.key) ? 'checked' : ''}><span><b>${runLabel(g)}</b><small>${leadLabel(g)} · ${regs}</small></span><span class="pk" data-peak="${g.key}">${g.peak == null ? '…' : g.peak ? g.peak + '%' : '–'}</span></label>`;
+  }).join('') : `<p class="muted" style="margin:8px">No ${S.guide === 'ai' ? 'AI' : 'Traditional'} HOCO runs for this day.</p>`;
+  for (const g of S.groups) paintPeak(g);
+  $('fdBlendRow').classList.toggle('hidden', selectedGroups().length < 2);
+}
+function paintPeak(g) {
+  const el = $('fdRuns').querySelector(`[data-peak="${CSS.escape(g.key)}"]`); if (!el || g.peak == null) return;
+  const c = g.peak ? bandFill(g.peak) : null; el.textContent = g.peak ? g.peak + '%' : '–'; el.style.background = c || ''; el.classList.toggle('dark', g.peak >= 60);
+}
+async function loadPeaks(groups) {   // fill in each run's peak, four at a time
+  const todo = groups.filter(g => g.peak == null);
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let g; (g = todo.shift());) { try { g.peak = peakOf(await groupPolys(g)); } catch (e) { g.peak = 0; } paintPeak(g); } }));
+}
+async function loadGuide() {
+  const day = $('fdDay').value, on = S.guide !== 'off';
+  $('fdHocoBody').classList.toggle('hidden', !on);
+  if (!on || !day) { S.groups = []; S.sel.clear(); return refreshGuide(); }
+  $('fdRunsTitle').textContent = 'Loading HOCO runs…'; $('fdRuns').innerHTML = '';
+  try {
+    const want = S.guide + '|' + day;
+    S.groups = await hocoGroups(day, S.guide);
+    if (S.guideFor !== want) { S.sel = new Set(S.groups.slice(0, 1).map(g => g.key)); S.guideFor = want; }   // newest run first time
+    renderRuns(); refreshGuide(); loadPeaks(S.groups);
+  } catch (e) { $('fdRunsTitle').textContent = e.message; }
+}
+let guideSeq = 0;
+async function refreshGuide() {
+  const src = map.getSource('guide'); if (!src) return;
+  const sel = selectedGroups(), seq = ++guideSeq;
+  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' ? '' : 'Tick a run to show it on the map.'; return; }
+  $('fdGuideInfo').textContent = sel.length > 1 ? `Building the ensemble of ${sel.length} runs…` : 'Loading…';
+  try {
+    let feats;
+    if (sel.length === 1) feats = await groupPolys(sel[0]);
+    else feats = bandsFromField(await blendField(sel, S.blend));
+    if (seq !== guideSeq) return;
+    src.setData({ type: 'FeatureCollection', features: feats });
+    const peak = peakOf(feats);
+    $('fdGuideInfo').textContent = sel.length === 1
+      ? `Showing ${runLabel(sel[0])} (${leadLabel(sel[0]).toLowerCase()}), peak ${peak}%.`
+      : `Showing the ${S.blend === 'max' ? 'highest chance in' : 'average of'} ${sel.length} runs (${runLabel(sel.at(-1))} to ${runLabel(sel[0])}), peak ${Math.round(peak)}%+.`;
+  } catch (e) { if (seq === guideSeq) $('fdGuideInfo').textContent = e.message; }
+}
+document.querySelectorAll('[data-guide]').forEach(b => b.onclick = () => { S.guide = b.dataset.guide; document.querySelectorAll('[data-guide]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); loadGuide(); });
+$('fdRuns').onchange = (e) => { const k = e.target.dataset?.run; if (!k) return; e.target.checked ? S.sel.add(k) : S.sel.delete(k); $('fdBlendRow').classList.toggle('hidden', selectedGroups().length < 2); refreshGuide(); };
+document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+  const p = b.dataset.pick; S.sel = new Set(p === 'all' ? S.groups.map(g => g.key) : p === 'latest' ? S.groups.slice(0, 1).map(g => g.key) : []);
+  renderRuns(); refreshGuide();
+});
+document.querySelectorAll('[data-blend]').forEach(b => b.onclick = () => { S.blend = b.dataset.blend; document.querySelectorAll('[data-blend]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); refreshGuide(); });
+$('fdGuideOp').oninput = (e) => map.getLayer('guide-fill') && map.setPaintProperty('guide-fill', 'fill-opacity', +e.target.value);
+// Draft from what is shown: one run's own bands, or the ensemble's contours.
+$('fdFromHoco').onclick = () => run('Building from HOCO', async () => {
+  const sel = selectedGroups(); if (!sel.length) throw Error('Tick at least one HOCO run first.');
+  const out = [];
+  if (sel.length === 1) {
+    const polys = await groupPolys(sel[0]);
+    for (const [rank, t] of HOCO_THRESHOLDS) {
+      const u = unionAll(polys.filter(f => (+f.properties?.risk || 0) >= t)); if (!u) continue;
+      const sm = turf.simplify(u, { tolerance: 0.02, highQuality: true });
+      for (const c of pieces(sm)) { const p = turf.polygon(c); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); }
+    }
+  } else {
+    const field = await blendField(sel, S.blend);
+    for (const [rank, t] of HOCO_THRESHOLDS) for (const f of contour(field, [t, 1000])) {
+      for (const c of pieces(f)) { try { const p = turf.simplify(turf.polygon(c), { tolerance: 0.02, highQuality: true }); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); } catch (e) { /* skip */ } }
+    }
+  }
+  if (!out.length) throw Error('What is shown has no area at 5% or more.');
   if (features().length && !confirm('Replace the shapes you have drawn with the HOCO-based draft?')) return;
   setFeatures(out);
-  const top = Math.max(...out.map(f => f.properties.rank));
-  status(`Draft from ${S.hocoProduct === 'ai' ? 'AI' : 'Traditional'} HOCO: ${out.length} areas, up to ${MANUAL_CATS[top].title}`, 'ok');
-  $('fdHocoInfo').textContent = `Based on ${runs.map(r => `${r.id.includes('Scotland') ? 'Scotland' : 'England'} run ${hhmm(issued(r))}`).join(', ')}. Adjust the shapes, then write the discussion.`;
+  const top = Math.max(...out.map(f => f.properties.rank)), what = sel.length === 1 ? `${S.guide === 'ai' ? 'AI' : 'Traditional'} HOCO ${runLabel(sel[0])}` : `an ensemble of ${sel.length} ${S.guide === 'ai' ? 'AI' : 'Traditional'} runs`;
+  status(`Draft from ${what}: ${out.length} areas, up to ${MANUAL_CATS[top].title}`, 'ok');
 });
 
 // ---------------------------------------------------------------- lightning in the valid period (UKWX Europe)
@@ -629,7 +739,7 @@ $('fdKml').onchange = (e) => run('Importing KML', async () => {
   if (!parsed.length) throw Error('No shapes found in the KML.');
   const last = parsed.at(-1);   // several files = several versions; open the newest, as a new draft
   S.cur = null; load({ feats: last.features, from: last.validFrom || $('fdFrom').value, to: last.validTo || $('fdTo').value });
-  S.dirty = true; renderAll(); refreshGuide();
+  S.dirty = true; renderAll(); loadGuide();
   toast(`Imported ${last.features.length} shapes from ${last.fileName}${parsed.length > 1 ? ` (newest of ${parsed.length} files)` : ''}. Check it, then save or publish.`, 6000);
 });
 
