@@ -1199,3 +1199,10 @@ body.manual-active .mo-key{display:flex}
   .topbar .type{flex:0 1 auto;min-width:0;margin:0}
   .topbar .type button{padding:0 3px;min-width:42px}
 }
+
+/* lite embed (home page map): just the map, its controls and the radar/lightning player; the page around it has the rest */
+body.lite .summary,body.lite .embed-credit,body.lite #empty,body.lite .daytabs,body.lite #dateBtn,body.lite .runrow,body.lite .runlabel,
+body.lite #allRunsBtn,body.lite #procChip,body.lite [data-view]{display:none!important}
+body.lite:not(.timing-active) #dock{display:none!important}
+body.lite .ctrls{top:10px}
+.topbar a.brand{text-decoration:none;color:inherit}

@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=19">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -22,10 +22,10 @@
 <div id="map" aria-label="Thunderstorm risk map"></div>
 
 <header class="topbar" role="banner">
-  <div class="brand">
+  <a class="brand" href="home.html" title="HOCO home: today's outlook at a glance">
     <img src="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png" alt="Handry Outlook">
     <div><b>HOCO</b><small>Thunderstorm outlook</small></div>
-  </div>
+  </a>
   <button class="btn" id="regionBtn" aria-haspopup="menu" aria-expanded="false"><span id="regionName">England</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="seg type" role="group" aria-label="Forecast type">
     <button id="typeManual" aria-pressed="false" aria-label="Manual HOCO: forecaster outlook" hidden>Manual</button>
@@ -188,7 +188,9 @@ const app = initializeApp({
 const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
 window.__hocoApp = app;
 // Manual HOCO (forecaster outlooks for Great Britain), read from the outlook tool's own project.
+let manualSeen = false;
 const manual = createManualOutlook({ onChange(kind, changes = []) {
+  manualSeen = true; postLiteState();
   if (isManual()) {
     const keep = S.byDay.map((list, d) => S.follow[d] ? null : list[S.idx[d]]?.id);
     buildDays();
@@ -232,6 +234,9 @@ const SET_DEFAULTS = { outlines: true, severity: true, mapStyle: 'default', opac
 const SETTINGS = (() => { try { const s = { ...SET_DEFAULTS, ...JSON.parse(localStorage.getItem('hocoSettings') || '{}') }; if (s.mapStyle === 'standard' && !s.styleV2) s.mapStyle = 'default'; return s; } catch (e) { return { ...SET_DEFAULTS }; } })();
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 if (EMBED) document.body.classList.add('embed');
+// lite: the simple home page (home.html) shows this map in a frame and drives it with postMessage
+const LITE = EMBED && new URLSearchParams(location.search).get('lite') === '1';
+if (LITE) document.body.classList.add('lite');
 const S = { custom: null, theme: localStorage.getItem('hocoTheme') || 'auto', product: localStorage.getItem('hocoAutoProduct') === 'ai' ? 'ai' : 'traditional',
   region: 'England', day: 0, follow: [true, true, true], runs: [], byDay: [[],[],[]], idx: [null,null,null], current: null, geo: null, sevGeo: null, peaks: {}, role: 'guest' };
 const params = new URLSearchParams(location.search);
@@ -1229,6 +1234,36 @@ function setProduct(p) {
   S.idx = [null, null, null]; S.follow = [true, true, true];
   buildDays(); keepSourceRun(source); loadPeaks(); renderAll();
 }
+// ---------- home page bridge (lite embed only) ----------
+let liteTimer = 0;
+function postLiteState() {
+  if (!LITE || parent === window) return;
+  clearTimeout(liteTimer);
+  liteTimer = setTimeout(() => {
+    const shown = id => !$(id).classList.contains('hidden'), today = baseDay();
+    const ranks = manualRegion(S.region) ? manual.dayRanks() : new Map();
+    const days = [0, 1, 2].map(d => { const key = dateKey(addDays(today, d)), last = S.byDay[d].at(-1);
+      return { date: key, manualRank: ranks.get(key) ?? null, peak: last && last.type !== 'outlook' ? (runPeak(last) ?? null) : null, runs: S.byDay[d].length }; });
+    parent.postMessage({ hoco: 'state', product: S.timing ? 'hourcast' : S.product, day: S.day, region: S.region,
+      summary: shown('summary'), peak: $('sumPeak').textContent, where: $('sumWhere').textContent, valid: $('sumValid').textContent,
+      issued: $('sumIssued').textContent, empty: shown('empty') ? $('emptyTitle').textContent : '', loading: shown('skel'),
+      window: S.timing ? ($('timingPreview')?.textContent || '') : '', windowBusy: S.timing && $('timingPeriods').classList.contains('loading'),
+      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region) }, location.origin);
+  }, 120);
+}
+if (LITE) {
+  const liteObs = new MutationObserver(postLiteState);
+  ['summary', 'empty', 'dock', 'skel'].forEach(id => liteObs.observe($(id), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] }));
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== parent || e.data?.hoco !== 'set') return;
+    const { product, day, region } = e.data;
+    if (region && region !== S.region) setRegion(region);
+    if (product === 'hourcast') { if (!S.timing && supportsTiming()) setTiming(true); }
+    else if (product && (S.timing || product !== S.product)) { if (S.timing) setTiming(false); if (product !== S.product) setProduct(product); }
+    if (Number.isInteger(day) && day !== S.day) { S.day = day; clearCustom(); renderAll(); }
+    postLiteState();
+  });
+}
 $('typeTrad').onclick = () => setProduct('traditional'); $('typeAi').onclick = () => setProduct('ai'); $('typeManual').onclick = () => setProduct('manual');
 syncPeriodControls();
 function closePops() {
@@ -1288,6 +1323,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
   const used = S.runs.filter(r => r.userId === u?.uid && created(r) && dateKey(created(r)) === dateKey(new Date()) && r.type !== 'automated' && r.type !== 'ai').length;
   const name = (u?.displayName || (u?.email || '').split('@')[0] || '').replace(/^./, c => c.toUpperCase());
   $('accountPop').innerHTML = `<div class="acct-head"><span class="avatar big">${(name || '?')[0]}</span><div><b>${name}</b><small class="muted">${u?.email || ''}</small><small>${role} · ${cap === Infinity ? 'unlimited runs' : `${Math.max(0, cap - used)} of ${cap} runs left today`}</small></div></div>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="home.html">Home: today at a glance</a>
     <button class="item" id="acctRuns">My runs</button>
     <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="outlooks.html">Manual outlook archive</a>
     ${S.role === 'developer' ? '<a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="forecaster.html">Forecast Desk (manual outlooks)</a>' : ''}
