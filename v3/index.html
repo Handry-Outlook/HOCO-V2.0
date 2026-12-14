@@ -1578,6 +1578,8 @@ onAuthStateChanged(auth, async (user) => {
   $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); $('skel').classList.remove('hidden');
   $('accountBtn').textContent = (user.email || '?')[0].toUpperCase();
   try { const u = await getDoc(doc(db, 'users', user.uid)); S.role = u.exists() ? (u.data().role || 'normal') : 'normal'; } catch (e) { S.role = 'normal'; }
+  // forecasters (developer accounts) get a small Forecast Desk link in the site's top bar on this device
+  try { if (S.role === 'developer') localStorage.setItem('hocoDesk', '1'); else localStorage.removeItem('hocoDesk'); } catch (e) { }
   Stage4.renderAds(); loadModelNames();
   startData();
 });

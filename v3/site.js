@@ -14,6 +14,7 @@
         <a href="obs.html"${cur('obs')}><span class="lbl-long">Observations</span><span class="lbl-short" hidden>Obs</span> <i>LIVE</i></a>
         <a href="forecasts.html"${cur('forecasts')}>Forecasts <i class="count" id="siteFcCount" hidden>0</i></a>
         <a href="archive.html"${cur('archive')}>Archive</a>
+        ${(() => { try { return localStorage.getItem('hocoDesk') === '1'; } catch (e) { return false; } })() ? `<a href="forecaster.html" class="desk" title="Forecast Desk (forecasters only)" aria-label="Forecast Desk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></a>` : ''}
         <a href="map.html" id="fullLink"${cur('map')} title="The full HOCO map: AI HOCO, every run, compare, export">${MAP}<span class="lbl-long">Full map</span></a>
       </div>
       ${nav.dataset.region ? `<label class="sr" for="region">Region</label><select class="regsel" id="region">

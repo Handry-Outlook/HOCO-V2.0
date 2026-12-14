@@ -65,3 +65,5 @@ footer.site a:hover{color:#fff}
 }
 footer.site .old{margin-top:8px;font-size:12.5px;opacity:.85}
 footer.site .old a{margin:0 6px;text-decoration:underline}
+nav.site .links a.desk{padding:0 11px;color:rgba(255,255,255,.55)}
+nav.site .links a.desk:hover{color:#fff}
