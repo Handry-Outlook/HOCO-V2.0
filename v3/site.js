@@ -23,9 +23,10 @@
     const mq = matchMedia('(max-width:640px)'), short = () => nav.querySelectorAll('.lbl-short').forEach(e => e.hidden = !mq.matches);
     short(); mq.addEventListener?.('change', short);
   }
-  const foot = document.querySelector('footer.site');
-  if (foot) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="map.html">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>'
-    + '<div class="old">Prefer the old look? <a href="https://handry-outlook.github.io/Thunderstorms/index.html?classic=1">Old Thunderstorms site</a>·<a href="../classic.html">Old HOCO site</a></div>';
+  // the footer comes after this script in the page: fill it once the page is parsed
+  const fillFoot = () => { const foot = document.querySelector('footer.site'); if (foot && !foot.childElementCount) foot.innerHTML = '© Handry Outlook <a href="home.html">HOCO</a>|<a href="map.html">Full map</a>|<a href="scorecard.html">Accuracy</a>|<a href="developers.html">Developers</a>|<a href="privacy.html">Privacy</a>'
+    + '<div class="old">Prefer the old look? <a href="https://handry-outlook.github.io/Thunderstorms/index.html?classic=1">Old Thunderstorms site</a>·<a href="../classic.html">Old HOCO site</a></div>'; };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fillFoot); else fillFoot();
 
   // Forecasts badge: forecaster outlooks for today or later (light query, no maps).
   const badge = document.getElementById('siteFcCount');
