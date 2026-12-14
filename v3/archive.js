@@ -525,7 +525,7 @@ $('oaSwitch').onclick = (e) => { const b = e.target.closest('[data-sw]'); if (!b
   const p = b.dataset.sw; openDay(p, p === 'manual' ? 'GB' : autoRegionFor(p), D.day, null); };
 
 // Runs: chips for a handful of forecaster versions, otherwise a slider with the lead days marked under it.
-const LEAD = { 2: ['2 days before', '#94a3b8'], 1: ['Day before', '#60a5fa'], 0: ['On the day', '#2c6092'] };
+const LEAD = { 2: ['2 days before', '#94a3b8', '2 days'], 1: ['Day before', '#60a5fa', 'Day before'], 0: ['On the day', '#2c6092', 'On day'] };
 let runTimer = 0;
 function renderRuns() {
   const v = D.versions, n = v.length;
@@ -540,7 +540,7 @@ function renderRuns() {
   $('oaVersions').innerHTML = `<span class="lbl">${D.p === 'manual' ? 'Versions' : 'Runs'}</span>
     <button class="oa-icon" id="rsPrev" aria-label="Earlier run">${icon('i-prev', 15)}</button>
     <div class="rs-wrap"><input type="range" id="rsRange" min="0" max="${n - 1}" step="1" aria-label="Run">
-      <div class="rs-leads">${groups.map(g => { const [t, c] = LEAD[g.k] || ['Versions', '#2c6092']; return `<span style="flex:${g.n};--c:${c}" title="${t}">${g.n > 1 || groups.length === 1 ? t : ''}</span>`; }).join('')}</div></div>
+      <div class="rs-leads">${groups.map(g => { const [t, c, sh] = LEAD[g.k] || ['Versions', '#2c6092', 'Versions']; return `<span style="flex:${g.n};--c:${c}" title="${t}">${g.n > 1 || groups.length === 1 ? `<em class="l">${t}</em><em class="s">${sh}</em>` : ''}</span>`; }).join('')}</div></div>
     <button class="oa-icon" id="rsNext" aria-label="Later run">${icon('i-next', 15)}</button>
     <div class="rs-read"><b id="rsTime">–</b><small id="rsSub"></small></div>`;
   const pick = (i, now) => { i = Math.max(0, Math.min(n - 1, i)); $('rsRange').value = i; readout(v[i]); clearTimeout(runTimer);

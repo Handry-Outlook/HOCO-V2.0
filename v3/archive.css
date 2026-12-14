@@ -90,3 +90,6 @@
   .oa-future{top:10px;left:10px}
   .oa-menu{position:fixed;left:10px;right:10px;top:auto;bottom:10px;min-width:0}
 }
+.rs-leads em{font-style:normal}
+.rs-leads em.s{display:none}
+@media (max-width:760px){ .rs-leads em.l{display:none} .rs-leads em.s{display:inline} .rs-leads{font-size:9.5px;letter-spacing:.02em} }
