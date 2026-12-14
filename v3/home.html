@@ -56,7 +56,8 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:30px;background
 
 /* main grid */
 main{margin-top:-48px}
-.grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
+.grid{display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-areas:"ctl map" "info map";grid-template-rows:auto 1fr;gap:16px;align-items:start}
+.ctl{grid-area:ctl}.info{grid-area:info}.mapcard{grid-area:map}
 .card{background:var(--solid);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow)}
 .panel{padding:16px;display:grid;gap:16px}
 .kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
@@ -66,6 +67,7 @@ main{margin-top:-48px}
 .prod{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;text-align:left;padding:10px 12px;border-radius:14px;border:1.5px solid var(--border);background:var(--chip)}
 .prod .ic{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;background:var(--solid);color:var(--accent)}
 .prod b{display:block;font-size:15px}
+.prod .short{display:none}
 .prod small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35;margin-top:1px}
 .prod em{font-style:normal;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--solid);color:var(--muted);white-space:nowrap}
 .prod[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
@@ -117,8 +119,15 @@ footer{padding:20px 0 40px;color:var(--muted);font-size:13px;text-align:center}
 footer a{color:inherit;margin:0 6px}
 
 @media (max-width:900px){
-  .grid{grid-template-columns:1fr}
-  .grid .mapcard{order:-1}
+  .grid{grid-template-columns:1fr;grid-template-areas:"ctl" "map" "info";grid-template-rows:auto}
+  .ctl{padding:12px;gap:12px}
+  .prods{grid-template-columns:repeat(3,1fr);gap:6px}
+  .prod{grid-template-columns:1fr;justify-items:center;text-align:center;gap:4px;padding:9px 4px}
+  .prod small{display:none}
+  .prod b{font-size:13px;line-height:1.2}
+  .prod em{font-size:10.5px;padding:2px 6px}
+  .prod em:empty{display:none}
+  .prod .long{display:none}.prod .short{display:inline}
   .more{grid-template-columns:repeat(2,1fr)}
   .about{grid-template-columns:1fr}
 }
@@ -128,8 +137,7 @@ footer a{color:inherit;margin:0 6px}
   .bar .full span{display:none}
   .hero{padding:18px 0 62px}
   #frame{height:min(72vh,600px)}
-  .prod{grid-template-columns:36px 1fr auto;padding:9px 10px}
-  .prod .ic{width:36px;height:36px}
+  .prod .ic{width:34px;height:34px}
 }
 </style>
 </head>
@@ -158,17 +166,17 @@ footer a{color:inherit;margin:0 6px}
 
 <main class="wrap">
   <div class="grid">
-    <aside class="card panel" aria-label="Choose a forecast">
+    <aside class="card panel ctl" aria-label="Choose a forecast">
       <div>
         <p class="kicker">Forecast</p>
         <div class="prods" role="group" aria-label="Forecast type">
           <button class="prod" type="button" data-p="manual" aria-pressed="false">
             <span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></span>
-            <span><b>Forecaster outlook</b><small>Drawn by our forecaster on storm days · Great Britain</small></span><em data-note="manual"></em>
+            <span><b><span class="long">Forecaster outlook</span><span class="short">Forecaster</span></b><small>Drawn by our forecaster on storm days · Great Britain</small></span><em data-note="manual"></em>
           </button>
           <button class="prod" type="button" data-p="traditional" aria-pressed="false">
             <span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
-            <span><b>Automatic forecast</b><small>HOCO blends several weather models · every 3 hours</small></span><em data-note="traditional"></em>
+            <span><b><span class="long">Automatic forecast</span><span class="short">Automatic</span></b><small>HOCO blends several weather models · every 3 hours</small></span><em data-note="traditional"></em>
           </button>
           <button class="prod" type="button" data-p="hourcast" aria-pressed="false">
             <span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
@@ -180,6 +188,8 @@ footer a{color:inherit;margin:0 6px}
         <p class="kicker">Day</p>
         <div class="days" id="days" role="group" aria-label="Forecast day"></div>
       </div>
+    </aside>
+    <aside class="card panel info" aria-label="How to read the map">
       <div class="key" id="key"></div>
       <div>
         <p class="kicker">Also on the map</p>
@@ -297,7 +307,7 @@ footer a{color:inherit;margin:0 6px}
       let badge = '<i>–</i>';
       if (info) {
         if (want.product === 'manual') { const c = MANUAL[info.manualRank]; badge = c ? `<i style="background:${c[2]};color:${ink(c[2])}">${c[0]}</i>` : '<i>None</i>'; }
-        else if (info.peak != null) { const f = band(info.peak); badge = `<i${f ? ` style="background:${f};color:${ink(f)}"` : ''}>${info.peak >= 5 ? Math.round(info.peak) + '%' : '<5%'}</i>`; }
+        else if (info.peak != null) { const f = band(Math.round(info.peak)); badge = `<i${f ? ` style="background:${f};color:${ink(f)}"` : ''}>${Math.round(info.peak) >= 5 ? Math.round(info.peak) + '%' : '<5%'}</i>`; }
         else if (!info.runs) badge = '<i>–</i>';
       }
       return `<button class="day" type="button" data-d="${d}" aria-pressed="${d === want.day}">${d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : date.toLocaleDateString('en-GB', { weekday: 'short' })}<small>${date.getDate()} ${date.toLocaleDateString('en-GB', { month: 'short' })}</small>${badge}</button>`;
@@ -343,7 +353,7 @@ footer a{color:inherit;margin:0 6px}
       $('heroText').textContent = 'Use the hour slider under the map, or press play, to see how the risk changes through the day.';
     } else {
       $('heroTitle').textContent = w ? `${w} risk of thunderstorms ${when}${near ? ', highest ' + near : ''}` : `Thunderstorms unlikely ${when}`;
-      $('heroText').textContent = `HOCO's automatic forecast${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}${valid ? ' · covers ' + valid : ''}. Switch to Hour by hour to see when.`;
+      $('heroText').innerHTML = `HOCO's automatic forecast${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}${valid ? ' · covers ' + valid : ''}. Pick <b>Hour by hour</b> to see when.`;
     }
     const f = band(pct) || '#ffffff';
     $('heroBadge').textContent = pct >= 5 ? pct + '%' : '<5%'; $('heroBadge').style.background = f; $('heroBadge').style.color = ink(f);

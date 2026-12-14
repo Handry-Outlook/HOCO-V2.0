@@ -378,7 +378,7 @@ function nearestPlace(lat, lon) {
   const own = PLACES_BY[S.region] || PLACES, [name, km] = closest(own, lat, lon);
   if (km <= 160 || own === PLACES) return name;
   const [other] = closest(ALL_PLACES, lat, lon);
-  return `${other} (outside ${S.region})`;
+  return other === name ? `the coast off ${name}` : `${other} (outside ${S.region})`;
 }
 
 // ---------- theme ----------
