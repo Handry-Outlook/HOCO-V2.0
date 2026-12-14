@@ -39,7 +39,7 @@ export function typeInfo(r) {
   if (r.forecastProduct === 'timing' && r.type === 'human-mimic') return { label: 'Hourcast Ensemble', chip: 'ENSEMBLE', cls: 'ens' };
   if (r.type === 'manual' && (r.forecastProduct === 'ai' || (!r.forecastProduct && r.ml?.mode && r.ml.mode !== 'hand_weights'))) return { label: 'Manual AI HOCO', chip: 'AI', cls: 'beta' };
   if (r.type === 'ai') return { label: 'AI HOCO', chip: 'AI', cls: 'beta' };
-  if (r.type === 'automated') return { label: 'AUTO-HOCO', chip: 'AUTO', cls: 'live' };
+  if (r.type === 'automated') return { label: 'Traditional HOCO', chip: 'TRAD', cls: 'live' };
   if (r.type === 'human-mimic') return { label: 'HOCO Ensemble', chip: 'ENSEMBLE', cls: 'ens' };
   return { label: 'Manual Trad HOCO', chip: r.userId === uid() ? 'MINE' : (r.public ? 'PUBLIC' : 'PRIVATE'), cls: 'arch' };
 }
@@ -435,7 +435,7 @@ const ENS_PRODS = [
   ['timing', 'Hourcast', 'Matching time windows']
 ];
 const ENS_HINTS = {
-  automated: 'Blend recent AUTO-HOCO runs covering the same forecast day.',
+  automated: 'Blend recent Traditional HOCO runs covering the same forecast day.',
   ai: 'Blend recent AI HOCO runs covering the same forecast day.',
   both: 'Combine Traditional and AI HOCO runs and adjust the balance between them.',
   timing: 'Blend Hourcast runs from different issue times that share the exact same window.'

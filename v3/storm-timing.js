@@ -39,7 +39,7 @@ function windowRun(record, item) {
     };
 }
 
-export function createStormTiming({ db, display, userId }) {
+export function createStormTiming({ db, display, userId, status = () => {} }) {
     const periods = $("timingPeriods");
     const slider = $("timingSlider"), preview = $("timingPreview");
     const cached = new Map(), manifests = new Map();
@@ -54,8 +54,32 @@ export function createStormTiming({ db, display, userId }) {
         slider.setAttribute("aria-valuetext", stamp.format(start) + " to " + stamp.format(end));
         slider.style.setProperty("--pct", windows.length > 1 ? index / (windows.length - 1) * 100 + "%" : "100%");
     }
-    slider.oninput = () => previewWindow(Number(slider.value));
+    slider.oninput = () => { stopPlay(); previewWindow(Number(slider.value)); };
     slider.onchange = () => { if (windows.length) select(windows[Number(slider.value)], region, day); };
+    // Step and play: < > buttons, a play/pause loop and the arrow keys (from index.html) all go through step().
+    const ticks = $("timingTicks"), playBtn = $("timingPlay");
+    let playTimer = null;
+    function step(delta) {
+        if (!windows.length) return false;
+        const i = Math.max(0, Math.min(windows.length - 1, Number(slider.value) + delta));
+        if (i === Number(slider.value)) return false;
+        select(windows[i], region, day); return true;
+    }
+    function stopPlay() { clearTimeout(playTimer); playTimer = null; playBtn?.setAttribute("aria-pressed", "false"); if (playBtn) playBtn.ariaLabel = "Play the windows"; }
+    function play() {
+        if (playTimer) return stopPlay();
+        playBtn?.setAttribute("aria-pressed", "true"); if (playBtn) playBtn.ariaLabel = "Pause";
+        const tick = async () => {
+            if (!playTimer) return;
+            if (!step(1)) select(windows[0], region, day);   // loop back to the first window
+            await pending?.done;
+            if (playTimer) playTimer = setTimeout(tick, 1100);
+        };
+        playTimer = setTimeout(tick, 0);
+    }
+    $("timingPrev") && ($("timingPrev").onclick = () => { stopPlay(); step(-1); });
+    $("timingNext") && ($("timingNext").onclick = () => { stopPlay(); step(1); });
+    playBtn && (playBtn.onclick = play);
 
 
     function address(region, day) {
@@ -71,6 +95,7 @@ export function createStormTiming({ db, display, userId }) {
     }
 
     function reset() {
+        stopPlay();
         stop?.(); stop = null;
         pending?.abort();
         key = null; windows = []; record = null; selected = null; privateSourceMeta = null; cached.clear();
@@ -145,23 +170,35 @@ export function createStormTiming({ db, display, userId }) {
         return { ...match, changeLabel: stamp.format(previous.issuedAt.toDate()) + " run · " + match.windowLabel };
     }
 
+    // The map keeps the previous window until the next one has loaded (only a small spinner shows), and the
+    // windows either side are fetched in the background so stepping through them is instant.
+    function prefetch(index) {
+        for (const d of [1, -1, 2, -2]) {
+            const item = windows[index + d];
+            if (item) fetchGeo(windowRun(record, item)).catch(() => {});
+        }
+    }
     async function select(item, region, day) {
         pending?.abort();
         const controller = new AbortController();
+        let finish; controller.done = new Promise(r => finish = r);
         pending = controller;
         const run = windowRun(record, item);
         selected = item.validFrom.toDate().toISOString();
         address(region, day);
-        slider.value = windows.indexOf(item);
-        previewWindow(Number(slider.value));
-        display(empty, null, "Loading " + run.windowLabel + "…");
+        const index = windows.indexOf(item);
+        slider.value = index;
+        previewWindow(index);
+        status("Loading " + run.windowLabel + "…");
         try {
             const data = await fetchGeo(run, controller.signal);
             if (controller.signal.aborted) return;
+            status("");
             display(data, run);
+            prefetch(index);
         } catch {
-            if (!controller.signal.aborted) display(empty, null, "Map unavailable · " + run.windowValidity);
-        }
+            if (!controller.signal.aborted) { status(""); display(empty, null, "Map unavailable · " + run.windowValidity); }
+        } finally { finish(); }
     }
 
     function render(region, day) {
@@ -178,6 +215,8 @@ export function createStormTiming({ db, display, userId }) {
         $("timingMethod").textContent = notes.join(" ");
         slider.max = Math.max(0, windows.length-1);
         slider.disabled = windows.length < 2;
+        for (const id of ["timingPrev", "timingNext", "timingPlay"]) if ($(id)) $(id).disabled = windows.length < 2;
+        if (ticks) ticks.innerHTML = windows.map((_, i) => `<option value="${i}"></option>`).join("");
         const liveUrls = new Set(windows.map(item => item.geojsonUrl));
         for (const url of cached.keys()) if (!liveUrls.has(url)) cached.delete(url);
         const hasFullRun = !privateSourceMeta || !!(privateSourceMeta.geojsonUrl || privateSourceMeta.inlineGeojson || privateSourceMeta.inlineGeojsonText);
@@ -231,5 +270,5 @@ export function createStormTiming({ db, display, userId }) {
             display(empty, null, "This Hourcast run could not be loaded.");
         });
     }
-    return { watch, reset, runs, windowsFor, adjacent, comparison, fetchGeo };
+    return { watch, reset, runs, windowsFor, adjacent, comparison, fetchGeo, step, stopPlay };
 }

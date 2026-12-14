@@ -374,12 +374,12 @@ function drawCompare() {
       <label class="cx-sync" title="Pan and zoom all maps together"><input type="checkbox" id="cmpLink" ${C.link || C.mode === 'swipe' ? 'checked' : ''} ${C.mode === 'swipe' ? 'disabled' : ''}><svg class="cx-short" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span class="cx-long">Move together</span></label>`;
   }
   el.innerHTML = `<header class="cx-top">
-      <button class="btn icon" id="cmpBack" aria-label="${verification ? 'Back to verification' : 'Back to the forecast map'}" title="Back (Esc)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <div class="cx-title">${titleHtml}</div>
       <div class="cx-tools">${toolsHtml}</div>
       <span class="cx-obsbtns">${obsButtons()}</span>
       <div class="cx-key" aria-label="Colour key: chance of lightning within 20 km"><span class="cx-bar">${X.BANDS.map(b => `<i style="background:${b.fill}"></i>`).join('')}</span><span class="cx-ticks"><span>5%</span><span>50%</span><span>90%</span></span></div>
-      <button class="btn primary" id="cmpClose">Done</button>
+      <span class="cx-zoom" role="group" aria-label="Zoom all maps"><button class="btn icon sm" id="cxZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn icon sm" id="cxZoomIn" aria-label="Zoom in" title="Zoom in">+</button></span>
+      <button class="btn primary" id="cmpClose" title="${verification ? 'Back to verification' : 'Back to the forecast map'} (Esc)">Done</button>
     </header>
     <div class="cx-grid" data-n="${n}" data-mode="${C.mode}">${C.panes.map((_, i) => `<section class="cx-pane" data-i="${i}" ${hazards ? `data-hazard="${esc(HAZARD_PANELS[i].key)}" ` : ''}aria-label="${hazards ? esc(`${HAZARD_PANELS[i].title} hazard map`) : verification ? (i === 0 ? 'Forecast map' : 'Observed lightning map') : 'Map ' + (i + 1)}"><div class="cx-map" id="cmpMap${i}"></div>${paneHead(i)}</section>`).join('')}
       ${C.mode === 'swipe' ? `<div class="cx-divider" id="cxDiv" role="slider" tabindex="0" aria-label="${verification ? 'Swipe between forecast and observed lightning' : 'Swipe between map 1 and map 2'}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(C.split * 100)}"><span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>` : ''}
@@ -406,8 +406,10 @@ function drawCompare() {
           C.syncing = true;
           m.fitBounds(C.view, { padding: 10, duration: 0 });
           C.syncing = false;
-          C.maps.slice(1).forEach(o => o.jumpTo({ center: m.getCenter(), zoom: m.getZoom() }));
         }
+        // Swipe needs both maps on exactly the same view (they were left on their own after a resize, so the
+        // right half showed somewhere else, often blank sea); linked and verification maps follow map 1 too.
+        if (C.mode === 'swipe' || C.link || verification) syncToFirst();
       });
       resize.observe(m.getContainer());
       m.once('remove', () => resize.disconnect());
@@ -423,6 +425,7 @@ function drawCompare() {
     C.maps.push(m);
   });
   if (C.mode === 'swipe') wireSwipe();
+  C.maps.slice(1).forEach(o => o.once('load', () => { if (C.mode === 'swipe' || C.link || verification) syncToFirst(); }));
   wireObs();
   el.querySelectorAll('[data-pick]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openMenu(+b.dataset.pick, b); });
   el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { C.panes.splice(+b.dataset.rm, 1); drawCompare(); });
@@ -438,8 +441,16 @@ function drawCompare() {
   if ($('cmpLink')) $('cmpLink').onchange = (e) => { C.link = e.target.checked; };
   if ($('cmpExportHazards')) $('cmpExportHazards').onclick = () => E()?.openExport?.({ layout: 'hazards4', run: C.hazards?.run });
   if ($('cxVerWindow')) $('cxVerWindow').onchange = (e) => { setVerificationWindow(+e.target.value); $('cxVerWindow').focus(); };
-  $('cmpClose').onclick = closeCompare; $('cmpBack').onclick = closeCompare;
+  $('cmpClose').onclick = closeCompare;
+  const zoomAll = (d) => { const lead = C.maps[0]; if (!lead) return; if (C.mode === 'swipe' || C.link || verification) lead.easeTo({ zoom: lead.getZoom() + d, duration: 250 }); else C.maps.forEach(o => o.easeTo({ zoom: o.getZoom() + d, duration: 250 })); };
+  $('cxZoomIn').onclick = () => zoomAll(1); $('cxZoomOut').onclick = () => zoomAll(-1);
   el.onclick = (e) => { if (!e.target.closest('#cxMenu,[data-pick],#cmpAdd')) $('cxMenu')?.classList.add('hidden'); };
+}
+function syncToFirst() {
+  const lead = C.maps[0]; if (!lead) return;
+  C.syncing = true;
+  C.maps.slice(1).forEach(o => o.jumpTo({ center: lead.getCenter(), zoom: lead.getZoom() }));
+  C.syncing = false;
 }
 function wireSwipe() {
   const grid = document.querySelector('.cx-grid'), top = grid.querySelector('.cx-pane[data-i="1"]'), div = $('cxDiv');
@@ -796,6 +807,12 @@ async function openRunVerification() {
       const { OBSERVATION_DELAY, loadObservations, verifyMap, verifyOutlook, combinedVerification, observedReference } = await import('./run-verification.js?v=9');
       if (Date.now() < end + OBSERVATION_DELAY) {
         status('Verification is available after the forecast period ends and lightning observations have arrived.');
+        if (X.goVerifiable && !closed) {
+          const jump = document.createElement('button'); jump.className = 'btn primary'; jump.style.marginTop = '10px';
+          jump.textContent = 'Verify the latest finished day instead';
+          jump.onclick = () => { close(); X.goVerifiable(); };
+          body.append(document.createElement('br'), jump);
+        }
         return;
       }
       if (signal.aborted) return;
@@ -862,7 +879,7 @@ async function openRunVerification() {
           d.classList.remove('hidden');
           $('verMap')?.focus();
         });
-        $('cmpBack')?.focus();
+        $('cmpClose')?.focus();
       };
     } catch (error) {
       status(error instanceof Error ? error.message : 'Verification is unavailable for this forecast.');
@@ -904,7 +921,7 @@ function renderOutlookVerification(body, run, v, results, region, coverage, d, o
   if ($('verMap')) $('verMap').onclick = () => {
     d.classList.add('hidden');
     showVerificationMap(results.map(r => r.entry), 0, region, observedReference, () => { d.classList.remove('hidden'); $('verMap')?.focus(); });
-    $('cmpBack')?.focus();
+    $('cmpClose')?.focus();
   };
 }
 // Normalize both ML reliability arrays ([{ forecast, observed, weight }]) and live curve arrays into { f, o, c, lo } bins

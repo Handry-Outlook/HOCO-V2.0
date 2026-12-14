@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=17">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -29,8 +29,8 @@
   <button class="btn" id="regionBtn" aria-haspopup="menu" aria-expanded="false"><span id="regionName">England</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="seg type" role="group" aria-label="Forecast type">
     <button id="typeManual" aria-pressed="false" aria-label="Manual HOCO: forecaster outlook" hidden>Manual</button>
-    <button id="typeTrad" aria-pressed="true" aria-label="Traditional">Trad<span class="typelong">itional</span></button>
-    <button id="typeAi" aria-pressed="false" aria-label="AI HOCO (beta)">AI<span class="typelong">&nbsp;HOCO</span> <span class="pill" aria-hidden="true">Beta</span></button>
+    <button id="typeTrad" aria-pressed="true" aria-label="Traditional HOCO"><span class="typeshort">Trad</span><span class="typelong">Traditional</span></button>
+    <button id="typeAi" aria-pressed="false" aria-label="AI HOCO (beta)"><span class="typeshort">AI</span><span class="typelong">AI HOCO</span> <span class="pill" aria-hidden="true">Beta</span></button>
     <button id="timingMode" aria-pressed="false" aria-label="Hourcast (beta)" hidden>Hourcast <span class="pill" aria-hidden="true">Beta</span></button>
     <button id="productInfo" aria-label="About forecast products" aria-haspopup="dialog" title="About forecast products"><span aria-hidden="true">i</span></button>
   </div>
@@ -47,7 +47,7 @@
   <div class="viewbar hidden" data-view role="status"><span data-view-text></span><button data-view-back>Back</button></div>
   <button class="sum-head" id="sumHead" aria-expanded="false" aria-controls="sumMore" title="Show details">
     <b id="sumPeak">–</b>
-    <span class="sum-txt"><span class="kicker" id="sumKicker">AUTO-HOCO · Day 0</span><span class="sum-where"><span class="sum-lbl">peak chance </span><span id="sumWhere">–</span></span></span>
+    <span class="sum-txt"><span class="kicker" id="sumKicker">Traditional · Day 0</span><span class="sum-where"><span class="sum-lbl">peak chance </span><span id="sumWhere">–</span></span></span>
     <span class="sev-badge hidden" id="sumSev"></span>
     <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
   </button>
@@ -68,8 +68,8 @@
     <div class="meta"><span><small>Valid</small> <strong id="sumValid">–</strong></span><span><small>Issued</small> <strong id="sumIssued">–</strong></span></div>
     <div class="timing-details"><p id="timingMethod" hidden></p><a id="timingSource" hidden>Source full-day run</a></div>
     <div class="muted legend-cap">Colours show the chance of lightning within 20 km</div>
-    <div class="actions"><button class="btn" id="shareBtn">Share</button><button class="btn" data-export aria-haspopup="menu">Export</button><button class="btn" data-compare>Compare</button><button class="btn" id="verifyBtn" aria-haspopup="dialog" title="Verify this forecast against observed lightning" disabled>Verify</button></div>
-    <div class="guestcard hidden" data-guest><span><b>You're viewing as a guest.</b> Sign in to run your own HOCO, build ensembles and save runs.</span><div class="chips"><button class="btn primary sm" data-signin>Sign in</button><button class="btn sm" data-register>Register</button></div></div>
+    <div class="actions"><button class="btn" id="shareBtn">Share</button><button class="btn" data-export aria-haspopup="menu">Export</button><button class="btn" id="verifyBtn" aria-haspopup="dialog" title="Verify this forecast against observed lightning" disabled>Verify</button></div>
+    <div class="guestcard hidden" data-guest><span><b>You're viewing as a guest.</b> Sign in to run your own HOCO, build ensembles and save runs.</span><div class="chips"><button class="btn sm" data-register>Create a free account</button></div></div>
     <div class="adslot hidden" data-ad="sheet"></div>
   </div>
 </aside>
@@ -87,8 +87,12 @@
   <div class="daytabs" role="tablist" aria-label="Forecast day" id="dayTabs"></div>
   <div id="timingPeriods" hidden>
     <label for="timingSlider">Valid window</label>
-    <input type="range" id="timingSlider" min="0" max="0" step="1" value="0">
-    <output id="timingPreview" for="timingSlider"></output>
+    <button class="btn icon sm" id="timingPrev" aria-label="Previous window" title="Previous window (←)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="btn icon sm" id="timingPlay" aria-pressed="false" aria-label="Play the windows" title="Play / pause"><svg class="i-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><svg class="i-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+    <button class="btn icon sm" id="timingNext" aria-label="Next window" title="Next window (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <input type="range" id="timingSlider" min="0" max="0" step="1" value="0" list="timingTicks">
+    <datalist id="timingTicks"></datalist>
+    <output id="timingPreview" for="timingSlider"></output><span class="timing-spin" aria-hidden="true"></span>
   </div>
   <button class="btn datebtn" id="dateBtn" aria-haspopup="dialog" aria-expanded="false" title="View a past date"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span id="dateLabel">Today</span></button>
   <div class="runrow">
@@ -98,7 +102,7 @@
   </div>
   <div class="runlabel" id="runLabel"><strong id="runTime">–</strong><em id="runNote">Latest</em></div>
   <span class="procchip hidden" id="procChip" role="status"></span>
-  <button class="btn allruns" id="allRunsBtn" aria-haspopup="dialog" title="All runs for this day"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span id="runCnt">0</span></button>
+  <button class="btn allruns" id="allRunsBtn" aria-haspopup="dialog" title="All runs for this day"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="runs-lbl">Runs</span><span id="runCnt">0</span></button>
   <span class="sr"><span id="runCount"></span><span id="covers"></span><span id="tFirst"></span><span id="tLast"></span></span>
 </section>
 
@@ -141,9 +145,9 @@
 </div>
 
 <div class="overlay hidden" id="welcome">
-  <section class="welcome" aria-label="Welcome to HOCO">
-    <button class="btn icon sm wclose hidden" id="welcomeClose" aria-label="Close">✕</button>
-    <div style="display:flex;align-items:center;gap:14px"><img src="icons/icon-192.png" alt="Handry Outlook" style="width:56px;height:56px;border-radius:14px"><div><h1>HOCO</h1><span class="muted" style="font-size:14px">Thunderstorm outlooks for the UK and Ireland, by Handry Outlook</span></div></div>
+  <section class="welcome" role="dialog" aria-modal="true" aria-label="Welcome to HOCO">
+    <button class="btn icon sm wclose" id="welcomeClose" aria-label="Close and look around as a guest" title="Close (Esc)">✕</button>
+    <div style="display:flex;align-items:center;gap:14px"><img src="icons/icon-192.png" alt="Handry Outlook" style="width:56px;height:56px;border-radius:14px"><div><h1>HOCO</h1><span class="muted" style="font-size:14px">Thunderstorm outlooks for the UK, Ireland, France, Germany, Poland and the Baltics, by Handry Outlook</span></div></div>
     <p style="margin:0;font-size:15px;line-height:1.5">See where thunderstorms are likely over the next three days. HOCO blends several weather models and checks its forecasts against real lightning.</p>
     <button class="btn primary big" id="guestBtn" type="button">See today's outlook</button>
     <form id="authForm">
@@ -152,20 +156,21 @@
       <div class="err" id="authErr" role="alert"></div>
       <div class="row"><button class="btn" type="submit" id="signInBtn" style="height:46px">Sign in</button><button class="btn" type="button" id="registerBtn" style="height:46px">Register</button></div>
     </form>
-    <div><span class="kicker">What each account can do</span>
+    <details class="tiers-more"><summary>Compare account tiers</summary>
       <div class="tiers2">
         <div><b>Guest</b><span>View public runs and maps</span><em>Free</em></div>
-        <div><b>Normal</b><span>Run AUTO-HOCO, 7 runs a day, 72 h ahead</span><em>Free account</em></div>
+        <div><b>Normal</b><span>Run Traditional HOCO, 7 runs a day, 72 h ahead</span><em>Free account</em></div>
         <div><b>Exclusive</b><span>Custom scenarios and weights, 15 runs a day, no ads</span><em>By request</em></div>
         <div><b>External developer</b><span>API access and GeoJSON downloads</span><em>By request</em></div>
-      </div></div>
+      </div></details>
+    <p class="wkeys muted">On a keyboard? Press <kbd>?</kbd> any time for shortcuts. <kbd>Esc</kbd> closes this and lets you look around.</p>
     <div class="wlinks"><button class="linkbtn" id="wTour">Quick tutorial</button><a href="scorecard.html" id="wAcc">How accurate is HOCO?</a><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
   </section>
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script type="module">
-import { createStormTiming } from "./storm-timing.js?v=12";
+import { createStormTiming } from "./storm-timing.js?v=13";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
 import { hourcastRegion, traditionalOnlyRegion } from "./products.js?v=2";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
@@ -345,7 +350,31 @@ function peakOf(g) {
   return best;
 }
 function centroid(ring) { let x = 0, y = 0; ring.forEach(p => { x += p[0]; y += p[1]; }); return [x / ring.length, y / ring.length]; }
-function nearestPlace(lat, lon) { let best = null, bd = 1e9; for (const [n, la, lo] of PLACES) { const d = (la - lat) ** 2 + ((lo - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = n; } } return best; }
+// Places for each region's own country, so a France run never says "near Exeter". A peak far outside the
+// country (the region boxes overlap their neighbours) names the nearest place anywhere and says so.
+const PLACES_BY = {
+  France: [['Paris',48.86,2.35],['Lyon',45.76,4.84],['Marseille',43.30,5.37],['Toulouse',43.60,1.44],['Bordeaux',44.84,-0.58],['Nantes',47.22,-1.55],['Lille',50.63,3.06],['Strasbourg',48.57,7.75],
+    ['Rennes',48.11,-1.68],['Brest',48.39,-4.49],['Rouen',49.44,1.10],['Caen',49.18,-0.37],['Dijon',47.32,5.04],['Clermont-Ferrand',45.78,3.09],['Limoges',45.83,1.26],['Tours',47.39,0.69],
+    ['Orléans',47.90,1.90],['Reims',49.26,4.03],['Metz',49.12,6.18],['Nice',43.70,7.27],['Montpellier',43.61,3.88],['Grenoble',45.19,5.72],['Poitiers',46.58,0.34],['Biarritz',43.48,-1.56],
+    ['Perpignan',42.70,2.90],['Corsica',42.15,9.10],['Besançon',47.24,6.02],['Calais',50.95,1.86],['the Alps',45.90,6.60],['the Pyrenees',42.80,0.50],['the Massif Central',45.30,2.90]],
+  Germany: [['Berlin',52.52,13.40],['Hamburg',53.55,9.99],['Munich',48.14,11.58],['Cologne',50.94,6.96],['Frankfurt',50.11,8.68],['Stuttgart',48.78,9.18],['Düsseldorf',51.23,6.78],['Leipzig',51.34,12.37],
+    ['Dresden',51.05,13.74],['Hanover',52.37,9.73],['Nuremberg',49.45,11.08],['Bremen',53.08,8.80],['Kiel',54.32,10.12],['Rostock',54.09,12.10],['Magdeburg',52.13,11.63],['Erfurt',50.98,11.03],
+    ['Kassel',51.31,9.48],['Freiburg',47.99,7.84],['Saarbrücken',49.24,6.99],['Regensburg',49.01,12.10],['Augsburg',48.37,10.90],['Münster',51.96,7.63],['Dortmund',51.51,7.47],
+    ['the Black Forest',48.30,8.20],['the Bavarian Alps',47.60,11.20],['the Harz',51.75,10.60]],
+  Poland: [['Warsaw',52.23,21.01],['Kraków',50.06,19.94],['Łódź',51.76,19.46],['Wrocław',51.11,17.03],['Poznań',52.41,16.93],['Gdańsk',54.35,18.65],['Szczecin',53.43,14.55],['Bydgoszcz',53.12,18.01],
+    ['Lublin',51.25,22.57],['Białystok',53.13,23.16],['Katowice',50.26,19.02],['Rzeszów',50.04,22.00],['Olsztyn',53.78,20.48],['Kielce',50.87,20.63],['Zielona Góra',51.94,15.51],['Opole',50.67,17.93],
+    ['the Tatras',49.25,19.95]],
+  Baltics: [['Vilnius',54.69,25.28],['Kaunas',54.90,23.90],['Klaipėda',55.70,21.14],['Šiauliai',55.93,23.32],['Riga',56.95,24.11],['Daugavpils',55.87,26.54],['Liepāja',56.51,21.01],['Ventspils',57.39,21.56],
+    ['Valmiera',57.54,25.43],['Tallinn',59.44,24.75],['Tartu',58.38,26.72],['Pärnu',58.38,24.50],['Narva',59.38,28.19],['Saaremaa',58.40,22.50],['the Gulf of Riga',57.60,23.50]]
+};
+const ALL_PLACES = [...PLACES, ...Object.values(PLACES_BY).flat()];
+function closest(list, lat, lon) { let best = null, bd = 1e9; for (const [n, la, lo] of list) { const d = (la - lat) ** 2 + ((lo - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = n; } } return [best, Math.sqrt(bd) * 111]; }
+function nearestPlace(lat, lon) {
+  const own = PLACES_BY[S.region] || PLACES, [name, km] = closest(own, lat, lon);
+  if (km <= 160 || own === PLACES) return name;
+  const [other] = closest(ALL_PLACES, lat, lon);
+  return `${other} (outside ${S.region})`;
+}
 
 // ---------- theme ----------
 const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -673,7 +702,7 @@ async function renderManualSummary(run, runs, i) {
   { const st = startOf(run), en = endOf(run); $('sumValid').textContent = `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}`; }
   $('runNote').textContent = latest ? `v${rec.version} · latest` : `v${rec.version} · older version`; $('runNote').className = latest ? '' : 'old';
   $('runCount').textContent = `${n} version${n > 1 ? 's' : ''} of the manual outlook · covers ${$('covers').textContent}`;
-  $('allRunsBtn').title = `All ${n} versions`;
+  $('allRunsBtn').title = `All runs for this day (${n})`; $('allRunsBtn').setAttribute('aria-label', `Runs for this day: ${n}`);
   if (!S.archive) setNotice(latest ? null : `You are viewing an older version (v${rec.version}), issued ${hhmm(created(run))}`, `Back to latest (v${manual.record(runs[n - 1].docId)?.version || n})`);
   const upd = rec.updatedAt && rec.issuedAt && Math.abs(new Date(rec.updatedAt) - new Date(rec.issuedAt)) > 60e3 ? new Date(rec.updatedAt) : null;
   const text = discussionHtml(rec.description);
@@ -693,6 +722,7 @@ function renderSummaryPeak(geo) {
   return pk.risk;
 }
 const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
+  status(text) { $('timingStatus').textContent = text; $('timingPeriods').classList.toggle('loading', !!text); },
   display(geo, run, status = '') {
     $('probe').classList.add('hidden');
     S.current = run || null;
@@ -724,11 +754,15 @@ function syncPeriodControls() {
   document.body.classList.toggle('timing-active', S.timing);
   $('timingMode').hidden = !supportsTiming();
   $('timingMode').setAttribute('aria-pressed', S.timing);
-  $('typeManual').hidden = !manualRegion(S.region);
+  const manOff = !manualRegion(S.region);   // stays in place (no jumping header), disabled outside Great Britain
+  $('typeManual').hidden = false; $('typeManual').disabled = manOff;
+  $('typeManual').title = manOff ? `Manual HOCO covers Great Britain only, not ${S.region}` : 'Manual HOCO: forecaster outlook';
   $('typeManual').setAttribute('aria-pressed', isManual());
   document.body.classList.toggle('manual-active', isManual());
   $('typeTrad').setAttribute('aria-pressed', !S.timing && S.product === 'traditional');
-  $('typeAi').hidden = traditionalOnlyRegion(S.region);
+  const aiOff = traditionalOnlyRegion(S.region);
+  $('typeAi').hidden = false; $('typeAi').disabled = aiOff;
+  $('typeAi').title = aiOff ? `AI HOCO is UK only (England and Scotland), not ${S.region} yet` : 'AI HOCO (beta)';
   $('typeAi').setAttribute('aria-pressed', !S.timing && S.product === 'ai');
 }
 function keepSourceRun(id) {
@@ -777,19 +811,29 @@ function setNotice(text, back, kind) {
   measureDock();
 }
 document.querySelectorAll('[data-view-back]').forEach(b => b.onclick = () => S.custom ? clearCustom() : (S.archive && (!S.byDay[S.day].length || S.idx[S.day] === S.byDay[S.day].length - 1)) ? setArchive(null) : setRun(S.byDay[S.day].length - 1));
-document.querySelectorAll('[data-plain]').forEach(p => p.onclick = () => p.classList.toggle('clamp'));
+document.querySelectorAll('[data-plain]').forEach(p => {
+  const more = document.createElement('button'); more.type = 'button'; more.className = 'plain-more hidden'; p.after(more);
+  const sync = () => { const clamped = p.classList.contains('clamp'); more.textContent = clamped ? 'Show more' : 'Show less';
+    more.classList.toggle('hidden', p.classList.contains('hidden') || (clamped && p.scrollHeight <= p.clientHeight + 2)); };
+  const toggle = () => { p.classList.toggle('clamp'); sync(); };
+  p.onclick = toggle; more.onclick = toggle;
+  new MutationObserver(() => requestAnimationFrame(sync)).observe(p, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  new ResizeObserver(sync).observe(p);
+});
 // ---------- archive: view a past date ----------
 async function setArchive(key) {
   clearCustom();
   if (!key || key === dateKey(new Date())) { S.archive = null; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true]; buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(false); return; }
-  toast('Loading ' + new Date(key + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '…');
+  const label = new Date(key + 'T12:00:00');
+  setNotice(`Archive · ${dayDate(label)} · loading…`, 'Back to today', 'arch');
+  toast('Loading ' + label.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '…');
   const from = new Date(key + 'T00:00:00'), to = new Date(key + 'T23:59:59'); from.setDate(from.getDate() - 2); to.setDate(to.getDate() + 2);
   try {
     const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', from), where('createdAt', '<=', to), orderBy('createdAt', 'desc'), limit(1200)));
     const runs = []; snap.forEach(d => runs.push({ id: d.id, ...d.data() }));
     S.archive = { date: key, runs }; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true];
     buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(true);
-  } catch (e) { console.error(e); toast('Could not load that date'); }
+  } catch (e) { console.error(e); toast('Could not load that date'); setNotice(null); }
 }
 // calendar: grey dot = runs saved, coloured dot = storm day (peak 30%+). Past peaks are cached on this device.
 let calMonth = null;
@@ -1041,7 +1085,7 @@ async function loadSeverityForRun(run, tok) {
   syncSeverityLayers(map, S.sevGeo, severityVisible());
   Extras.syncForecastLayers?.();
 }
-const LABELS = { timing: 'Hourcast', ai: 'AI HOCO', automated: 'AUTO-HOCO', 'human-mimic': 'HOCO ENSEMBLE', manual: 'MANUAL TRAD HOCO' };
+const LABELS = { timing: 'Hourcast', ai: 'AI HOCO', automated: 'TRADITIONAL HOCO', 'human-mimic': 'HOCO ENSEMBLE', manual: 'MANUAL TRAD HOCO' };
 function runLabel(run) {
   if (!run) return 'HOCO';
   if (run.type === 'human-mimic' && run.forecastProduct === 'timing') return 'Hourcast Ensemble';
@@ -1066,7 +1110,7 @@ async function showCustom(run) {
   $('sumValid').textContent = st ? `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}` : '–';
   $('sumIssued').textContent = c ? `${dayDate(c)}, ${hhmm(c)}` : '–';
   const mine = run.userId && run.userId === auth.currentUser?.uid;
-  const what = { ai: 'an AI HOCO run', automated: 'an AUTO-HOCO run', 'human-mimic': mine ? 'your ensemble' : 'an ensemble', manual: mine ? 'your manual run' : 'a manual run' }[run.type] || 'a HOCO run';
+  const what = { ai: 'an AI HOCO run', automated: 'a Traditional HOCO run', 'human-mimic': mine ? 'your ensemble' : 'an ensemble', manual: mine ? 'your manual run' : 'a manual run' }[run.type] || 'a HOCO run';
   setNotice(run.preview ? `Previewing an unsaved ensemble of ${run.sourceRunCount || ''} runs` : `Viewing ${what}, issued ${c ? `${dayName(c)} ${c.getDate()} ${hhmm(c)}` : ''}`, 'Back to forecast');
   $('summary').classList.remove('hidden');
   if (!run.preview) { const u = new URL(location.href); u.search = ''; u.searchParams.set('open', run.id); history.replaceState(null, '', u); }   // a preview has nothing to link to
@@ -1088,7 +1132,7 @@ async function renderAll() {
   renderDays();
   const runs = S.byDay[S.day], n = runs.length;
   $('moDisc').classList.add('hidden'); if (!isManual() && $('sumPeak').className) { $('sumPeak').className = ''; $('sumPeak').textContent = '–'; }
-  const label = S.product === 'ai' ? 'AI HOCO' : isManual() ? 'MANUAL HOCO' : 'AUTO-HOCO';
+  const label = S.product === 'ai' ? 'AI HOCO' : isManual() ? 'MANUAL HOCO' : 'TRADITIONAL';
   $('sumKicker').textContent = `${label} · Day ${S.day}`;
   $('sumTitle').textContent = `Thunderstorm risk, ${S.region}`;
   if (S.timing) {
@@ -1167,7 +1211,7 @@ $('runSlider').oninput = (e) => setRun(+e.target.value);
 $('prevRun').onclick = () => setRun(S.idx[S.day] - 1);
 $('nextRun').onclick = () => setRun(S.idx[S.day] + 1);
 addEventListener('keydown', (e) => { if (e.target.closest('input,textarea,select')) return;
-  if (e.key === 'ArrowLeft') setRun(S.idx[S.day] - 1); else if (e.key === 'ArrowRight') setRun(S.idx[S.day] + 1);
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = e.key === 'ArrowLeft' ? -1 : 1; if (S.timing && !S.custom) timing.step(d); else setRun(S.idx[S.day] + d); }
   else if (['1', '2', '3'].includes(e.key)) { S.day = +e.key - 1; renderAll(); } else if (e.key.toLowerCase() === 't') setProduct(S.product === 'ai' ? 'traditional' : 'ai'); });
 
 // ---------- product, region, account ----------
@@ -1187,13 +1231,20 @@ function setProduct(p) {
 }
 $('typeTrad').onclick = () => setProduct('traditional'); $('typeAi').onclick = () => setProduct('ai'); $('typeManual').onclick = () => setProduct('manual');
 syncPeriodControls();
+function closePops() {
+  document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+// Any dialog opening (Export, Verify, sign-in, settings…) closes the popovers behind it.
+new MutationObserver((list) => { for (const m of list) { const t = m.target; if ((t.classList.contains('dlgwrap') || t.matches('[aria-modal="true"]')) && !t.classList.contains('hidden')) { closePops(); break; } } })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 function openPop(pop, btn) {
   const was = !pop.classList.contains('hidden'); document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden')); document.querySelectorAll('[aria-expanded]').forEach(b => b.getAttribute('aria-haspopup') && b.setAttribute('aria-expanded', 'false'));
   if (was) return; const r = btn.getBoundingClientRect(); pop.classList.remove('hidden'); btn.setAttribute('aria-expanded', 'true');
   pop.style.top = (r.bottom + 8) + 'px'; const left = Math.min(r.left, innerWidth - pop.offsetWidth - 10); pop.style.left = Math.max(10, left) + 'px';
 }
-document.addEventListener('click', (e) => { if (!e.target.closest('.pop,[aria-haspopup]')) document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden')); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden')); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.pop,[aria-haspopup]')) closePops(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
 function renderRegionPop() {
   $('regionPop').innerHTML = `<span class="kicker" style="padding:4px 6px 6px">Region</span>` + REGIONS.map(r => {
     const cls = { Live: 'live', Beta: 'beta', Archive: 'arch' }[r.tag] || '', off = r.west === undefined;
@@ -1272,6 +1323,7 @@ $('hazardSplitBtn').onclick = () => Stage4.openHazardSplit?.();
 
 // ---------- phone sheet ----------
 $('sumHead').onclick = () => { const o = !$('summary').classList.contains('open'); $('summary').classList.toggle('open', o); $('sumHead').setAttribute('aria-expanded', o); try { localStorage.setItem('hocoSumOpen', o ? '1' : '0'); } catch (e) {} };
+matchMedia('(max-width:640px)').addEventListener('change', (q) => { if (q.matches) { $('summary').classList.remove('open'); $('sumHead').setAttribute('aria-expanded', 'false'); } });
 try { if (innerWidth > 640 && localStorage.getItem('hocoSumOpen') === '1') { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); } } catch (e) {}
 function measureDock() { requestAnimationFrame(() => { const st = document.documentElement.style; st.setProperty('--dockh', $('dock').offsetHeight + 'px'); st.setProperty('--obsh', ($('obsBar')?.offsetHeight || 0) + 'px'); placeCtrls(); }); }
 addEventListener('resize', measureDock);
@@ -1403,9 +1455,12 @@ async function startData() {
 function enterGuest() { S.guest = true; try { sessionStorage.setItem('hocoGuest', '1'); } catch (e) { } document.body.classList.add('guest'); $('welcome').classList.add('hidden');
   Extras.syncCookieBar?.();
   document.querySelectorAll('[data-guest]').forEach(e => e.classList.remove('hidden')); Stage4.renderAds(); $('skel').classList.remove('hidden'); startData(); }
-function showWelcome(mode) { $('welcome').classList.remove('hidden'); $('welcomeClose').classList.toggle('hidden', !S.guest); Extras.syncCookieBar?.(); if (mode === 'register') $('email').focus(); }
+function showWelcome(mode) { $('welcome').classList.remove('hidden'); Extras.syncCookieBar?.(); if (mode === 'register') $('email').focus(); }
 $('guestBtn').onclick = enterGuest;
-$('welcomeClose').onclick = () => { $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); maybeStartOnboarding(); };
+// ✕ or Esc: carry on as a guest (or just close it if already looking around)
+const closeWelcome = () => { if (!S.guest && !auth.currentUser) return enterGuest(); $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); maybeStartOnboarding(); };
+$('welcomeClose').onclick = closeWelcome;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('welcome').classList.contains('hidden')) closeWelcome(); });
 document.querySelectorAll('[data-signin]').forEach(b => b.onclick = () => showWelcome('signin'));
 document.querySelectorAll('[data-register]').forEach(b => b.onclick = () => showWelcome('register'));
 $('wTour').onclick = () => { onboardingDone = true; enterGuest(); $('cookieBar').classList.add('hidden'); setTimeout(() => Stage4.startTutorial(true), 1500); };
@@ -1435,11 +1490,12 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=51').then((m) => {
+import('./extras.js?v=52').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
     riskAtGeo, runsFor, addDays, nearestPlace, colorExpr, mapStyle: () => SETTINGS.mapStyle, setMapStyle: (k) => { const s = { ...SETTINGS, mapStyle: k, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } applySettings(s, { mapStyle: k }); },
+    setting: (k) => SETTINGS[k], setSetting: (k, v) => { const s2 = { ...SETTINGS, [k]: v, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { [k]: v }); },
     spreadActive, spreadAvailable: () => !!spreadGrid,
     setSpread: on => { spreadWanted = on; $('probe').classList.add('hidden'); syncSpread(); },
     severityOn: () => SETTINGS.severity !== false, setSeverity: (on) => { const s2 = { ...SETTINGS, severity: on, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { severity: on }); },
@@ -1451,8 +1507,12 @@ import('./extras.js?v=51').then((m) => {
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
-import('./stage4.js?v=44').then((m) => {
-  m.initStage4({ hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
+import('./stage4.js?v=45').then((m) => {
+  m.initStage4({ goVerifiable: async () => {   // yesterday's Day 0 has ended and has lightning data
+      if (S.timing) setTiming(false);
+      const y = new Date(); y.setDate(y.getDate() - 1); await setArchive(dateKey(y));
+      S.day = 0; renderAll(); setTimeout(() => { if (!$('verifyBtn').disabled) $('verifyBtn').click(); }, 900);
+    }, hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
     callable: (name) => async (data) => { const f = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js'); return f.httpsCallable(f.getFunctions(app, 'us-central1'), name)(data); },
@@ -1471,7 +1531,7 @@ function openHourcast(source, window) {
 }
 
 // ---------- tools (runs, ensemble, manual run, developer) ----------
-import('./tools.js?v=17').then((m) => {
+import('./tools.js?v=18').then((m) => {
   m.initTools({ initialOpen: params.get('open'), initialTools: params.get('tools'), hourcastWindows: timing.windowsFor, openHourcast, baseDay, app, auth, db, S, BANDS, REGIONS, fetchGeo, cachePut: (id, g) => cache.set(id, g), showCustom, clearCustom, toast,
     created, startOf, endOf, hhmm, dayName, dayDate, addDays, parseHocoTime, regionMatches, notifyDefault: SETTINGS.notifyRuns !== false,
     renderSettings: (b) => Stage4.renderSettings(b), comparing: () => Stage4.comparing(), loadTo: (r) => Stage4.loadTo(r), renderAds: () => Stage4.renderAds() });

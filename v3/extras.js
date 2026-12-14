@@ -438,9 +438,14 @@ function styleThumb(k) {
 }
 function renderLayersPop() {
   const pop = $('layersPop'), cur = X.mapStyle();
-  pop.innerHTML = `<span class="kicker" style="padding:4px 6px 6px">Map layers</span>
+  const op = X.setting?.('opacity') ?? 1, rop = X.radarOpacity();
+  pop.innerHTML = `<div class="pop-head"><span class="kicker">Map layers</span><button class="btn icon sm" data-close aria-label="Close map layers">×</button></div>
     ${[['forecast', 'Forecast areas', 'HOCO thunderstorm risk'], ['radar', 'Rain radar', 'Observed rain through the period'], ['strikes', 'Lightning strikes', 'Newest in gold']].map(([k, l, d]) =>
       `<label class="item layer"><span><b>${l}</b><small>${d}</small></span><input type="checkbox" class="switch" data-layer="${k}" ${O[k] ? 'checked' : ''}></label>`).join('')}
+    <div class="ly-sliders">
+      <label><span>Forecast opacity</span><input type="range" id="lyOp" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
+      <label><span>Radar strength</span><input type="range" id="lyROp" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
+    </div>
     <label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
@@ -454,6 +459,9 @@ function renderLayersPop() {
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);
   pop.querySelectorAll('[data-style]').forEach(b => b.onclick = () => { X.setMapStyle(b.dataset.style); pop.querySelectorAll('[data-style]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  pop.querySelector('[data-close]').onclick = () => { pop.classList.add('hidden'); $('layersBtn').setAttribute('aria-expanded', 'false'); $('layersBtn').focus(); };
+  $('lyOp').oninput = (e) => { const v = +e.target.value; e.target.style.setProperty('--pct', (v - 0.4) * 100 + '%'); $('lyOpOut').textContent = Math.round(v * 70) + '%'; X.setSetting?.('opacity', v); };
+  $('lyROp').oninput = (e) => { const v = +e.target.value; e.target.style.setProperty('--pct', (v - 0.3) / 0.7 * 100 + '%'); $('lyROut').textContent = Math.round(v * 100) + '%'; X.setSetting?.('radarOpacity', v); };
 }
 export function setLayer(k, on, opts = {}) {
   O[k] = on;
@@ -818,7 +826,12 @@ export function initExtras(ctx) {
   };
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openExport(); });
   $('searchBtn').onclick = (e) => { e.stopPropagation(); addingAlert = false; X.openPop($('searchPop'), $('searchBtn')); const p = $('searchPop');
-    if (innerWidth <= 640) { p.style.left = '10px'; p.style.right = '10px'; } $('searchIn').value = ''; search(''); setTimeout(() => $('searchIn').focus(), 30); };
+    if (innerWidth <= 640) { p.style.left = '10px'; p.style.right = '10px'; }
+    else {   // keep the list clear of the zoom / layer buttons on the right
+      const edge = Math.min(innerWidth - 10, $('ctrlsBox').getBoundingClientRect().left - 10), w = p.offsetWidth;
+      p.style.right = ''; p.style.left = Math.max(10, Math.min(parseFloat(p.style.left) || 10, edge - w)) + 'px';
+    }
+    $('searchIn').value = ''; search(''); setTimeout(() => $('searchIn').focus(), 30); };
   let st = null; $('searchIn').oninput = (e) => { clearTimeout(st); st = setTimeout(() => search(e.target.value), 250); };
   $('searchIn').onkeydown = (e) => { if (e.key === 'Enter') { const b = $('searchList').querySelector('[data-i]'); b && b.click(); } };
   $('obsSlider').oninput = (e) => { stop(); const t = O.t0 + +e.target.value * RADAR_STEP; if (t > O.tNow) { e.target.value = Math.round((O.tNow - O.t0) / RADAR_STEP); } setTime(Math.min(t, O.tNow)); };
