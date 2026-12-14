@@ -514,6 +514,9 @@ function showHourcast(run) {
 }
 async function openDay(p, region, day, runId) {
   D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
+  // sit right under the site bar, whatever its height (on iPhones it grows by the status-bar area)
+  scrollTo(0, 0);
+  const nav = document.querySelector('nav.site'); if (nav) document.documentElement.style.setProperty('--navb', nav.getBoundingClientRect().bottom + 'px');
   document.body.classList.add('oa-detail-open'); $('oaDetail').classList.remove('hidden');
   $('oaDTitle').textContent = dayText(day, { weekday: 'long', month: 'long', year: 'numeric' });
   $('oaDSub').textContent = 'Loading…'; $('oaVersions').innerHTML = ''; renderSwitch(); $('oaFacts').innerHTML = ''; $('oaVerify').innerHTML = ''; $('oaText').innerHTML = '';
@@ -718,3 +721,4 @@ $('oaShare').onclick = async () => {
   const day = q.get('day');
   if (day) openDay(PRODUCTS[q.get('product')] ? q.get('product') : st.product, regionFor(q.get('product') || st.product), day, q.get('run'));
 })();
+addEventListener('resize', () => { const nav = document.querySelector('nav.site'); if (nav && document.body.classList.contains('oa-detail-open')) document.documentElement.style.setProperty('--navb', Math.max(0, nav.getBoundingClientRect().bottom) + 'px'); });

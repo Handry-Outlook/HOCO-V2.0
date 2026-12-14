@@ -1,7 +1,7 @@
 /* Archive and forecasts pages (on top of outlooks.css and site.css) */
 .site-body.oa-body{background:#f4f7fa;--bg:#f4f7fa;--accent:#2c6092;--accent-text:#fff}
 .site-body .oa-main{padding-top:8px;min-height:50vh}
-.site-body .oa-detail{top:var(--navh)}
+.site-body .oa-detail{top:var(--navb,calc(var(--navh) + env(safe-area-inset-top)))}
 .site-body .oa-month{font-size:16px;font-weight:800;color:#1a2a44}
 .site-body .oa-card{border-color:#d9e3ef}
 .oa-meta .pk{display:flex;align-items:center;gap:6px}
