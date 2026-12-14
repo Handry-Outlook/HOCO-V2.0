@@ -1206,3 +1206,4 @@ body.lite #allRunsBtn,body.lite #procChip,body.lite [data-view]{display:none!imp
 body.lite:not(.timing-active) #dock{display:none!important}
 body.lite .ctrls{top:10px}
 .topbar a.brand{text-decoration:none;color:inherit}
+body.lite #timingPeriods>label{display:none}
