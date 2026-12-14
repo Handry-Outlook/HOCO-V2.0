@@ -91,6 +91,12 @@ map.on('load', () => {
   const below = 'fd-fill.cold';   // HOCO guidance goes under the drawing
   map.addSource('guide', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'guide-fill', type: 'fill', source: 'guide', paint: { 'fill-color': ['coalesce', ['get', 'fill'], '#94a3b8'], 'fill-opacity': 0.5 } }, map.getLayer(below) ? below : undefined);
+  // HOCO as category lines (default): drawn above your shapes so they stay readable, with a dark edge and a label
+  map.addSource('guide-cat', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'guide-cat-edge', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': '#0b1220', 'line-width': 5, 'line-opacity': 0.55 } });
+  map.addLayer({ id: 'guide-cat-line', type: 'line', source: 'guide-cat', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 2.6, 'line-dasharray': [3, 1.6] } });
+  map.addLayer({ id: 'guide-cat-label', type: 'symbol', source: 'guide-cat', layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['get', 'label'], 'text-size': 11.5, 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-keep-upright': true, 'text-max-angle': 35 },
+    paint: { 'text-color': '#0b1220', 'text-halo-color': ['get', 'color'], 'text-halo-width': 2.2 } });
   map.addSource('prev', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'prev-line', type: 'line', source: 'prev', paint: { 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.9 } });
   map.addSource('strikes', { type: 'geojson', data: EMPTY });
@@ -624,8 +630,27 @@ function bandsFromField(field) {
   return contour(field, breaks).map(f => { const lo = +String(f.properties.v).split('-')[0]; return { type: 'Feature', geometry: f.geometry, properties: { risk: lo, fill: bandFill(lo) } }; }).filter(f => f.properties.fill);
 }
 
+// The Low–High shapes HOCO gives for what is ticked: one run's own bands, or the ensemble contoured at
+// 5 / 15 / 30 / 45 / 60%. Shown as lines under the drawing and used by "Use as draft".
+const catCache = new Map();
+async function guideCategories(sel) {
+  const key = sel.map(g => g.key).sort().join(',') + '|' + (sel.length > 1 ? S.blend : '');
+  if (catCache.has(key)) return catCache.get(key);
+  const out = [];
+  const keep = (geom, rank) => { for (const c of pieces({ geometry: geom })) { try { const p = turf.simplify(turf.polygon(c), { tolerance: 0.02, highQuality: true }); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); } catch (e) { /* skip */ } } };
+  if (sel.length === 1) {
+    const polys = await groupPolys(sel[0]);
+    for (const [rank, t] of HOCO_THRESHOLDS) { const u = unionAll(polys.filter(f => (+f.properties?.risk || 0) >= t)); if (u) keep(u.geometry, rank); }
+  } else {
+    const field = await blendField(sel, S.blend);
+    for (const [rank, t] of HOCO_THRESHOLDS) for (const f of contour(field, [t, 1000])) keep(f.geometry, rank);
+  }
+  catCache.set(key, out); if (catCache.size > 12) catCache.delete(catCache.keys().next().value);
+  return out;
+}
+
 // ---- the HOCO guidance panel
-S.guide = 'off'; S.sel = new Set(); S.blend = 'mean'; S.groups = [];
+S.guide = 'off'; S.sel = new Set(); S.blend = 'mean'; S.groups = []; S.guideStyle = 'lines';
 const runLabel = (g) => `${nice(g.issued)} ${hhmm(g.issued)}`;
 const leadLabel = (g) => g.lead ? `Day ${g.lead} run` : 'Same-day run';
 function selectedGroups() { return S.groups.filter(g => S.sel.has(g.key)); }
@@ -662,16 +687,20 @@ async function loadGuide() {
 }
 let guideSeq = 0;
 async function refreshGuide() {
-  const src = map.getSource('guide'); if (!src) return;
+  const src = map.getSource('guide'), lines = map.getSource('guide-cat'); if (!src) return;
   const sel = selectedGroups(), seq = ++guideSeq;
-  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' || !S.groups.length ? '' : 'Tick a run to show it on the map.'; return; }
+  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); lines?.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' || !S.groups.length ? '' : 'Tick a run to show it on the map.'; return; }
   $('fdGuideInfo').textContent = sel.length > 1 ? `Building the ensemble of ${sel.length} runs…` : 'Loading…';
   try {
     let feats;
     if (sel.length === 1) feats = await groupPolys(sel[0]);
     else feats = bandsFromField(await blendField(sel, S.blend));
+    const cats = S.guideStyle === 'lines' ? await guideCategories(sel) : [];
     if (seq !== guideSeq) return;
-    src.setData({ type: 'FeatureCollection', features: feats });
+    src.setData(S.guideStyle === 'fill' ? { type: 'FeatureCollection', features: feats } : EMPTY);
+    for (const id of ['guide-cat-edge', 'guide-cat-line', 'guide-cat-label']) if (map.getLayer(id)) map.moveLayer(id);   // above your shapes
+    applyGuideOpacity();
+    lines?.setData({ type: 'FeatureCollection', features: cats.map(f => ({ ...f, properties: { ...f.properties, color: MANUAL_CATS[f.properties.rank].color, label: `${MANUAL_CATS[f.properties.rank].short} ${HOCO_THRESHOLDS.find(x => x[0] === f.properties.rank)[1]}%` } })) });
     const peak = peakOf(feats);
     $('fdGuideInfo').textContent = sel.length === 1
       ? `Showing ${runLabel(sel[0])} (${leadLabel(sel[0]).toLowerCase()}), peak ${peak}%.`
@@ -685,24 +714,17 @@ document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
   renderRuns(); refreshGuide();
 });
 document.querySelectorAll('[data-blend]').forEach(b => b.onclick = () => { S.blend = b.dataset.blend; document.querySelectorAll('[data-blend]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); refreshGuide(); });
-$('fdGuideOp').oninput = (e) => map.getLayer('guide-fill') && map.setPaintProperty('guide-fill', 'fill-opacity', +e.target.value);
+function applyGuideOpacity() {
+  const v = +$('fdGuideOp').value;
+  if (map.getLayer('guide-fill')) map.setPaintProperty('guide-fill', 'fill-opacity', v);
+  if (map.getLayer('guide-cat-line')) { map.setPaintProperty('guide-cat-line', 'line-opacity', Math.min(1, v + 0.3)); map.setPaintProperty('guide-cat-edge', 'line-opacity', Math.min(0.7, v)); map.setPaintProperty('guide-cat-label', 'text-opacity', Math.min(1, v + 0.3)); }
+}
+$('fdGuideOp').oninput = applyGuideOpacity;
+document.querySelectorAll('[data-gstyle]').forEach(b => b.onclick = () => { S.guideStyle = b.dataset.gstyle; document.querySelectorAll('[data-gstyle]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); refreshGuide(); });
 // Draft from what is shown: one run's own bands, or the ensemble's contours.
 $('fdFromHoco').onclick = () => run('Building from HOCO', async () => {
   const sel = selectedGroups(); if (!sel.length) throw Error('Tick at least one HOCO run first.');
-  const out = [];
-  if (sel.length === 1) {
-    const polys = await groupPolys(sel[0]);
-    for (const [rank, t] of HOCO_THRESHOLDS) {
-      const u = unionAll(polys.filter(f => (+f.properties?.risk || 0) >= t)); if (!u) continue;
-      const sm = turf.simplify(u, { tolerance: 0.02, highQuality: true });
-      for (const c of pieces(sm)) { const p = turf.polygon(c); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); }
-    }
-  } else {
-    const field = await blendField(sel, S.blend);
-    for (const [rank, t] of HOCO_THRESHOLDS) for (const f of contour(field, [t, 1000])) {
-      for (const c of pieces(f)) { try { const p = turf.simplify(turf.polygon(c), { tolerance: 0.02, highQuality: true }); if (turf.area(p) > 3e8) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); } catch (e) { /* skip */ } }
-    }
-  }
+  const out = (await guideCategories(sel)).map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.rank } }));
   if (!out.length) throw Error('What is shown has no area at 5% or more.');
   if (features().length && !confirm('Replace the shapes you have drawn with the HOCO-based draft?')) return;
   setFeatures(out);
