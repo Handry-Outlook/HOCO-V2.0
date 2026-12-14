@@ -186,6 +186,8 @@ function fhEnd() {
   if (pts.length < 6) return;
   let poly = turf.polygon([[...pts, pts[0]]]);
   poly = turf.simplify(poly, { tolerance: 0.008, highQuality: true });
+  // take out hand jitter straight away (gentler than Tidy: wobbles under ~10 km)
+  try { poly = turf.simplify(turf.polygon([smoothRing(poly.geometry.coordinates[0], { min: 4, max: 12, frac: 90 })]), { tolerance: 0.004, highQuality: true }); } catch (e) { /* keep unsmoothed */ }
   const parts = turf.kinks(poly).features.length ? turf.unkinkPolygon(poly).features : [poly];
   const add = parts.filter(p => turf.area(p) > 5e6).map(p => ({ type: 'Feature', geometry: p.geometry, properties: { rank: S.rank } }));
   if (!add.length) return;
@@ -194,25 +196,72 @@ function fhEnd() {
 map.on('mousedown', fhStart); map.on('mousemove', fhMove); map.on('mouseup', fhEnd);
 map.on('touchstart', fhStart); map.on('touchmove', fhMove); map.on('touchend', fhEnd);
 
-// Tidy: merge overlapping shapes of one category, make each category contain the higher ones,
-// and drop slivers under 30 km².
+// Tidy: merge overlapping shapes of one category, smooth the outlines, make each category contain the
+// higher ones with a margin, fill small holes and drop slivers under 30 km².
 function unionAll(list) {
   let acc = null;
   for (const f of list) { try { acc = acc ? turf.union(acc, f) : turf.feature(f.geometry); } catch (e) { /* skip broken shape */ } }
   return acc;
 }
 const pieces = (f) => !f ? [] : f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+// Smooth a ring the way a forecaster would redraw it: walk the outline in ~3 km steps and average each point
+// with its neighbours (Gaussian, ~1/40 of the outline, 8–30 km). Wobbles shorter than that disappear; the
+// overall shape stays.
+function smoothRing(ring, { min = 8, max = 30, frac = 40 } = {}) {
+  const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length, kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57;
+  const xy = ring.map(([x, y]) => [x * kx, y * ky]);
+  let per = 0; for (let i = 1; i < xy.length; i++) per += Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]);
+  if (per < 30) return ring;
+  const step = Math.max(1.5, per / 1500), pts = [];
+  for (let i = 1, carry = 0; i < xy.length; i++) {                     // resample at an even step
+    const [ax, ay] = xy[i - 1], [bx, by] = xy[i], len = Math.hypot(bx - ax, by - ay);
+    let t = carry; while (t < len) { pts.push([ax + (bx - ax) * t / len, ay + (by - ay) * t / len]); t += step; } carry = t - len;
+  }
+  const n = pts.length; if (n < 8) return ring;
+  const sigma = Math.min(max, Math.max(min, per / frac)) / step, half = Math.min(Math.floor(n / 2) - 1, Math.ceil(sigma * 2.5));
+  const w = []; for (let k = -half; k <= half; k++) w.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
+  const wsum = w.reduce((a, b) => a + b, 0), out = [];
+  for (let i = 0; i < n; i++) {
+    let sx = 0, sy = 0;
+    for (let k = -half; k <= half; k++) { const p = pts[(i + k + n) % n], wk = w[k + half]; sx += p[0] * wk; sy += p[1] * wk; }
+    out.push([sx / wsum / kx, sy / wsum / ky]);
+  }
+  return [...out, out[0]];
+}
+const smoothPolys = (f, holeKm2) => {
+  const out = [];
+  for (const poly of pieces(f)) {
+    const rings = [poly[0], ...poly.slice(1).filter(h => turf.area(turf.polygon([h])) > holeKm2 * 1e6)];   // fill small holes
+    try {
+      let p = turf.polygon(rings.map(smoothRing));
+      if (turf.kinks(p).features.length) p = unionAll(turf.unkinkPolygon(p).features) || p;
+      out.push(p);
+    } catch (e) { out.push(turf.polygon(poly)); }
+  }
+  return out;
+};
+const buf = (f, km) => { try { return f && turf.buffer(f, km, { units: 'kilometers', steps: 12 }) || null; } catch (e) { return null; } };
+// One category: close notches narrower than ~30 km, then smooth the outline.
+function cleanShape(f) {
+  if (!f) return null;
+  const g = buf(buf(f, 15), -15) || f;
+  const parts = smoothPolys(g, 1500);
+  return parts.length ? unionAll(parts) : null;
+}
 function tidyFeatures(list) {
   const by = {}; for (const f of list) (by[f.properties.rank] ||= []).push(f);
-  // Each category you have drawn grows to cover the higher ones; categories you haven't drawn are not invented.
+  // From High down: smooth each drawn category, then make it hold the higher ones with a ~10 km margin, so
+  // lower outlines run around the higher ones instead of along them. Categories you haven't drawn are not invented.
   const out = []; let carry = null;
+  const keep = (f, rank) => { for (const c of pieces(f)) { try { const p = turf.simplify(turf.polygon(c), { tolerance: 0.006, highQuality: true }); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank } }); } catch (e) { /* skip */ } } };
   for (let r = 5; r >= 1; r--) {
     if (!by[r]?.length) continue;
-    const m = unionAll([...by[r], ...(carry ? [carry] : [])]); carry = m;
-    for (const c of pieces(m)) { const p = turf.polygon(c); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank: r } }); }
+    let m = cleanShape(unionAll(by[r]));
+    if (carry) m = unionAll([m, buf(carry, 10) || carry].filter(Boolean));
+    if (!m) continue;
+    carry = m; keep(m, r);
   }
-  const sev = unionAll(by[0] || []);
-  for (const c of pieces(sev)) { const p = turf.polygon(c); if (turf.area(p) > 3e7) out.push({ type: 'Feature', geometry: p.geometry, properties: { rank: 0 } }); }
+  keep(cleanShape(unionAll(by[0] || [])), 0);   // severe outline: smoothed, not nested
   return out;
 }
 $('fdTidy').onclick = () => { const before = features().length; setFeatures(tidyFeatures(features())); toast(`Tidied: ${before} → ${features().length} shapes. Undo if you prefer the old ones.`); };
