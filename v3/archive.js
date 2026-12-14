@@ -516,8 +516,8 @@ async function verify(run) {
     if (D.p === 'manual') {
       const s = v.verifyOutlook(D.full, region, points);
       const pc = (x) => x == null ? '–' : Math.round(x * 100) + '%';
-      const good = s.captured == null ? null : s.captured >= 0.7;
-      $('oaVerify').innerHTML = `${s.captured == null ? '<span class="verdict good">Quiet day</span>' : `<span class="verdict ${good ? 'good' : 'low'}">${good ? 'Lightning mostly inside' : 'Lightning missed'}</span>`}
+      const vd = s.captured == null ? ['good', 'Quiet day'] : s.captured >= 0.7 ? ['good', 'Lightning mostly inside'] : s.captured >= 0.45 ? ['high', 'Lightning partly inside'] : ['low', 'Lightning mostly missed'];
+      $('oaVerify').innerHTML = `<span class="verdict ${vd[0]}">${vd[1]}</span>
         <div class="stats"><div><b>${pc(s.captured)}</b><small>of the lightning fell inside the outlook</small></div><div><b>${pc(s.capturedSlight)}</b><small>inside Slight or higher</small></div></div>
         <table>${[1, 2, 3, 4, 5].filter(i => s.cats[i].cells).map(i => `<tr><td><i style="background:${MANUAL_CATS[i].color}"></i>${MANUAL_CATS[i].title} area</td><td>${pc(s.cats[i].rate)} saw lightning</td></tr>`).join('')}
         <tr><td><i style="background:#e2e8f0"></i>Outside the outlook</td><td>${pc(s.cats[0].rate)} saw lightning</td></tr></table>`;
