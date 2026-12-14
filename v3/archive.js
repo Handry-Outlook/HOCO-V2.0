@@ -527,7 +527,15 @@ async function openDay(p, region, day, runId) {
   if (D.day !== day || D.p !== p) return;
   D.versions = versions;
   renderSwitch();
-  if (!versions.length) { $('oaDSub').textContent = `No ${PRODUCTS[p].label.toLowerCase()} was issued for this day.`; $('oaVersions').innerHTML = ''; return; }
+  if (!versions.length) {
+    $('oaDSub').textContent = `No ${PRODUCTS[p].label.toLowerCase()} was issued for this day.`; $('oaVersions').innerHTML = '';
+    stopPlay(); D.run = null; $('oaLite')?.remove(); $('oaMap').classList.remove('hidden');
+    if (D.map?.getSource('o')) { D.map.getSource('o').setData(EMPTY); D.map.getSource('strikes')?.setData(EMPTY); if (D.map.getLayer('oa-radar')) D.map.setLayoutProperty('oa-radar', 'visibility', 'none'); }
+    $('oaLayers').classList.add('hidden'); $('oaTime').classList.add('hidden');
+    $('oaFuture').textContent = p === 'hourcast' ? 'Hour by hour started in November 2026, so there is none for this day.' : 'Nothing was issued for this day.'; $('oaFuture').classList.remove('hidden');
+    $('oaDChip').outerHTML = chipHtml(null, 'oaDChip');
+    return;
+  }
   renderRuns();
   const run = versions.find(r => (r.docId || r.id) === runId) || (p === 'manual' ? versions.at(-1) : mainRun(versions, day));
   showVersion(run);
