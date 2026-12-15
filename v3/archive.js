@@ -72,7 +72,7 @@ async function autoDays(product, region) {
   return out.sort((a, b) => b[0].localeCompare(a[0]));
 }
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
-const RUN_FIELDS = ['region', 'type', 'status', 'geojsonPath', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt', 'stormHour', 'stormHourPeak'];
+const RUN_FIELDS = ['region', 'type', 'status', 'cancelled', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt', 'stormHour', 'stormHourPeak'];
 const val = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
 const hocoTime = s => { const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(s || ''); return m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5])) : null; };
 const normRegion = (r) => { r = String(r || 'UK').trim(); return r === 'UK' || r.startsWith('England') ? 'England' : r.startsWith('Scotland') ? 'Scotland' : r; };
@@ -96,14 +96,26 @@ async function listRuns(product, fromMs, toMs) {
   }
   return out;
 }
+// Where a run's map is: its Storage path, else the path inside its (old, expiring) signed link
+function mapPath(f, id) {
+  if (f.geojsonPath) return f.geojsonPath;
+  try {
+    const u = new URL(f.geojsonUrl);
+    if (u.hostname === 'firebasestorage.googleapis.com') return decodeURIComponent(u.pathname.split('/o/')[1] || '') || `forecasts/${id}.geojson`;
+    if (u.hostname === 'storage.googleapis.com') return decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+  } catch (e) { }
+  return `forecasts/${id}.geojson`;
+}
 function toRun(d, product) {
   const id = d.name.split('/').pop(), f = Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
-  const m = /^(?:AI-)?AUTO-(\d+)-(.+?)-Day(\d)-\d+$/.exec(id); if (!m || (f.status && f.status !== 'completed')) return null;
+  // Runs before late June 2026 (before Scotland had its own) have older ids and only a map link, no map path
+  const m = /^(?:AI-)?AUTO-(\d+)(?:-(.+?))?(?:-Day(\d)-\d+)?$/.exec(id); if (!m || (f.status && f.status !== 'completed') || f.cancelled === true) return null;
   if (product === 'hourcast' && f.stormHour !== true) return null;
-  const lead = +m[3], made = f.createdAt ? new Date(f.createdAt) : new Date(+m[1]);
+  const made = f.createdAt ? new Date(f.createdAt) : new Date(+m[1]);
   const from = f.validFrom ? new Date(f.validFrom) : hocoTime(f.startTime), to = f.validTo ? new Date(f.validTo) : hocoTime(f.endTime);
-  const day = from ? ukDay(from) : addDay(ukDay(made), lead);
-  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: f.geojsonPath || `forecasts/${id}.geojson`, hourPeak: f.stormHourPeak };
+  const day = from ? ukDay(from) : addDay(ukDay(made), +(m[3] || 0));
+  const lead = m[3] != null ? +m[3] : Math.max(0, Math.round((Date.parse(day) - Date.parse(ukDay(made))) / 864e5));
+  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: mapPath(f, id), hourPeak: f.stormHourPeak };
 }
 // every run made for one day (up to two days ahead), oldest first
 async function runsForDay(product, region, day) {
@@ -190,7 +202,7 @@ let active = 0; const waiting = [];
 function nextThumb() {
   while (active < 4 && waiting.length) {
     const el = waiting.shift(); active++;
-    thumbJob(el).catch(() => { if (el.dataset.tries) return el.classList.add('ready'); el.dataset.tries = '1'; setTimeout(() => { waiting.push(el); nextThumb(); }, 2500); }).finally(() => { active--; nextThumb(); });
+    thumbJob(el).catch(() => { if (el.dataset.tries) return el.classList.add('ready', 'none'); el.dataset.tries = '1'; setTimeout(() => { waiting.push(el); nextThumb(); }, 2500); }).finally(() => { active--; nextThumb(); });
   }
 }
 async function thumbJob(el) {

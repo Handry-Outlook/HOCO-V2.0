@@ -108,3 +108,6 @@ html.oa-lock,html.oa-lock body{overflow:hidden!important;height:100%;overscroll-
 html.oa-lock body{position:fixed;inset:0;width:100%}
 .site-body .oa-detail{bottom:0;overscroll-behavior:contain}
 .oa-dbody,.oa-side{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* no map for this day (none issued, or it could not be read) */
+.oa-thumb.none::after{content:'Map not available';position:absolute;inset:0;display:grid;place-items:center;color:#94a3b8;font-size:13px;font-weight:600}
