@@ -124,7 +124,7 @@ async function latestRuns(product, region) {
 const geos = new Map();
 const riskOf = (p = {}) => { const v = parseFloat(p.risk ?? p.risk_pct ?? p.prob ?? p.probability ?? p.percent ?? p.percentage); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; };
 function autoGeo(run) {
-  if (!geos.has(run.id)) geos.set(run.id, fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(run.path)}?alt=media`)
+  if (!geos.has(run.id)) geos.set(run.id, fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(run.path)}?alt=media`, { signal: AbortSignal.timeout?.(30000) })
     .then(r => { if (!r.ok) throw Error('Map unavailable'); return r.json(); })
     .then(g => {
       let pk = { risk: 0, lat: null, lon: null };
@@ -176,14 +176,21 @@ async function drawThumb(el, region, g, isManual) {
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   if (base) ctx.drawImage(base, 0, 0, TW, TH); else { ctx.fillStyle = '#e9edf2'; ctx.fillRect(0, 0, TW, TH); }
   const severe = paintForecast(ctx, p, g, isManual);
-  el.prepend(cv); el.classList.add('ready');
+  // Kept as an image, not a canvas: Safari caps the memory all canvases on a page may use (iPhone/iPad hit it
+  // after ~100 thumbnails and the rest came out blank), while images it can drop and reload as you scroll.
+  const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.88));
+  cv.width = cv.height = 0;
+  if (!blob) throw Error('thumbnail');
+  const img = new Image(); img.alt = ''; img.decoding = 'async'; img.src = URL.createObjectURL(blob);
+  await img.decode().catch(() => {});
+  el.prepend(img); el.classList.add('ready');
   if (severe) el.querySelector('.oa-tags')?.insertAdjacentHTML('beforeend', '<span class="oa-chip sev">Severe</span>');
 }
 let active = 0; const waiting = [];
 function nextThumb() {
   while (active < 4 && waiting.length) {
     const el = waiting.shift(); active++;
-    thumbJob(el).catch(() => el.classList.add('ready')).finally(() => { active--; nextThumb(); });
+    thumbJob(el).catch(() => { if (el.dataset.tries) return el.classList.add('ready'); el.dataset.tries = '1'; setTimeout(() => { waiting.push(el); nextThumb(); }, 2500); }).finally(() => { active--; nextThumb(); });
   }
 }
 async function thumbJob(el) {

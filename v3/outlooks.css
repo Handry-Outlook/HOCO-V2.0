@@ -26,8 +26,8 @@
 .oa-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(15,27,45,.14)}
 .oa-card:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .oa-thumb{position:relative;display:block;aspect-ratio:4/3;background:var(--chip);overflow:hidden}
-.oa-thumb canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .25s}
-.oa-thumb.ready canvas{opacity:1}
+.oa-thumb canvas,.oa-thumb>img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .25s}
+.oa-thumb.ready canvas,.oa-thumb.ready>img{opacity:1}
 .oa-thumb:not(.ready)::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);background-size:220% 100%;animation:oaShimmer 1.3s infinite}
 [data-theme="dark"] .oa-thumb:not(.ready)::after{background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.07) 50%,transparent 70%);background-size:220% 100%}
 @keyframes oaShimmer{to{background-position:-220% 0}}
