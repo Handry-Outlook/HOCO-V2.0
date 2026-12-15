@@ -619,7 +619,7 @@ async function openDay(p, region, day, runId) {
   D.versions = versions;
   renderSwitch();
   if (!versions.length) {
-    $('oaDSub').textContent = `No ${PRODUCTS[p].label.toLowerCase()} was issued for this day.`; $('oaVersions').innerHTML = '';
+    $('oaDSub').textContent = `No ${p === 'traditional' ? PRODUCTS[p].label.toLowerCase() : PRODUCTS[p].label} was issued for this day.`; $('oaVersions').innerHTML = '';
     stopPlay(); D.run = null; $('oaLite')?.remove(); $('oaMap').classList.remove('hidden');
     if (D.map?.getSource('o')) { D.map.getSource('o').setData(EMPTY); D.map.getSource('strikes')?.setData(EMPTY); if (D.map.getLayer('oa-radar')) D.map.setLayoutProperty('oa-radar', 'visibility', 'none'); }
     $('oaLayers').classList.add('hidden'); $('oaTime').classList.add('hidden'); $('oaFuture').style.top = '';
