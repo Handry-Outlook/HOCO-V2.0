@@ -20,7 +20,7 @@ const PRODUCTS = {
   traditional: { label: 'Automatic forecast', short: 'Automatic', prefix: 'AUTO-', series: 'automated', regions: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'] },
   ai: { label: 'AI HOCO', short: 'AI HOCO', prefix: 'AI-AUTO-', series: 'ai', regions: ['England', 'Scotland'] },
   // Hourcast: the same automatic runs, shown one hour-long window at a time (the full map draws the windows)
-  hourcast: { label: 'Hour by hour', short: 'Hour by hour', prefix: 'AUTO-', series: 'timing', regions: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'] }
+  hourcast: { label: 'Hourcast', short: 'Hourcast', prefix: 'AUTO-', series: 'timing', regions: ['England', 'Scotland', 'France', 'Germany', 'Poland', 'Baltics'] }
 };
 const REG = { England: [-10.234, 48.788, 5.471, 56.578], Scotland: [-9.4482, 55.9161, 0, 60], France: [-7.0322, 39.9218, 13.0095, 52.0203],
   Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], GB: [-10.234, 48.788, 5.471, 60] };
@@ -132,9 +132,22 @@ function blockRuns(product, t) {
   if ((b + 1) * BLOCK + 2 * 864e5 > Date.now()) setTimeout(() => runBlocks.delete(key), 5 * 60000);   // recent: new runs still arrive
   return runBlocks.get(key);
 }
+// Great Britain (reached from a forecaster outlook): each cycle's England and Scotland runs shown as one.
+const issueMs = (r) => /AUTO-(\d+)/.exec(r.id)?.[1] || String(+r.createdAt);
+function pairGB(runs) {
+  const by = new Map();
+  for (const r of runs) { const k = `${issueMs(r)}|${r.lead}`; (by.get(k) || by.set(k, []).get(k)).push(r); }
+  return [...by.values()].map(parts => {
+    parts.sort((a, b) => (a.region === 'England' ? 0 : 1) - (b.region === 'England' ? 0 : 1));
+    const peaks = parts.map(p => p.hourPeak).filter(v => v != null);
+    return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak };
+  });
+}
+const runPlace = (run) => run.parts ? run.parts.map(p => p.region).join(' & ') : regionName(run.region);
 async function runsForDay(product, region, day) {
   const t1 = Date.parse(day + 'T00:00:00Z');
   const runs = await blockRuns(product, t1);
+  if (region === 'GB') return pairGB(runs.filter(r => (r.region === 'England' || r.region === 'Scotland') && r.day === day)).sort((a, b) => a.createdAt - b.createdAt);
   return runs.filter(r => r.region === region && r.day === day).sort((a, b) => a.createdAt - b.createdAt);
 }
 // The run that represents a day: for past days the first one made on the day itself (it covers the whole
@@ -150,6 +163,12 @@ async function latestRuns(product, region) {
 const geos = new Map();
 const riskOf = (p = {}) => { const v = parseFloat(p.risk ?? p.risk_pct ?? p.prob ?? p.probability ?? p.percent ?? p.percentage); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; };
 function autoGeo(run) {
+  if (run.parts?.length > 1) return Promise.all(run.parts.map(p => autoGeo(p).catch(() => null))).then(xs => {
+    const ok = xs.map((x, i) => x && { ...x, region: run.parts[i].region }).filter(Boolean); if (!ok.length) throw Error('Map unavailable');
+    const pk = ok.reduce((a, x) => x.peak.risk > a.peak.risk ? x : a);
+    return { g: { type: 'FeatureCollection', features: ok.flatMap(x => x.g.features).sort((a, b) => riskOf(a.properties) - riskOf(b.properties)) },
+      full: { type: 'FeatureCollection', features: ok.flatMap(x => x.full.features || []) }, peak: { ...pk.peak, region: pk.region } };
+  });
   if (!geos.has(run.id)) geos.set(run.id, fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(run.path)}?alt=media`, { signal: AbortSignal.timeout?.(30000) })
     .then(r => { if (!r.ok) throw Error('Map unavailable'); return r.json(); })
     .then(g => {
@@ -273,7 +292,7 @@ function renderFilters() {
   $('aMin').hidden = st.view === 'calendar';
   $('pTitle').textContent = `${PRODUCTS[st.product].label}${st.product === 'manual' ? 's' : ''} · ${regionName(r)}`;
   $('pText').textContent = st.product === 'manual' ? 'Every outlook our forecaster has issued for Great Britain. Open one for its map with the lightning and radar that followed, the discussion, every version and how it verified.'
-    : st.product === 'hourcast' ? `HOCO's hour-by-hour forecast for every past day in ${regionName(r)}, by its busiest hour. Open one to step through its hours with the radar and lightning.`
+    : st.product === 'hourcast' ? `Hourcast, HOCO's hour-by-hour forecast, for every past day in ${regionName(r)}, by its busiest hour. Open one to step through its hours with the radar and lightning.`
     : `HOCO's ${st.product === 'ai' ? 'AI' : 'automatic'} forecast for every past day in ${regionName(r)}. Open one for its map with the lightning and radar, every run made for that day and how it verified.`;
 }
 async function render() {
@@ -349,7 +368,7 @@ async function renderForecasts() {
   $('oaMain').innerHTML = sec('Forecaster outlooks', 'Great Britain', 'Drawn by our forecaster. Open one for the map, the discussion and every version.', mHtml)
     + sec('Automatic forecast', esc(st.region), 'HOCO blends several weather models and updates every 3 hours. These are from the latest run.', slot('traditional'))
     + (PRODUCTS.ai.regions.includes(st.region) ? sec('AI HOCO', esc(st.region) + ' · beta', 'HOCO’s machine-learning forecast, trained on years of lightning.', slot('ai')) : '')
-    + sec('Hour by hour', esc(st.region) + ' · beta', 'When storms are most likely, one hour at a time. Open a day to step through its hours.', slot('hourcast'));
+    + sec('Hourcast', esc(st.region) + ' · beta', 'When storms are most likely, one hour at a time. Open a day to step through its hours.', slot('hourcast'));
   $('aCount').textContent = '';
   $('oaMain').setAttribute('aria-busy', 'false');
   document.querySelectorAll('[data-thumb]').forEach(el => thumbs.observe(el));
@@ -499,7 +518,7 @@ async function showVersion(run) {
     const c = MANUAL_CATS[run.manual.maxRank];
     $('oaDChip').outerHTML = chipHtml(c ? { text: c.title, color: c.color } : { text: 'Outlook', color: '#94a3b8' }, 'oaDChip');
     $('oaDSub').textContent = `Forecaster outlook · ${n > 1 ? `version ${run.manual.version} of ${n} · ` : ''}issued ${when(run.createdAt)}`;
-  } else $('oaDSub').textContent = `${PRODUCTS[D.p].label} · ${regionName(run.region)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
+  } else $('oaDSub').textContent = `${PRODUCTS[D.p].label} · ${runPlace(run)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
   await ensureMap(); D.map.resize();
   let g, pk = null;
   try {
@@ -518,13 +537,13 @@ async function showVersion(run) {
     manual.full(run.docId).then(r => { if (D.run === run) $('oaText').innerHTML = discussionHtml(r.description); }).catch(() => {});
     if (!run.manual.posterUrl && !PHONE) setTimeout(() => { if (D.run === run) posterFor(run).catch(() => {}); }, 600);
   } else {
-    const c = chipOf(D.p, pk.risk), near = pk.lat != null && pk.risk >= 5 ? nearestPlace(run.region, pk.lat, pk.lon) : null;
+    const c = chipOf(D.p, pk.risk), near = pk.lat != null && pk.risk >= 5 ? nearestPlace(pk.region || run.region, pk.lat, pk.lon) : null;
     $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
-    $('oaDSub').textContent = `${PRODUCTS[D.p].label} · ${regionName(run.region)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
+    $('oaDSub').textContent = `${PRODUCTS[D.p].label} · ${runPlace(run)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
     $('oaFacts').innerHTML = `<div><dt>Valid</dt><dd>${when(from)} –<br>${when(to)}</dd></div>
       <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
       <div><dt>Highest</dt><dd>${pk.risk >= 5 ? `${Math.round(pk.risk)}% chance of lightning${near ? ` near ${esc(near)}` : ''}` : 'Under 5% everywhere: thunderstorms unlikely'}</dd></div>
-      <div><dt>Region</dt><dd>${regionName(run.region)}</dd></div>`;
+      <div><dt>Region</dt><dd>${runPlace(run)}</dd></div>`;
     $('oaTextHead').textContent = 'About this forecast';
     $('oaText').innerHTML = `<p>${D.p === 'ai' ? 'AI HOCO is HOCO’s machine-learning forecast, trained on years of lightning observations.' : 'The automatic forecast blends several weather models with HOCO’s own weighting, every 3 hours.'}
       The colours show the chance of lightning within 20 km of a place during the period.</p>
@@ -546,28 +565,34 @@ async function showVersion(run) {
   redrawObs();
   renderVerifyIntro(run);
 }
-// Hour by hour: the full map itself (simple form) does the hour windows, their slider and the radar player.
+// Hourcast: the full map itself (simple form) does the hour windows, their slider and the radar player.
 function showHourcast(run) {
   const n = D.versions.length, c = chipOf('hourcast', run.hourPeak);
+  // Great Britain: England and Scotland each have their own hour windows; show one at a time, switchable
+  const part = run.parts ? (run.parts.find(p => p.region === D.hcRegion) || run.parts[0]) : run;
+  $('oaOpen').href = linkFor(part);
   $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
-  $('oaDSub').textContent = `Hour by hour · ${regionName(run.region)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
+  $('oaDSub').textContent = `Hourcast · ${runPlace(run)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
   ['oaLayers', 'oaTime', 'oaFuture'].forEach(id => $(id).classList.add('hidden')); $('oaMap').classList.add('hidden');
   const u = new URL('./', location.href);
   ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
-  u.searchParams.set('region', run.region); u.searchParams.set('view', 'timing'); u.searchParams.set('run', run.id);
+  u.searchParams.set('region', part.region); u.searchParams.set('view', 'timing'); u.searchParams.set('run', part.id);
   let fr = $('oaLite');
-  if (!fr) { fr = document.createElement('iframe'); fr.id = 'oaLite'; fr.title = 'Hour-by-hour map'; $('oaMap').after(fr); }
+  if (!fr) { fr = document.createElement('iframe'); fr.id = 'oaLite'; fr.title = 'Hourcast map'; $('oaMap').after(fr); }
   if (fr.dataset.src !== u.href) { fr.dataset.src = u.href; fr.src = u.href; }
   $('oaFacts').innerHTML = `<div><dt>Covers</dt><dd>${when(fromOf(run))} –<br>${when(toOf(run))}</dd></div>
     <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
     <div><dt>Peak hour</dt><dd>${run.hourPeak != null && run.hourPeak >= 5 ? `${Math.round(run.hourPeak)}% chance of lightning in the busiest hour` : 'Under 5% in every hour'}</dd></div>
-    <div><dt>Region</dt><dd>${regionName(run.region)}</dd></div>`;
-  $('oaTextHead').textContent = 'About hour by hour';
-  $('oaText').innerHTML = `<p>Hour by hour splits HOCO’s automatic forecast into one-hour windows, so you can see when storms are most likely as well as where.
+    <div><dt>Region</dt><dd>${run.parts?.length > 1 ? `<span class="oa-hcreg">${run.parts.map(p => `<button data-hcreg="${esc(p.region)}" aria-pressed="${p === part}">${esc(p.region)}</button>`).join('')}</span><span class="muted">or tap the other one on the map</span>` : runPlace(run)}</dd></div>`;
+  $('oaTextHead').textContent = 'About Hourcast';
+  $('oaText').innerHTML = `<p>Hourcast splits HOCO’s automatic forecast into one-hour windows, so you can see when storms are most likely as well as where.
     Use the hour slider under the map, or press play, to step through the day. Radar and lightning for the same time are on the map.</p>`;
-  $('oaVerify').innerHTML = `<p class="note">Each hour is checked in the full map: open it and press <b>Verify</b>.</p><a class="avbtn" href="${esc(linkFor(run))}" target="_top">${icon('i-map', 16)}Open in the full map</a>`;
+  $('oaVerify').innerHTML = `<p class="note">Each hour is checked in the full map: open it and press <b>Verify</b>.</p><a class="avbtn" href="${esc(linkFor(part))}" target="_top">${icon('i-map', 16)}Open in the full map</a>`;
   $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('');
 }
+function pickHourcastRegion(r) { if (D.p !== 'hourcast' || !D.run?.parts?.some(p => p.region === r) || D.hcRegion === r) return; D.hcRegion = r; showHourcast(D.run); }
+$('oaFacts').addEventListener('click', (e) => { const b = e.target.closest('[data-hcreg]'); if (b) pickHourcastRegion(b.dataset.hcreg); });
+addEventListener('message', (e) => { if (e.origin === location.origin && e.source === $('oaLite')?.contentWindow && e.data?.hoco === 'region') pickHourcastRegion(e.data.region); });
 let listY = 0;
 async function openDay(p, region, day, runId) {
   D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
@@ -594,7 +619,7 @@ async function openDay(p, region, day, runId) {
     stopPlay(); D.run = null; $('oaLite')?.remove(); $('oaMap').classList.remove('hidden');
     if (D.map?.getSource('o')) { D.map.getSource('o').setData(EMPTY); D.map.getSource('strikes')?.setData(EMPTY); if (D.map.getLayer('oa-radar')) D.map.setLayoutProperty('oa-radar', 'visibility', 'none'); }
     $('oaLayers').classList.add('hidden'); $('oaTime').classList.add('hidden'); $('oaFuture').style.top = '';
-    $('oaFuture').textContent = p === 'hourcast' ? 'Hour by hour started in November 2026, so there is none for this day.' : 'Nothing was issued for this day.'; $('oaFuture').classList.remove('hidden');
+    $('oaFuture').textContent = p === 'hourcast' ? 'Hourcast started in November 2026, so there is none for this day.' : 'Nothing was issued for this day.'; $('oaFuture').classList.remove('hidden');
     $('oaDChip').outerHTML = chipHtml(null, 'oaDChip');
     return;
   }
@@ -614,18 +639,18 @@ $('oaVersions').onclick = (e) => { const b = e.target.closest('[data-id]'); if (
 function autoRegionFor(p) { const want = D.p === 'manual' ? st.region : D.region; return PRODUCTS[p].regions.includes(want) ? want : PRODUCTS[p].regions[0]; }
 function renderSwitch() {
   const mv = manualDays().find(([d]) => d === D.day)?.[1], mc = mv ? MANUAL_CATS[mv.at(-1).manual.maxRank] : null;
-  const aiOk = D.p === 'manual' ? true : PRODUCTS.ai.regions.includes(D.region);
+  const aiOk = D.p === 'manual' || D.region === 'GB' ? true : PRODUCTS.ai.regions.includes(D.region);
   const items = [
     ['manual', 'Forecaster', !!mv, mv ? '' : 'No forecaster outlook for this day', mc ? `<i style="background:${mc.color}"></i>` : ''],
     ['traditional', 'Automatic', true, '', ''],
     ['ai', 'AI HOCO', aiOk, aiOk ? '' : `AI HOCO covers England and Scotland only`, ''],
-    ['hourcast', 'Hour by hour', true, '', '']
+    ['hourcast', 'Hourcast', true, '', '']
   ];
   $('oaSwitch').innerHTML = '<span class="lbl">This day</span>' + items.map(([p, t, ok, why, dot]) =>
     `<button data-sw="${p}" aria-pressed="${p === D.p}" ${ok ? '' : `disabled title="${esc(why)}"`}>${dot}${t}${p === 'manual' && !mv ? '<small>none</small>' : ''}</button>`).join('');
 }
 $('oaSwitch').onclick = (e) => { const b = e.target.closest('[data-sw]'); if (!b || b.disabled || b.dataset.sw === D.p) return;
-  const p = b.dataset.sw; openDay(p, p === 'manual' ? 'GB' : autoRegionFor(p), D.day, null); };
+  const p = b.dataset.sw; openDay(p, p === 'manual' || D.region === 'GB' ? 'GB' : autoRegionFor(p), D.day, null); };   // from the forecaster outlook: England and Scotland together
 
 // Runs: chips for a handful of forecaster versions, otherwise a slider with the lead days marked under it.
 const LEAD = { 2: ['2 days before', '#94a3b8', '2 days'], 1: ['Day before', '#60a5fa', 'Day before'], 0: ['On the day', '#2c6092', 'On day'] };
@@ -812,6 +837,6 @@ $('oaShare').onclick = async () => {
     return;
   }
   const day = q.get('day');
-  if (day) openDay(PRODUCTS[q.get('product')] ? q.get('product') : st.product, regionFor(q.get('product') || st.product), day, q.get('run'));
+  if (day) { const p = PRODUCTS[q.get('product')] ? q.get('product') : st.product; openDay(p, q.get('region') === 'GB' ? 'GB' : regionFor(p), day, q.get('run')); }
 })();
 addEventListener('resize', () => { const nav = document.querySelector('nav.site'); if (nav && document.body.classList.contains('oa-detail-open')) document.documentElement.style.setProperty('--navb', Math.max(0, nav.getBoundingClientRect().bottom) + 'px'); });

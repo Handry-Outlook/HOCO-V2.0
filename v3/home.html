@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HOCO · Thunderstorm outlook & live radar</title>
-<meta name="description" content="Will there be thunderstorms today? The forecaster's outlook, HOCO's automatic forecast and hour-by-hour timing, with live rain radar and lightning.">
+<meta name="description" content="Will there be thunderstorms today? The forecaster's outlook, HOCO's automatic forecast and Hourcast timing, with live rain radar and lightning.">
 <link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/home.html">
 <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -176,7 +176,7 @@ a.dark.r:hover{background:#1f2630}
       <div class="pills" role="group" aria-label="Forecast type">
         <button class="pill" type="button" data-p="manual" aria-pressed="false">Forecaster</button>
         <button class="pill" type="button" data-p="traditional" aria-pressed="false">Automatic</button>
-        <button class="pill" type="button" data-p="hourcast" aria-pressed="false">Hour by hour</button>
+        <button class="pill" type="button" data-p="hourcast" aria-pressed="false">Hourcast</button>
       </div>
       <p class="pnote" id="pnote"></p>
       <div class="ttl"><span>Thunderstorm outlook</span><b id="ttlDate">Loading…</b></div>
@@ -386,7 +386,7 @@ a.dark.r:hover{background:#1f2630}
       const slot = s.window ? s.window.replace(/\s*\(.*\)/, '') : valid;
       $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk ${slot ? 'at ' + esc(slot) : when}` : `Thunderstorms unlikely ${slot ? 'at ' + esc(slot) : when}`;
       $('heroText').textContent = `Highest chance this hour: ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. Drag the hour slider under the map, or press play, to watch the day unfold.`;
-      $('chip').textContent = slot ? 'Showing ' + slot : 'Hour by hour';
+      $('chip').textContent = slot ? 'Showing ' + slot : 'Hourcast';
       if (slot) $('ttlDate').textContent = slot;
     } else {
       $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk of thunderstorms ${when}` : `Thunderstorms unlikely ${when}`;
