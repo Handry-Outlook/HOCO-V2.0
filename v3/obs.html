@@ -28,6 +28,12 @@
 <body class="site-body">
 <nav class="site" data-page="obs" aria-label="Main"></nav>
 <script src="site.js?v=6"></script>
+<script>
+  // Fit exactly the window you can see. 100dvh alone is not enough everywhere: on some Android tablets (Samsung
+  // pop-up/split windows, installed app) it is the whole screen, so the map's bottom bar fell off the bottom.
+  (() => { const fit = () => { const v = window.visualViewport, h = Math.min(innerHeight, v && v.scale < 1.05 ? v.height : Infinity); if (h > 100) document.body.style.height = Math.round(h) + 'px'; };
+    fit(); addEventListener('resize', fit); visualViewport?.addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300)); })();
+</script>
 <div class="strip"><b>Live observations</b><span>Rain radar and lightning from RadarLoop, our radar viewer.</span>
   <a href="https://handry-outlook.github.io/RadarLoop/UK.html" target="_blank" rel="noopener">Open RadarLoop ↗</a></div>
 <iframe id="rl" src="https://handry-outlook.github.io/RadarLoop/UK.html" title="RadarLoop: live rain radar and lightning" allow="geolocation; fullscreen" allowfullscreen></iframe>
