@@ -426,7 +426,8 @@ $('oaLayRadar').onchange = () => { if ($('oaLayRadar').checked && D.t >= D.t1) {
 
 const linkFor = (run) => run.type === 'outlook' ? new URL(`./?region=England&view=manual&outlook=${encodeURIComponent(run.docId)}`, location.href).href
   : new URL(`./?region=${encodeURIComponent(run.region)}&run=${encodeURIComponent(run.id)}${run.product === 'ai' ? '&view=ai' : run.product === 'hourcast' ? '&view=timing' : ''}`, location.href).href;
-const shareUrl = () => { const u = new URL('archive.html', location.href); u.searchParams.set('product', D.p); if (D.p !== 'manual') u.searchParams.set('region', D.region);
+const shareUrl = () => { if (D.p === 'manual') return new URL(`archive.html?outlook=${encodeURIComponent(D.run.docId)}`, location.href).href;
+  const u = new URL('archive.html', location.href); u.searchParams.set('product', D.p); if (D.p !== 'manual') u.searchParams.set('region', D.region);
   u.searchParams.set('day', D.day); u.searchParams.set('run', D.run.docId || D.run.id); return u.href; };
 const leadText = (r) => r.lead === 0 ? 'same day' : r.lead === 1 ? 'the day before' : `${r.lead} days before`;
 
@@ -723,6 +724,15 @@ $('oaShare').onclick = async () => {
 (async () => {
   await manual.loadList().catch(() => {}); listed = true;
   await render();
+  // ?outlook=<id>: one forecaster outlook by its id (links from the old Thunderstorms site and from Share)
+  const oid = q.get('outlook');
+  if (oid) {
+    const run = manual.runs().find(r => r.docId === oid);
+    let d = run?.manual.day;
+    if (!d) try { const r = await manual.full(oid); const f = Date.parse(r.validFrom + 'Z'); if (isFinite(f)) d = new Date(f + 6 * 3600e3).toISOString().slice(0, 10); } catch (e) { }
+    if (d) { st.product = 'manual'; openDay('manual', 'GB', d, oid); } else toast('That outlook could not be found');
+    return;
+  }
   const day = q.get('day');
   if (day) openDay(PRODUCTS[q.get('product')] ? q.get('product') : st.product, regionFor(q.get('product') || st.product), day, q.get('run'));
 })();
