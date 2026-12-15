@@ -2,7 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
-import { renderPoster } from './forecaster-poster.js?v=11';
+import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
 import {
   drawSeverityOnCanvas,
   formatHazards,
@@ -2065,7 +2065,7 @@ export function initExport(deps) {
       const g = await X.fetchGeo(run);
       const geo = { features: (g.features || []).filter((f) => f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe')
         .map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : Number(f.properties.m_rank) || 0 } })) };
-      return renderPoster({ mapboxgl: window.mapboxgl, geo, cats: MCATS(), validFrom: X.startOf(run), validTo: X.endOf(run), issuedAt: X.created(run), version: run.manual?.version || 1,
+      return renderPoster({ mapboxgl: window.mapboxgl, geo, cats: MCATS(), validFrom: X.startOf(run), validTo: X.endOf(run), issuedAt: X.created(run), version: run.manual?.version || 1, scale: POSTER_SCALE,
         lightning: withStrikes ? await posterStrikes(run) : null });
     })().catch((e) => { posterCache.delete(key); throw e; }));
     return posterCache.get(key);

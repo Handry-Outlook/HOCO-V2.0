@@ -2,7 +2,7 @@
 // Opening one shows an interactive map (outlook, lightning, radar with a time slider), the details and
 // the discussion; the classic poster is drawn on request.
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
-import { renderPoster } from './forecaster-poster.js?v=11';
+import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 const TOKEN = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
@@ -125,7 +125,7 @@ function discussionHtml(text) {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const D = { map: null, ready: null, run: null, versions: [], strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;   // radar + lightning helpers shared with the main HOCO page (loaded on first use)
-const obsHelpers = () => obs ??= import('./extras.js?v=52');
+const obsHelpers = () => obs ??= import('./extras.js?v=53');
 const STEP = 5 * 60000;
 
 function ensureMap() {
@@ -252,7 +252,7 @@ async function strikesFor(run) {
 function posterFor(run, withStrikes = posterStrikes) {
   const key = run.id + (withStrikes ? '|L' : '');
   if (!posters.has(key)) posters.set(key, Promise.all([manual.geo(run), withStrikes ? strikesFor(run) : null]).then(([g, lightning]) => renderPoster({
-    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale: 0.5, lightning,
+    mapboxgl, cats: MANUAL_CATS, validFrom: run.validFrom.toDate(), validTo: run.validTo.toDate(), issuedAt: run.createdAt, version: run.manual.version, scale: POSTER_SCALE, lightning,
     geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
   })).catch(e => { posters.delete(key); throw e; }));
   return posters.get(key);   // a canvas: shown as it is (no image encoding), encoded only for Download

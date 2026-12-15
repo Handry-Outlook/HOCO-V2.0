@@ -3,7 +3,12 @@
 // (no Static API, so no URL-length limit and no simplified shapes).
 import { layerOutlook } from './outlook-geom.js?v=2';
 const GB = [[-8.6, 49.7], [2.1, 59.2]];
-const TEMPLATE = (rank) => `https://raw.githubusercontent.com/Handry-Outlook/Thunderstorms/main/assets/${['low', 'low', 'slight', 'enhanced', 'moderate', 'high'][rank] || 'low'}_risk.png`;
+// The category templates, kept here at half their original 7122 × 5020 size: the original took ~140 MB of memory
+// to decode, which (with the map) crashed phones. Half size is all a 0.5-scale poster uses anyway.
+const TEMPLATE = (rank) => new URL(`./assets/poster/${['low', 'low', 'slight', 'enhanced', 'moderate', 'high'][rank] || 'low'}_risk.png`, import.meta.url).href;
+const TPL = { w: 7122, h: 5020 };   // template coordinates below are in the original's pixels
+// Posters made for viewing and sharing on a phone or tablet are drawn smaller (2,490 px wide instead of 3,560)
+export const POSTER_SCALE = (() => { try { return matchMedia('(pointer: coarse)').matches ? 0.35 : 0.5; } catch { return 0.5; } })();
 const MAP_FRAME = { x: 3245, y: 2, width: 3876, height: 5016, radius: 42 };
 const TEXT = { valid: { x: 520, y: 414, maxWidth: 2400, size: 100 }, issued: { x: 680, y: 584, maxWidth: 2440, size: 100 } };
 const STYLE = 'mapbox://styles/handry20191026/cmd7aol1800u401s9g60ibz29';
@@ -110,7 +115,7 @@ async function drawMap(mapboxgl, geo, cats, width, height, lightning) {
 export async function renderPoster({ mapboxgl, geo, cats, validFrom, validTo, issuedAt, version, scale: SCALE = 0.5, lightning = null }) {
   const top = Math.max(1, ...geo.features.map(f => f.properties.rank || 0));
   const [template] = await Promise.all([loadImage(TEMPLATE(top)), document.fonts?.ready]);
-  const c = document.createElement('canvas'); c.width = Math.round(template.width * SCALE); c.height = Math.round(template.height * SCALE);
+  const c = document.createElement('canvas'); c.width = Math.round(TPL.w * SCALE); c.height = Math.round(TPL.h * SCALE);
   const ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(template, 0, 0, c.width, c.height);
   const f = Object.fromEntries(Object.entries(MAP_FRAME).map(([k, v]) => [k, v * SCALE]));
   const img = await mapImage(mapboxgl, geo, cats, Math.round(f.width), Math.round(f.height), lightning);

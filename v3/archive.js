@@ -6,7 +6,7 @@
 // Both open the same day page: the map with the lightning and radar that followed (time slider), the
 // facts, every run or version issued for that day, the discussion and how the forecast verified.
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
-import { renderPoster } from './forecaster-poster.js?v=11';
+import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
 import { nearestPlace } from './places.js?v=1';
 
 const $ = (id) => document.getElementById(id);
@@ -349,7 +349,7 @@ function discussionHtml(text) {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=52');
+const obsHelpers = () => obs ??= import('./extras.js?v=53');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
@@ -700,7 +700,7 @@ async function strikesFor(run) {
 function posterFor(run, withStrikes = posterStrikes) {
   const key = run.id + (withStrikes ? '|L' : '');
   if (!posters.has(key)) posters.set(key, Promise.all([manual.geo(run), withStrikes ? strikesFor(run) : null]).then(([g, lightning]) => renderPoster({
-    mapboxgl, cats: MANUAL_CATS, validFrom: fromOf(run), validTo: toOf(run), issuedAt: run.createdAt, version: run.manual.version, scale: 0.5, lightning,
+    mapboxgl, cats: MANUAL_CATS, validFrom: fromOf(run), validTo: toOf(run), issuedAt: run.createdAt, version: run.manual.version, scale: POSTER_SCALE, lightning,
     geo: { features: g.features.map(f => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : f.properties.m_rank } })) }
   })).catch(e => { posters.delete(key); throw e; }));
   return posters.get(key);
