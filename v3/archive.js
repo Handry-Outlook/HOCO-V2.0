@@ -8,6 +8,7 @@
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import { nearestPlace } from './places.js?v=1';
+import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
 import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=4';
 
 const $ = (id) => document.getElementById(id);
@@ -489,12 +490,12 @@ function syncSev() {
   else m.once('idle', () => { if (D.map === m) syncSeverityLayers(m, D.sev, $('oaLaySevere').checked); });
 }
 async function drawSeverity(run) {
-  const lvl = sevLevel(run);
+  const lvl = sevLevel(run); D.sevFor = run;
   $('oaLaySevere').closest('label').classList.toggle('hidden', lvl < 1);
   D.sev = null; if (D.map?.getSource('hoco-sev')) syncSeverityLayers(D.map, null, false);
   if (lvl < 1) return;
   const geos = await Promise.all((run.parts || [run]).filter(r => sevLevel(r) >= 1).map(r => fetchSeverityGeo(r).catch(() => null)));
-  if (D.run !== run || !D.map) return;
+  if (D.sevFor !== run || !D.map) return;
   D.sev = { type: 'FeatureCollection', features: geos.flatMap(g => g?.features || []) };
   syncSev();
 }
@@ -510,15 +511,23 @@ function setupTime() {
   $('oaTicks').innerHTML = D.t1 > D.t0 ? `<span>${hm(new Date(D.t0))}</span><span>${hm(mid)}</span><span>${hm(new Date(D.t1))}</span>` : '';
   updateTimeUi();
 }
-function timeVisible() { const on = ($('oaLayStrikes').checked || $('oaLayRadar').checked) && D.t1 > D.t0; $('oaTime').classList.toggle('hidden', !on); return on; }
-function updateTimeUi() { $('oaTLabel').textContent = D.t1 <= D.t0 ? 'Not started yet' : D.t >= D.t1 ? 'Whole period' : when(new Date(D.t)); }
+function timeVisible() { const on = D.hc ? D.hc.wins.length > 0 : ($('oaLayStrikes').checked || $('oaLayRadar').checked) && D.t1 > D.t0; $('oaTime').classList.toggle('hidden', !on); return on; }
+function updateTimeUi() { $('oaTLabel').textContent = D.hc ? (D.hc.wins[D.hc.idx]?.windowLabel || '–') : D.t1 <= D.t0 ? 'Not started yet' : D.t >= D.t1 ? 'Whole period' : when(new Date(D.t)); }
 const strikeText = () => D.count == null ? '' : `${D.count.toLocaleString()} strikes · newest gold`;
 async function drawStrikes() {
   const m = D.map, on = $('oaLayStrikes').checked && D.t1 > D.t0;
   if (!m) return;
   if (!on) { m.getSource('strikes')?.setData(EMPTY); D.count = null; $('oaTInfo').textContent = ''; return; }
   const h = await obsHelpers(), tok = D.tok;
-  if (!D.strikes) { $('oaTInfo').textContent = 'Loading lightning…'; D.strikes = await h.loadStrikes(D.t0, D.t1); if (tok !== D.tok) return; }
+  if (!D.strikes) {
+    $('oaTInfo').textContent = 'Loading lightning…';
+    if (D.hc) {   // Hourcast: the whole run's lightning once, then just the hour shown
+      const hc = D.hc, t0 = D.t0, t1 = D.t1;
+      hc.all ??= h.loadStrikes(fromOf(hc.part).getTime(), Math.min(toOf(hc.part).getTime() + 60000, Date.now())).catch(() => { hc.all = null; return []; });
+      const all = await hc.all; if (tok !== D.tok || D.t0 !== t0) return;
+      D.strikes = all.filter(p => p.t >= t0 && p.t <= t1);
+    } else { D.strikes = await h.loadStrikes(D.t0, D.t1); if (tok !== D.tok) return; }
+  }
   if (m !== D.map) return;
   const g = h.strikeFeatures(D.strikes, D.t, D.t0);
   if (!m.getSource('strikes')) { m.addSource('strikes', { type: 'geojson', data: g }); m.addLayer(h.strikeLayer('strikes'), 'o-sev'); }
@@ -534,10 +543,16 @@ async function drawRadar() {
   await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => { $('oaTInfo').textContent = msg || strikeText(); });
 }
 async function redrawObs() { if (!D.run || !D.map) return; timeVisible(); await Promise.all([drawStrikes(), drawRadar()]); }
-$('oaSlider').oninput = (e) => { stopPlay(); D.t = D.t0 + +e.target.value * STEP; updateTimeUi(); redrawObs(); };
+$('oaSlider').oninput = (e) => { stopPlay(); if (D.hc) return hcSelect(+e.target.value); D.t = D.t0 + +e.target.value * STEP; updateTimeUi(); redrawObs(); };
 function stopPlay() { if (!D.playing) return; clearInterval(D.playing); D.playing = null; $('oaPlay').innerHTML = icon('i-play', 18); $('oaPlay').setAttribute('aria-label', 'Play'); }
 $('oaPlay').onclick = () => {
   if (D.playing) return stopPlay();
+  if (D.hc) {   // Hourcast: step through the hours
+    if (D.hc.idx >= D.hc.wins.length - 1) hcSelect(0);
+    $('oaPlay').innerHTML = icon('i-pause', 18); $('oaPlay').setAttribute('aria-label', 'Pause');
+    D.playing = setInterval(() => { if (!D.hc || D.hc.idx >= D.hc.wins.length - 1) return stopPlay(); hcSelect(D.hc.idx + 1, true); }, 1400);
+    return;
+  }
   if (D.t >= D.t1) D.t = D.t0;
   $('oaPlay').innerHTML = icon('i-pause', 18); $('oaPlay').setAttribute('aria-label', 'Pause');
   D.playing = setInterval(() => {
@@ -563,6 +578,7 @@ async function showVersion(run) {
   $('oaOpen').href = linkFor(run);
   closeExport();
   if (D.p === 'hourcast') return showHourcast(run);
+  D.hc = null;
   $('oaLite')?.remove(); $('oaMap').classList.remove('hidden');
   $('oaTitleNote')?.remove();
   $('oaDTitle').textContent = dayText(D.day, { weekday: 'long', month: 'long', year: 'numeric' });
@@ -621,37 +637,70 @@ async function showVersion(run) {
   redrawObs();
   renderVerifyIntro(run);
 }
-// Hourcast: the full map itself (simple form) does the hour windows, their slider and the radar player.
-function showHourcast(run) {
-  const n = D.versions.length, c = chipOf('hourcast', run.hourPeak);
+// Hourcast: drawn here like Automatic and AI HOCO (same map, layers, severe areas and hover), one hour-long
+// window at a time; the bar under the map steps through the hours, with that hour's lightning and radar.
+async function showHourcast(run) {
+  const n = D.versions.length, c = chipOf('hourcast', run.hourPeak), tok = D.tok;
   // Great Britain: England and Scotland each have their own hour windows; show one at a time, switchable
   const part = run.parts ? (run.parts.find(p => p.region === D.hcRegion) || run.parts[0]) : run;
   $('oaOpen').href = linkFor(part);
+  $('oaLite')?.remove(); $('oaMap').classList.remove('hidden'); $('oaTitleNote')?.remove();
   $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
   $('oaDSub').textContent = `Hourcast · ${runPlace(run)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
-  ['oaLayers', 'oaTime', 'oaFuture'].forEach(id => $(id).classList.add('hidden')); $('oaMap').classList.add('hidden'); D.sev = null;
-  const u = new URL('./', location.href);
-  ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
-  u.searchParams.set('region', part.region); u.searchParams.set('view', 'timing'); u.searchParams.set('run', part.id);
-  let fr = $('oaLite');
-  if (!fr) { fr = document.createElement('iframe'); fr.id = 'oaLite'; fr.title = 'Hourcast map'; $('oaMap').after(fr); }
-  if (fr.dataset.src !== u.href) { fr.dataset.src = u.href; fr.src = u.href; }
+  $('oaFuture').classList.add('hidden'); $('oaFuture').style.top = '';
+  $('oaLayers').classList.remove('hidden', 'only-fc');
   $('oaFacts').innerHTML = `<div><dt>Covers</dt><dd>${when(fromOf(run))} –<br>${when(toOf(run))}</dd></div>
     <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
     <div><dt>Peak hour</dt><dd>${run.hourPeak != null && run.hourPeak >= 5 ? `${Math.round(run.hourPeak)}% chance of lightning in the busiest hour` : 'Under 5% in every hour'}</dd></div>
-    <div><dt>Region</dt><dd>${run.parts?.length > 1 ? `<span class="oa-hcreg">${run.parts.map(p => `<button data-hcreg="${esc(p.region)}" aria-pressed="${p === part}">${esc(p.region)}</button>`).join('')}</span><span class="muted">or tap the other one on the map</span>` : runPlace(run)}</dd></div>`;
+    <div><dt>This hour</dt><dd id="oaHcNow">Loading…</dd></div>
+    <div><dt>Region</dt><dd>${run.parts?.length > 1 ? `<span class="oa-hcreg">${run.parts.map(p => `<button data-hcreg="${esc(p.region)}" aria-pressed="${p === part}">${esc(p.region)}</button>`).join('')}</span>` : runPlace(run)}</dd></div>`;
   $('oaTextHead').textContent = 'About Hourcast';
   $('oaText').innerHTML = `<p>Hourcast splits HOCO’s automatic forecast into one-hour windows, so you can see when storms are most likely as well as where.
-    Use the hour slider under the map, or press play, to step through the day. Radar and lightning for the same time are on the map.</p>`;
-  $('oaVerify').innerHTML = `<p class="note">Each hour is checked in the full map: open it and press <b>Verify</b>.</p><a class="avbtn" href="${esc(linkFor(part))}" target="_top">${icon('i-map', 16)}Open in the full map</a>`;
+    Use the hour bar under the map, or press play, to step through the day. The lightning and radar shown are for that hour.</p>`;
   $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('');
+  $('oaVerify').innerHTML = '';
+  await ensureMap(); if (tok !== D.tok) return; D.map.resize();
+  const wins = await hourcastWindows(part).catch(() => []);
+  if (tok !== D.tok) return;
+  D.hc = { run, part, wins, idx: 0, tok: 0, all: null };
+  if (!wins.length) {
+    D.map.getSource('o').setData(EMPTY); drawSeverity(null); $('oaTime').classList.add('hidden');
+    $('oaHcNow').textContent = 'No hour windows were saved for this run.'; return;
+  }
+  const sl = $('oaSlider'); sl.max = Math.max(1, wins.length - 1);
+  const tk = (w) => hm(w.validFrom.toDate());
+  $('oaTicks').innerHTML = `<span>${tk(wins[0])}</span><span>${tk(wins[Math.floor((wins.length - 1) / 2)])}</span><span>${tk(wins.at(-1))}</span>`;
+  const [w, s2, e, nn] = REG[part.region] || REG.England;
+  D.map.fitBounds([[w, s2], [e, nn]], { padding: { top: 60, bottom: 90, left: 20, right: 50 }, duration: 0 });
+  // open on the hour that is happening now (today) or the first hour
+  const now = Date.now(), cur = wins.findIndex(x => x.validFrom.toMillis() <= now && x.validTo.toMillis() > now);
+  hcSelect(cur >= 0 ? cur : 0);
+}
+async function hcSelect(i, playing = false) {
+  const hc = D.hc; if (!hc || !hc.wins[i]) return;
+  if (!playing) stopPlay();
+  hc.idx = i; const w = hc.wins[i], my = ++hc.tok;
+  $('oaSlider').value = i; updateTimeUi();
+  D.t0 = w.validFrom.toMillis(); D.t1 = Math.min(w.validTo.toMillis(), Math.floor(Date.now() / STEP) * STEP); D.t = D.t1; D.strikes = null; D.count = null;
+  let g;
+  try { g = await fetchJson(w.geojsonUrl); } catch (e) { if (D.hc === hc && my === hc.tok) $('oaHcNow').textContent = 'This hour’s map could not be loaded.'; return; }
+  if (D.hc !== hc || my !== hc.tok || !D.map) return;
+  const polys = (g.features || []).filter(f => f.geometry && f.geometry.type !== 'Point').sort((a, b) => riskOf(a.properties) - riskOf(b.properties));
+  D.g = { type: 'FeatureCollection', features: polys }; D.full = g; D.verifyRegion = hc.part.region;
+  D.map.getSource('o').setData(D.g); setOutlookVisible();
+  drawSeverity(w);
+  let pk = 0; for (const f of g.features || []) pk = Math.max(pk, riskOf(f.properties));
+  const sl = sevLevel(w);
+  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 5 ? `${Math.round(pk)}% chance of lightning at most` : 'Under 5% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>`;
+  $('oaKey').innerHTML = LEVELS.map((l, j) => `<span><i style="background:${band(LEVEL_MIN[j])}"></i>${l} ${LEVEL_MIN[j]}%+</span>`).join('') + (sl >= 1 ? sevKey(sl) : '');
+  placeUnderLayers(); redrawObs();
+  if (!playing) renderVerifyIntro(w);
 }
 function pickHourcastRegion(r) { if (D.p !== 'hourcast' || !D.run?.parts?.some(p => p.region === r) || D.hcRegion === r) return; D.hcRegion = r; showHourcast(D.run); }
 $('oaFacts').addEventListener('click', (e) => { const b = e.target.closest('[data-hcreg]'); if (b) pickHourcastRegion(b.dataset.hcreg); });
-addEventListener('message', (e) => { if (e.origin === location.origin && e.source === $('oaLite')?.contentWindow && e.data?.hoco === 'region') pickHourcastRegion(e.data.region); });
 let listY = 0;
 async function openDay(p, region, day, runId) {
-  D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day;
+  D.p = p; D.region = p === 'manual' ? 'GB' : region; D.day = day; D.hc = null;
   // sit right under the site bar, whatever its height (on iPhones it grows by the status-bar area)
   if (!document.documentElement.classList.contains('oa-lock')) listY = scrollY;
   scrollTo(0, 0);
@@ -754,7 +803,6 @@ let xwrap = null;
 let parked = null;
 function parkMap() {
   stopPlay(); D.tok++;
-  if (D.p === 'hourcast') { if ($('oaLite')) { $('oaLite').remove(); parked = { hourcast: D.run }; } return; }
   if (!D.map) return;
   parked = { run: D.run, center: D.map.getCenter(), zoom: D.map.getZoom() };
   try { D.map.remove(); } catch (e) { }
@@ -762,8 +810,7 @@ function parkMap() {
 }
 async function unparkMap() {
   const p = parked; parked = null;
-  if (!p || D.run !== (p.hourcast || p.run)) return;
-  if (p.hourcast) return showHourcast(p.hourcast);
+  if (!p || D.run !== p.run) return;
   await ensureMap(); if (D.run !== p.run || !D.map) return;
   D.map.jumpTo({ center: p.center, zoom: p.zoom }); D.map.resize();
   if (D.g) D.map.getSource('o').setData(D.g);
@@ -781,13 +828,13 @@ async function openExport() {
   if (!D.run || xwrap) return;
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=3').then(m => m.createDayExport({ map: () => D.p === 'hourcast' ? null : D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.p === 'hourcast' ? null : D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=4').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const hc = D.p === 'hourcast';
     const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
     const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);
     exportPool = D.p === 'manual' ? [] : (await blockRuns(D.p, Date.parse(D.day + 'T00:00:00Z')).catch(() => [])).filter(r => r.id !== run.id).map(asFull);
     // Hourcast: the hour shown on the map above (its address carries the window)
-    let win = null; if (hc) try { win = new URL($('oaLite').contentWindow.location.href).searchParams.get('window'); } catch (e) { }
+    const win = hc && D.hc?.wins[D.hc.idx] ? D.hc.wins[D.hc.idx].validFrom.toDate().toISOString() : null;
     await api.open(D.p === 'manual' ? run : asFull(run), { day: run.lead || 0, window: win, hourcast: hc });
   } catch (e) { console.error(e); toast('Could not open the export'); dayExp = null; }
   finally { btn.disabled = false; }
@@ -825,7 +872,7 @@ async function verify(run) {
     const v = await import('./run-verification.js?v=9');
     const { points } = await v.loadObservations(fromOf(run).getTime(), toOf(run).getTime() + 60000);
     if (D.run !== run) return;
-    const region = box(D.region);
+    const region = box(D.hc ? D.verifyRegion : D.region);
     if (D.p === 'manual') {
       const s = v.verifyOutlook(D.full, region, points);
       const pc = (x) => x == null ? '–' : Math.round(x * 100) + '%';
@@ -839,7 +886,7 @@ async function verify(run) {
       const ratio = o > 0.5 ? f / o : null;
       const verdict = o < 0.5 && f < 3 ? ['good', 'Quiet, as forecast'] : o < 0.5 ? ['high', 'Too high: little lightning'] : ratio > 1.6 ? ['high', 'Too high'] : ratio < 0.6 ? ['low', 'Too low'] : ['good', 'About right'];
       $('oaVerify').innerHTML = `<span class="verdict ${verdict[0]}">${verdict[1]}</span>
-        <div class="stats"><div><b>${f < 1 && f > 0 ? '<1' : Math.round(f)}%</b><small>average chance HOCO gave across ${esc(regionName(D.region))}</small></div><div><b>${o < 1 && o > 0 ? '<1' : Math.round(o)}%</b><small>of ${esc(regionName(D.region))} actually saw lightning within 20 km</small></div></div>
+        <div class="stats"><div><b>${f < 1 && f > 0 ? '<1' : Math.round(f)}%</b><small>average chance HOCO gave across ${esc(regionName(D.hc ? D.verifyRegion : D.region))}</small></div><div><b>${o < 1 && o > 0 ? '<1' : Math.round(o)}%</b><small>of ${esc(regionName(D.hc ? D.verifyRegion : D.region))} actually saw lightning within 20 km</small></div></div>
         <p class="note">Brier score ${s.brier.toFixed(3)} (0 is perfect). Only the area with lightning detection is counted.</p>`;
     }
   } catch (e) { if (D.run === run) $('oaVerify').innerHTML = `<p class="note">Could not check this one: ${esc(e.message)}</p>`; }

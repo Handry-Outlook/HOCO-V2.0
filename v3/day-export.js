@@ -5,6 +5,7 @@ import { initExport } from './export.js?v=24';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
   STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=57';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=4';
+import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
 
 // ---- the full map's helpers, as it defines them (index.html), so the output looks exactly the same
 const BANDS = [{ min: 5, fill: '#9fd8c4' }, { min: 10, fill: '#66c2a4' }, { min: 15, fill: '#b3e05a' }, { min: 20, fill: '#fff200' }, { min: 30, fill: '#ffb327' },
@@ -46,36 +47,6 @@ function peakOf(g) {
     if (c) best = { risk: r, lon: c[0], lat: c[1] }; }
   return best;
 }
-// ---- Hourcast windows, read the way the full map reads them (storm-timing.js), from the public run manifest
-const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
-const ts = (iso) => { const d = new Date(iso); return { toMillis: () => d.getTime(), toDate: () => new Date(d.getTime()) }; };
-const fsVal = (v) => v == null ? null : v.timestampValue ? ts(v.timestampValue) : v.stringValue ?? v.booleanValue ?? (v.integerValue != null ? +v.integerValue
-  : v.doubleValue ?? (v.mapValue ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fsVal(x)])) : v.arrayValue ? (v.arrayValue.values || []).map(fsVal) : null));
-const tfmt = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o });
-const clock = tfmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), zonedClock = tfmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
-const stamp = tfmt({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
-function windowHours(start, end) {
-  const zone = (v) => zonedClock.formatToParts(v).find(p => p.type === 'timeZoneName')?.value;
-  return (zone(start) === zone(end) ? clock.format(start) : zonedClock.format(start)) + '–' + zonedClock.format(end);
-}
-function windowRun(rec, item) {
-  const start = item.validFrom.toDate(), end = ['storm-hour-v2', 'storm-hour-traditional-v1'].includes(rec.timingVersion) ? new Date(item.validTo.toMillis() - 1) : item.validTo.toDate();
-  return { id: rec.sourceRunId + '/' + start.toISOString(), type: 'timing', sourceRunId: rec.sourceRunId, region: rec.region, geojsonUrl: item.geojsonUrl, basis: rec.basis,
-    ...(item.severity ? { severity: item.severity } : {}), createdAt: rec.issuedAt, validFrom: item.validFrom, validTo: item.validTo,
-    windowLabel: windowHours(start, end), windowValidity: stamp.format(start) + ' – ' + stamp.format(end) };
-}
-const manifests = new Map();
-async function hourcastWindows(source) {
-  const id = source?.sourceRunId || source?.id; if (!id) return [];
-  if (!manifests.has(id)) manifests.set(id, fetch(`${FS}/system_stats/storm_timing_run_${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null)
-    .then(d => d?.fields ? fsVal({ mapValue: { fields: d.fields } }) : null).catch(() => { manifests.delete(id); return null; }));
-  const rec = await manifests.get(id);
-  if (!rec || rec.schema !== 1 || !Array.isArray(rec.windows)) return [];
-  return rec.windows.filter(w => w?.validFrom?.toMillis?.() < w?.validTo?.toMillis?.()).sort((a, b) => a.validFrom.toMillis() - b.validFrom.toMillis()).map(w => windowRun(rec, w));
-}
-const jsons = new Map();
-const fetchJson = (url) => { if (!jsons.has(url)) jsons.set(url, fetch(url).then(r => { if (!r.ok) throw Error('Map unavailable'); return r.json(); }).catch(e => { jsons.delete(url); throw e; })); return jsons.get(url); };
-
 function runLabel(run) {
   if (!run) return 'HOCO';
   return LABELS[run.type] || 'HOCO';
