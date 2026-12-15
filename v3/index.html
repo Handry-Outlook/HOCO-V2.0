@@ -1294,8 +1294,12 @@ function postLiteState() {
 // ?export=1 (from the archive's Export menu): open the export dialog once the linked run is on screen
 if (params.get('export') === '1' && (!EMBED || XONLY)) {
   const t0 = Date.now(), iv = setInterval(() => {
-    if (Date.now() - t0 > 45000) { clearInterval(iv); if (XONLY) window.__xonlyFail?.(); return; }
-    if (S.current && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), XONLY ? 300 : 500); }
+    if (Date.now() - t0 > 90000) { clearInterval(iv); if (XONLY) window.__xonlyFail?.(); return; }
+    // wait for the linked run or outlook itself: the latest one can appear first (a forecaster outlook loads
+    // alongside the live list), and exporting then gave today's forecast instead of the archived one
+    const c = S.current, target = !c ? false : wantOutlook ? (c.docId === wantOutlook || String(c.id || '').endsWith(wantOutlook))
+      : wantRun ? (S.timing ? S.archive?.sharedId === wantRun : c.id === wantRun) : true;
+    if (target && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), XONLY ? 300 : 500); }
   }, 400);
 }
 if (XONLY) {   // tell the archive page when the Export window opens and closes
