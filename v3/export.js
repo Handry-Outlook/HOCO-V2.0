@@ -2377,8 +2377,20 @@ export function initExport(deps) {
         b.onclick = () => { if (busy) return; EX.size = b.dataset.size; draw(); };
       });
       $('exLink').onclick = async () => {
-        try { await navigator.clipboard.writeText(location.href); X.toast('Link copied'); }
-        catch { X.toast(location.href); }
+        // a link to THIS run (inside the archive the page address has no run in it, so it opened the latest)
+        const base = new URL('./', location.href);
+        let link = location.href;
+        try {
+          if (manualRun && run.docId) link = new URL(`archive.html?outlook=${encodeURIComponent(run.docId)}`, base).href;
+          else if (run.id && !run.preview) {
+            const u = new URL('map.html', base), timing = run.type === 'timing';
+            u.searchParams.set('region', curReg.id); u.searchParams.set('run', timing ? (run.sourceRunId || run.id) : run.id);
+            if (run.type === 'ai') u.searchParams.set('view', 'ai'); else if (timing) u.searchParams.set('view', 'timing');
+            link = u.href;
+          }
+        } catch { /* keep the page address */ }
+        try { await navigator.clipboard.writeText(link); X.toast('Link copied'); }
+        catch { X.toast(link); }
       };
       $('exEmbed') && ($('exEmbed').onclick = () => { closeDialog(); X.openEmbed(); });
       $('exCancel') && ($('exCancel').onclick = () => abortCtrl?.abort());
