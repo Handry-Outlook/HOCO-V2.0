@@ -763,7 +763,7 @@ async function openExport() {
   if (D.p === 'hourcast') return openExportFrame();
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=1').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=2').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const api = await dayExp, run = D.run.parts ? D.run.parts[0] : D.run;
     exportPool = D.p === 'manual' ? [] : (await blockRuns(D.p, Date.parse(D.day + 'T00:00:00Z')).catch(() => [])).filter(r => r.id !== run.id).map(fullRun);
     await api.open(D.p === 'manual' ? run : fullRun(run), { day: run.lead || 0 });

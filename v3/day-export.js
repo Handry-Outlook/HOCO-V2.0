@@ -55,7 +55,7 @@ function runLabel(run) {
 // made around it (for "All regions"), sevGeo() its severity areas, MANUAL_CATS, toast(msg)
 export function createDayExport(ctx) {
   const S = { region: 'England', current: null, geo: null, day: 0, archive: true, custom: null, obsGeo: null };
-  const O = { run: null, t: null, t0: null, tNow: null, strikeEnd: null, strikeData: null, strikes: false, radar: false, forecast: true, outlines: true };
+  const O = { run: null, t: null, t0: null, tNow: null, strikeEnd: null, strikeData: null, strikes: false, radar: false, forecast: true, outlines: false };   // outlines: the 'forecast as outlines only' option, off
   const X = {
     get map() { return ctx.map(); }, S, REGIONS, BANDS, MANUAL_CATS: ctx.MANUAL_CATS, TYPE_LABEL: LABELS, runLabel, toast: ctx.toast,
     fetchGeo: (run) => ctx.geo(run), peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
