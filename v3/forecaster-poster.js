@@ -58,7 +58,7 @@ function hiddenMap(mapboxgl, width, height) {
     Object.assign(box.style, { position: 'fixed', left: '-10000px', top: '0', width: Math.round(width / ratio) + 'px', height: Math.round(height / ratio) + 'px' });
     document.body.append(box);
     // start already framed on Great Britain: starting on the whole world made the first poster take ~20 s
-    const map = new mapboxgl.Map({ container: box, style: await posterStyle(mapboxgl), bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0 });
+    const map = new mapboxgl.Map({ container: box, style: await posterStyle(mapboxgl), bounds: GB, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: ratio, fadeDuration: 0, projection: 'mercator' });
     map.on('error', (e) => console.warn('Poster map:', e.error?.message || e));   // the style has a layer it warns about
     await new Promise((ok, fail) => { if (map.isStyleLoaded()) ok(); else map.once('style.load', ok); setTimeout(() => fail(Error('the map style did not load — check the connection and try again')), 120000); });
     map.addSource('o', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });

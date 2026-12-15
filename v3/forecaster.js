@@ -7,7 +7,7 @@ import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, add
 import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
-import { renderPoster } from "./forecaster-poster.js?v=12";
+import { renderPoster } from "./forecaster-poster.js?v=13";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
@@ -67,7 +67,8 @@ const S = {
 
 // ---------------------------------------------------------------- map and drawing
 const map = new mapboxgl.Map({ container: 'fdMap', style: document.documentElement.dataset.theme === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11',
-  center: [-3, 54.3], zoom: 4.9, attributionControl: true, preserveDrawingBuffer: true });
+  center: [-3, 54.3], zoom: 4.9, attributionControl: true, preserveDrawingBuffer: true, projection: 'mercator', dragRotate: false, pitchWithRotate: false, touchPitch: false });   // flat, like the full map
+map.touchZoomRotate.disableRotation();
 map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
 const colour = ['coalesce', ['get', 'user_color'], '#94a3b8'];
 const isSev = ['==', ['get', 'user_rank'], 0];
@@ -101,6 +102,14 @@ map.on('load', () => {
   map.addLayer({ id: 'prev-line', type: 'line', source: 'prev', paint: { 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.9 } });
   map.addSource('strikes', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'strikes', type: 'circle', source: 'strikes', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.4, 8, 3], 'circle-color': '#ffd400', 'circle-stroke-color': '#3d2c00', 'circle-stroke-width': 0.4 } });
+  // coasts and borders over everything coloured, so the land is always clear while drawing
+  const dark = document.documentElement.dataset.theme === 'dark', edge = dark ? 'rgba(236,241,248,0.8)' : 'rgba(18,28,44,0.85)';
+  map.addSource('fd-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
+  const sym = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+  map.addLayer({ id: 'fd-coast', type: 'line', source: 'fd-ref', 'source-layer': 'water', layout: { 'line-join': 'round' },
+    paint: { 'line-color': edge, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 6, 0.9, 9, 1.4] } }, sym);
+  map.addLayer({ id: 'fd-borders', type: 'line', source: 'fd-ref', 'source-layer': 'admin', filter: ['all', ['<=', ['get', 'admin_level'], 1], ['!=', ['get', 'maritime'], true], ['!=', ['get', 'maritime'], 'true']],
+    layout: { 'line-join': 'round' }, paint: { 'line-color': edge, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.3] } }, sym);
   map.addSource('freehand', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'freehand', type: 'line', source: 'freehand', paint: { 'line-color': '#2f5fe0', 'line-width': 2.5 } });
   setTool(S.tool);

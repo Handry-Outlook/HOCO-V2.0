@@ -2,7 +2,7 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
-import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
+import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import {
   drawSeverityOnCanvas,
   formatHazards,
@@ -2151,12 +2151,14 @@ export function initExport(deps) {
         ? `<div class="exregions">${info.entries.map((e) => `<span class="exchip">${esc(e.region.name)}${e.pendingTiming ? '…' : ''}</span>`).join('')}</div>`
         : '';
 
+      if (!X.map && EX.extent === 'current') EX.extent = 'region';   // a page without its own map (archive Hourcast)
+      const onScreen = X.map ? ['current', 'Current view', 'On screen'] : ['current', 'Current view', 'Not on this page', true];
       const areaOpts = info.manualUK ? [
-        ['current', 'Current view', 'On screen'],
+        onScreen,
         ['region', curReg.name, 'Region only'],
         ['all', 'Whole UK', 'England + Scotland'],
       ] : [
-        ['current', 'Current view', 'On screen'],
+        onScreen,
         ['region', 'Entire region', curReg.name],
         ['all', 'All regions', canAll ? `${info.entries.length} regions` : 'Only 1 region', !canAll],
       ];

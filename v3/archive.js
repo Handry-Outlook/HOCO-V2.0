@@ -6,9 +6,9 @@
 // Both open the same day page: the map with the lightning and radar that followed (time slider), the
 // facts, every run or version issued for that day, the discussion and how the forecast verified.
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
-import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
+import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import { nearestPlace } from './places.js?v=1';
-import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, syncSeverityLayers } from './severity.js?v=4';
+import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const MODE = document.body.dataset.mode || 'archive';
@@ -410,14 +410,17 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=56');
+const obsHelpers = () => obs ??= import('./extras.js?v=57');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
 
 function ensureMap() {
   if (D.ready) return D.ready;
-  D.map = new mapboxgl.Map({ container: 'oaMap', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-8.6, 49.7], [2.1, 59.2]], attributionControl: false, preserveDrawingBuffer: true });   // Export can use "Current view"
+  // flat (the v11 styles are a 3D globe by default) and no tilting or turning, like the full map
+  D.map = new mapboxgl.Map({ container: 'oaMap', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-8.6, 49.7], [2.1, 59.2]], attributionControl: false,
+    preserveDrawingBuffer: true, projection: 'mercator', dragRotate: false, pitchWithRotate: false, touchPitch: false });   // preserveDrawingBuffer: Export can use "Current view"
+  D.map.touchZoomRotate.disableRotation();
   D.map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
   D.ro ??= new ResizeObserver(() => D.map?.resize()); D.ro.observe($('oaMap'));
@@ -427,15 +430,31 @@ function ensureMap() {
     m.addSource('o', { type: 'geojson', data: EMPTY });
     m.addLayer({ id: 'o-fill', type: 'fill', source: 'o', filter: isPoly, paint: { 'fill-color': FILL, 'fill-opacity': opacity() } }, label);
     m.addLayer({ id: 'o-line', type: 'line', source: 'o', filter: isPoly, layout: { 'line-join': 'round' }, paint: { 'line-color': FILL, 'line-width': 1.4, 'line-opacity': lineOpacity() } }, label);
+    // coasts and borders drawn dark over the colours, as on the full map, so the land stays readable
+    m.addSource('o-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
+    m.addLayer({ id: 'o-coast', type: 'line', source: 'o-ref', 'source-layer': 'water', layout: { 'line-join': 'round' },
+      paint: { 'line-color': 'rgba(18,28,44,0.85)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 6, 0.9, 9, 1.4] } }, label);
+    m.addLayer({ id: 'o-borders', type: 'line', source: 'o-ref', 'source-layer': 'admin', filter: ['all', ['<=', ['get', 'admin_level'], 1], ['!=', ['get', 'maritime'], true], ['!=', ['get', 'maritime'], 'true']],
+      layout: { 'line-join': 'round' }, paint: { 'line-color': 'rgba(18,28,44,0.85)', 'line-width': ['match', ['get', 'admin_level'], 0, ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 1.6], ['interpolate', ['linear'], ['zoom'], 3, 0.5, 8, 1.1]],
+        'line-dasharray': ['match', ['get', 'admin_level'], 0, ['literal', [1, 0]], ['literal', [3, 2]]] } }, label);
     m.addLayer({ id: 'o-sev', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'manual_severe'], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.4, 8, 4] } });
     m.on('moveend', () => { if ($('oaLayRadar').checked) drawRadar(); });
-    const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
-    m.on('mousemove', 'o-fill', (e) => {
-      const pr = e.features.reduce((a, f) => riskOf(f.properties) > riskOf(a.properties) ? f : a).properties;
-      const c = MANUAL_CATS[pr.m_rank];
-      pop.setLngLat(e.lngLat).setHTML(c ? `<b>${c.title}</b>${c.text}` : `<b>${Math.round(riskOf(pr))}%+</b>chance of lightning within 20 km`).addTo(m);
-    });
-    m.on('mouseleave', 'o-fill', () => pop.remove());
+    // Hover (or tap): the chance or category there, and the severe level with its hazards where there is one
+    const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: '260px' });
+    const probe = (e) => {
+      const feats = $('oaLayOutlook').checked ? m.queryRenderedFeatures(e.point, { layers: ['o-fill'] }) : [];
+      const sev = D.sev && $('oaLaySevere').checked ? severityAt(D.sev, e.lngLat.lng, e.lngLat.lat) : null;
+      if (!feats.length && !sev) { pop.remove(); return; }
+      let html = '';
+      if (feats.length) {
+        const pr = feats.reduce((a, f) => riskOf(f.properties) > riskOf(a.properties) ? f : a).properties, c = MANUAL_CATS[pr.m_rank];
+        html = c ? `<b>${c.title}</b>${c.text}` : `<b>${Math.round(riskOf(pr))}%+</b>chance of lightning within 20 km`;
+      }
+      if (sev) html += `<span class="oa-popsev" style="--sc:${sev.color}"><b>${esc(SEVERITY_LEVELS[sev.level].title)}</b>${sev.hazards?.length ? esc(formatHazards(sev.hazards, sev.level).join(' · ')) : ''}</span>`;
+      pop.setLngLat(e.lngLat).setHTML(html).addTo(m);
+    };
+    m.on('mousemove', probe); m.on('click', probe);
+    m.getCanvas().addEventListener('mouseleave', () => pop.remove());
     ok();
   }));
   return D.ready;
@@ -760,13 +779,16 @@ const fullRun = (r) => ({ ...r, type: r.product === 'ai' ? 'ai' : 'automated', s
 const exportGeo = (r) => r.type === 'outlook' ? manual.geo(r) : autoGeo(r).then(x => x.full);
 async function openExport() {
   if (!D.run || xwrap) return;
-  if (D.p === 'hourcast') return openExportFrame();
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=2').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
-    const api = await dayExp, run = D.run.parts ? D.run.parts[0] : D.run;
-    exportPool = D.p === 'manual' ? [] : (await blockRuns(D.p, Date.parse(D.day + 'T00:00:00Z')).catch(() => [])).filter(r => r.id !== run.id).map(fullRun);
-    await api.open(D.p === 'manual' ? run : fullRun(run), { day: run.lead || 0 });
+    dayExp ??= import('./day-export.js?v=3').then(m => m.createDayExport({ map: () => D.p === 'hourcast' ? null : D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.p === 'hourcast' ? null : D.sev, MANUAL_CATS, toast }));
+    const hc = D.p === 'hourcast';
+    const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
+    const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);
+    exportPool = D.p === 'manual' ? [] : (await blockRuns(D.p, Date.parse(D.day + 'T00:00:00Z')).catch(() => [])).filter(r => r.id !== run.id).map(asFull);
+    // Hourcast: the hour shown on the map above (its address carries the window)
+    let win = null; if (hc) try { win = new URL($('oaLite').contentWindow.location.href).searchParams.get('window'); } catch (e) { }
+    await api.open(D.p === 'manual' ? run : asFull(run), { day: run.lead || 0, window: win, hourcast: hc });
   } catch (e) { console.error(e); toast('Could not open the export'); dayExp = null; }
   finally { btn.disabled = false; }
 }

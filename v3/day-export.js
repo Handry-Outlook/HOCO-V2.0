@@ -1,9 +1,9 @@
 // The full map's Export window, run straight on the Archive / Forecasts day page: same dialog, same charts,
 // posters, GIFs, videos and KML (export.js), but fed from the day page's own data instead of loading the whole
 // HOCO map in the background (which was slow, heavy on phones, and could pick up the latest forecast instead).
-import { initExport } from './export.js?v=23';
+import { initExport } from './export.js?v=24';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
-  STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=56';
+  STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=57';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=4';
 
 // ---- the full map's helpers, as it defines them (index.html), so the output looks exactly the same
@@ -46,6 +46,36 @@ function peakOf(g) {
     if (c) best = { risk: r, lon: c[0], lat: c[1] }; }
   return best;
 }
+// ---- Hourcast windows, read the way the full map reads them (storm-timing.js), from the public run manifest
+const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
+const ts = (iso) => { const d = new Date(iso); return { toMillis: () => d.getTime(), toDate: () => new Date(d.getTime()) }; };
+const fsVal = (v) => v == null ? null : v.timestampValue ? ts(v.timestampValue) : v.stringValue ?? v.booleanValue ?? (v.integerValue != null ? +v.integerValue
+  : v.doubleValue ?? (v.mapValue ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fsVal(x)])) : v.arrayValue ? (v.arrayValue.values || []).map(fsVal) : null));
+const tfmt = (o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o });
+const clock = tfmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), zonedClock = tfmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+const stamp = tfmt({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+function windowHours(start, end) {
+  const zone = (v) => zonedClock.formatToParts(v).find(p => p.type === 'timeZoneName')?.value;
+  return (zone(start) === zone(end) ? clock.format(start) : zonedClock.format(start)) + '–' + zonedClock.format(end);
+}
+function windowRun(rec, item) {
+  const start = item.validFrom.toDate(), end = ['storm-hour-v2', 'storm-hour-traditional-v1'].includes(rec.timingVersion) ? new Date(item.validTo.toMillis() - 1) : item.validTo.toDate();
+  return { id: rec.sourceRunId + '/' + start.toISOString(), type: 'timing', sourceRunId: rec.sourceRunId, region: rec.region, geojsonUrl: item.geojsonUrl, basis: rec.basis,
+    ...(item.severity ? { severity: item.severity } : {}), createdAt: rec.issuedAt, validFrom: item.validFrom, validTo: item.validTo,
+    windowLabel: windowHours(start, end), windowValidity: stamp.format(start) + ' – ' + stamp.format(end) };
+}
+const manifests = new Map();
+async function hourcastWindows(source) {
+  const id = source?.sourceRunId || source?.id; if (!id) return [];
+  if (!manifests.has(id)) manifests.set(id, fetch(`${FS}/system_stats/storm_timing_run_${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null)
+    .then(d => d?.fields ? fsVal({ mapValue: { fields: d.fields } }) : null).catch(() => { manifests.delete(id); return null; }));
+  const rec = await manifests.get(id);
+  if (!rec || rec.schema !== 1 || !Array.isArray(rec.windows)) return [];
+  return rec.windows.filter(w => w?.validFrom?.toMillis?.() < w?.validTo?.toMillis?.()).sort((a, b) => a.validFrom.toMillis() - b.validFrom.toMillis()).map(w => windowRun(rec, w));
+}
+const jsons = new Map();
+const fetchJson = (url) => { if (!jsons.has(url)) jsons.set(url, fetch(url).then(r => { if (!r.ok) throw Error('Map unavailable'); return r.json(); }).catch(e => { jsons.delete(url); throw e; })); return jsons.get(url); };
+
 function runLabel(run) {
   if (!run) return 'HOCO';
   return LABELS[run.type] || 'HOCO';
@@ -58,11 +88,11 @@ export function createDayExport(ctx) {
   const O = { run: null, t: null, t0: null, tNow: null, strikeEnd: null, strikeData: null, strikes: false, radar: false, forecast: true, outlines: false };   // outlines: the 'forecast as outlines only' option, off
   const X = {
     get map() { return ctx.map(); }, S, REGIONS, BANDS, MANUAL_CATS: ctx.MANUAL_CATS, TYPE_LABEL: LABELS, runLabel, toast: ctx.toast,
-    fetchGeo: (run) => ctx.geo(run), peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
+    fetchGeo: (run) => run?.type === 'timing' ? fetchJson(run.geojsonUrl) : ctx.geo(run), peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns: () => ctx.pool(S.current) || [], regionMatches, hidden: () => false, dateKey,
     styleUrl: () => 'mapbox://styles/mapbox/light-v11', fillColor, fillOp, outlineColor: () => 'rgba(18,28,44,0.8)', mapIsDark: () => false,
     SPREAD_BANDS: [], decodeSpread: () => null, spreadMap: null, spreadGrid: () => null, spreadActive: () => false,
-    hourcastWindows: null, radarOpacity: () => 0.85, colorExpr, openEmbed: null, outlines: () => true,
+    hourcastWindows, radarOpacity: () => 0.85, colorExpr, openEmbed: null, outlines: () => true,
   };
   const Exp = initExport({
     X, O, setLayer: (k, on) => { O[k] = on; if (k === 'strikes' && on) O.strikeData = null; },
@@ -72,8 +102,13 @@ export function createDayExport(ctx) {
     getSeverityGeo: () => ctx.sevGeo?.() || null, severityOn: () => true, fetchSeverityGeo, runMaxSeverity,
   });
   return {
-    async open(run, { day = 0 } = {}) {
-      const g = await ctx.geo(run);
+    // Hourcast: run is the automatic run behind it, window the start (ISO) of the hour to export
+    async open(run, { day = 0, window = null, hourcast = false } = {}) {
+      if (hourcast) {
+        const wins = await hourcastWindows(run); if (!wins.length) throw Error('No Hourcast windows for this run');
+        run = wins.find(w => w.validFrom.toDate().toISOString() === window) || wins[0];
+      }
+      const g = await X.fetchGeo(run);
       const st = startOf(run)?.getTime(), en = endOf(run)?.getTime();
       Object.assign(S, { region: run.region === 'GB' ? 'England' : run.region, current: run, geo: g, day });
       // lightning and radar for this run's own period (up to now), not the live timeline
