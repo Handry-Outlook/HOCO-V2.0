@@ -152,3 +152,6 @@
 .oa-layers.only-fc .oa-obs{display:none}
 @media (max-width:640px){.oa-opac input[type=range]{width:64px}}
 .oa-layers{flex-wrap:wrap;row-gap:8px;max-width:calc(100% - 28px);box-sizing:border-box}
+/* before the script measures it: the note and zoom buttons go under the layers bar */
+.oa-layers:not(.hidden)+.oa-future{top:66px}
+.oa-mapwrap:has(.oa-layers:not(.hidden)) .mapboxgl-ctrl-top-right{top:56px}
