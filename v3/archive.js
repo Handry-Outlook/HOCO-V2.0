@@ -441,7 +441,7 @@ function ensureMap() {
     m.addLayer({ id: 'o-sev', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'manual_severe'], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.4, 8, 4] } });
     m.on('moveend', () => { if ($('oaLayRadar').checked) drawRadar(); });
     // Hover (or tap): the chance or category there, and the severe level with its hazards where there is one
-    const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: '260px' });
+    const pop = D.pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: '260px' });
     const probe = (e) => {
       const feats = $('oaLayOutlook').checked ? m.queryRenderedFeatures(e.point, { layers: ['o-fill'] }) : [];
       const sev = D.sev && $('oaLaySevere').checked ? severityAt(D.sev, e.lngLat.lng, e.lngLat.lat) : null;
@@ -572,7 +572,7 @@ const shareUrl = () => { if (D.p === 'manual') return new URL(`archive.html?outl
 const leadText = (r) => r.lead === 0 ? 'same day' : r.lead === 1 ? 'the day before' : `${r.lead} days before`;
 
 async function showVersion(run) {
-  stopPlay(); D.run = run; D.strikes = null; D.count = null; D.tok++;
+  D.pop?.remove(); stopPlay(); D.run = run; D.strikes = null; D.count = null; D.tok++;
   const manualRun = D.p === 'manual', n = D.versions.length;
   syncRuns(run);
   $('oaOpen').href = linkFor(run);
@@ -679,7 +679,7 @@ async function showHourcast(run) {
 async function hcSelect(i, playing = false) {
   const hc = D.hc; if (!hc || !hc.wins[i]) return;
   if (!playing) stopPlay();
-  hc.idx = i; const w = hc.wins[i], my = ++hc.tok;
+  hc.idx = i; const w = hc.wins[i], my = ++hc.tok; D.pop?.remove();
   $('oaSlider').value = i; updateTimeUi();
   D.t0 = w.validFrom.toMillis(); D.t1 = Math.min(w.validTo.toMillis(), Math.floor(Date.now() / STEP) * STEP); D.t = D.t1; D.strikes = null; D.count = null;
   let g;
