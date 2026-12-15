@@ -532,6 +532,8 @@ async function showVersion(run) {
   $('oaLayers').classList.remove('hidden'); $('oaLayers').classList.toggle('only-fc', !started);   // before it starts: forecast and opacity only
   $('oaFuture').classList.toggle('hidden', started);
   if (!started) $('oaFuture').textContent = `Starts ${when(fromOf(run))}. Lightning and radar show here once it begins.`;
+  // under the layers bar (forecast and opacity stay usable), not on top of it
+  { const L = $('oaLayers'); $('oaFuture').style.top = started ? '' : (L.offsetTop + L.offsetHeight + 8) + 'px'; }
   redrawObs();
   renderVerifyIntro(run);
 }
