@@ -230,7 +230,7 @@ export function strikeLayer(id) {
     'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, ['match', ['get', 'c'], 0, 3.6, 2.4], 9, ['match', ['get', 'c'], 0, 6.5, 4.5]],
     'circle-stroke-color': '#1a1205', 'circle-stroke-width': ['match', ['get', 'c'], 0, 0.9, 0.4], 'circle-opacity': ['match', ['get', 'c'], 4, 0.75, 0.95] } };
 }
-export { loadStrikes, frameOf, STRIKE_CLASSES, RADAR_STEP };
+export { loadStrikes, frameOf, STRIKE_CLASSES, RADAR_STEP, OPERATIONAL };
 function removeStrikes() { const map = X.map; strikePopup?.remove(); if (map.getLayer('strikes')) map.removeLayer('strikes'); if (map.getSource('strikes')) map.removeSource('strikes'); }
 let strikePopup = null;
 function strikeClick(e) {

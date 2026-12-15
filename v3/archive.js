@@ -410,14 +410,14 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=55');
+const obsHelpers = () => obs ??= import('./extras.js?v=56');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
 
 function ensureMap() {
   if (D.ready) return D.ready;
-  D.map = new mapboxgl.Map({ container: 'oaMap', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-8.6, 49.7], [2.1, 59.2]], attributionControl: false });
+  D.map = new mapboxgl.Map({ container: 'oaMap', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-8.6, 49.7], [2.1, 59.2]], attributionControl: false, preserveDrawingBuffer: true });   // Export can use "Current view"
   D.map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
   D.ro ??= new ResizeObserver(() => D.map?.resize()); D.ro.observe($('oaMap'));
@@ -752,8 +752,25 @@ async function unparkMap() {
   setOutlookVisible(); redrawObs();
 }
 function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; unparkMap(); } }
-function openExport() {
+// Forecaster, Automatic and AI HOCO: the full map's Export window runs right here, on this page's own data
+// (no second map loading behind it). Hourcast still uses the full map, which draws its hour windows.
+let dayExp = null, exportPool = [];
+const fullRun = (r) => ({ ...r, type: r.product === 'ai' ? 'ai' : 'automated', status: 'completed',
+  geojsonUrl: `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(r.path)}?alt=media` });
+const exportGeo = (r) => r.type === 'outlook' ? manual.geo(r) : autoGeo(r).then(x => x.full);
+async function openExport() {
   if (!D.run || xwrap) return;
+  if (D.p === 'hourcast') return openExportFrame();
+  const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
+  try {
+    dayExp ??= import('./day-export.js?v=1').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    const api = await dayExp, run = D.run.parts ? D.run.parts[0] : D.run;
+    exportPool = D.p === 'manual' ? [] : (await blockRuns(D.p, Date.parse(D.day + 'T00:00:00Z')).catch(() => [])).filter(r => r.id !== run.id).map(fullRun);
+    await api.open(D.p === 'manual' ? run : fullRun(run), { day: run.lead || 0 });
+  } catch (e) { console.error(e); toast('Could not open the export'); dayExp = null; }
+  finally { btn.disabled = false; }
+}
+function openExportFrame() {
   const u = new URL(linkFor(D.run));
   if (D.p === 'manual') u.searchParams.set('view', 'manual');
   ['embed', 'xonly', 'export'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('theme', 'light');
