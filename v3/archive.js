@@ -359,7 +359,7 @@ function ensureMap() {
   D.map = new mapboxgl.Map({ container: 'oaMap', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-8.6, 49.7], [2.1, 59.2]], attributionControl: false });
   D.map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-  new ResizeObserver(() => D.map.resize()).observe($('oaMap'));
+  D.ro ??= new ResizeObserver(() => D.map?.resize()); D.ro.observe($('oaMap'));
   D.ready = new Promise(ok => D.map.on('load', () => {
     const m = D.map, label = m.getStyle().layers.find(l => l.type === 'symbol')?.id;
     m.addSource('o', { type: 'geojson', data: EMPTY });
@@ -378,7 +378,7 @@ function ensureMap() {
   }));
   return D.ready;
 }
-function setOutlookVisible() { const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
+function setOutlookVisible() { if (!D.map) return; const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
 const fromOf = (r) => r.validFrom?.toDate ? r.validFrom.toDate() : r.validFrom;
 const toOf = (r) => r.validTo?.toDate ? r.validTo.toDate() : r.validTo;
 function setupTime() {
@@ -393,9 +393,11 @@ function updateTimeUi() { $('oaTLabel').textContent = D.t1 <= D.t0 ? 'Not starte
 const strikeText = () => D.count == null ? '' : `${D.count.toLocaleString()} strikes · newest gold`;
 async function drawStrikes() {
   const m = D.map, on = $('oaLayStrikes').checked && D.t1 > D.t0;
+  if (!m) return;
   if (!on) { m.getSource('strikes')?.setData(EMPTY); D.count = null; $('oaTInfo').textContent = ''; return; }
   const h = await obsHelpers(), tok = D.tok;
   if (!D.strikes) { $('oaTInfo').textContent = 'Loading lightning…'; D.strikes = await h.loadStrikes(D.t0, D.t1); if (tok !== D.tok) return; }
+  if (m !== D.map) return;
   const g = h.strikeFeatures(D.strikes, D.t, D.t0);
   if (!m.getSource('strikes')) { m.addSource('strikes', { type: 'geojson', data: g }); m.addLayer(h.strikeLayer('strikes'), 'o-sev'); }
   else m.getSource('strikes').setData(g);
@@ -403,12 +405,13 @@ async function drawStrikes() {
 }
 async function drawRadar() {
   const m = D.map, h = await obsHelpers();
+  if (!m || m !== D.map) return;
   if (!$('oaLayRadar').checked || D.t1 <= D.t0) { if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'none'); return; }
   if (!D.radar) { D.radar = h.newRadarState('oa-radar'); D.radar.add = (coords, map, s) => h.addCanvasRadar(coords, map, s, map.getLayer('o-line') ? 'o-line' : undefined, 0.8); }
   if (m.getLayer('oa-radar')) m.setLayoutProperty('oa-radar', 'visibility', 'visible');
   await h.paintRadar(m, D.radar, Math.min(D.t, D.t1 - STEP), !!D.playing, (msg) => { $('oaTInfo').textContent = msg || strikeText(); });
 }
-async function redrawObs() { if (!D.run) return; timeVisible(); await Promise.all([drawStrikes(), drawRadar()]); }
+async function redrawObs() { if (!D.run || !D.map) return; timeVisible(); await Promise.all([drawStrikes(), drawRadar()]); }
 $('oaSlider').oninput = (e) => { stopPlay(); D.t = D.t0 + +e.target.value * STEP; updateTimeUi(); redrawObs(); };
 function stopPlay() { if (!D.playing) return; clearInterval(D.playing); D.playing = null; $('oaPlay').innerHTML = icon('i-play', 18); $('oaPlay').setAttribute('aria-label', 'Play'); }
 $('oaPlay').onclick = () => {
@@ -613,9 +616,30 @@ function syncRuns(run) {
 // The full HOCO map's own Export window (same images, GIF, video, KML, poster), shown over this page:
 // the map loads this run in a hidden frame and opens only that window.
 let xwrap = null;
-function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; } }
+// The Export window is a whole second map, so while it is open this page lets go of its own map
+// (two maps and a day of lightning at once is more than many phones can hold) and rebuilds it afterwards.
+let parked = null;
+function parkMap() {
+  stopPlay(); D.tok++;
+  if (D.p === 'hourcast') { if ($('oaLite')) { $('oaLite').remove(); parked = { hourcast: D.run }; } return; }
+  if (!D.map) return;
+  parked = { run: D.run, center: D.map.getCenter(), zoom: D.map.getZoom() };
+  try { D.map.remove(); } catch (e) { }
+  D.map = null; D.ready = null; D.radar = null;
+}
+async function unparkMap() {
+  const p = parked; parked = null;
+  if (!p || D.run !== (p.hourcast || p.run)) return;
+  if (p.hourcast) return showHourcast(p.hourcast);
+  await ensureMap(); if (D.run !== p.run || !D.map) return;
+  D.map.jumpTo({ center: p.center, zoom: p.zoom }); D.map.resize();
+  if (D.g) D.map.getSource('o').setData(D.g);
+  setOutlookVisible(); redrawObs();
+}
+function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; unparkMap(); } }
 function openExport() {
   if (!D.run || xwrap) return;
+  parkMap();
   const u = new URL(linkFor(D.run));
   if (D.p === 'manual') u.searchParams.set('view', 'manual');
   ['embed', 'xonly', 'export'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('theme', 'light');
