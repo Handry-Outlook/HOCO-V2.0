@@ -103,11 +103,11 @@ map.on('load', () => {
   map.addSource('strikes', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'strikes', type: 'circle', source: 'strikes', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.4, 8, 3], 'circle-color': '#ffd400', 'circle-stroke-color': '#3d2c00', 'circle-stroke-width': 0.4 } });
   // coasts and borders over everything coloured, so the land is always clear while drawing
-  const dark = document.documentElement.dataset.theme === 'dark', edge = dark ? 'rgba(236,241,248,0.8)' : 'rgba(18,28,44,0.85)';
+  const dark = document.documentElement.dataset.theme === 'dark', edge = dark ? 'rgba(236,241,248,0.8)' : 'rgba(10,14,22,0.92)';
   map.addSource('fd-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
   const sym = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
   map.addLayer({ id: 'fd-coast', type: 'line', source: 'fd-ref', 'source-layer': 'water', layout: { 'line-join': 'round' },
-    paint: { 'line-color': edge, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 6, 0.9, 9, 1.4] } }, sym);
+    paint: { 'line-color': edge, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 6, 1.2, 9, 1.7] } }, sym);
   map.addLayer({ id: 'fd-borders', type: 'line', source: 'fd-ref', 'source-layer': 'admin', filter: ['all', ['<=', ['get', 'admin_level'], 1], ['!=', ['get', 'maritime'], true], ['!=', ['get', 'maritime'], 'true']],
     layout: { 'line-join': 'round' }, paint: { 'line-color': edge, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.3] } }, sym);
   map.addSource('freehand', { type: 'geojson', data: EMPTY });
