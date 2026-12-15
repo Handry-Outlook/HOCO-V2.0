@@ -145,3 +145,9 @@
   .oa-sheet .oa-btn.primary{width:auto;padding:0 12px}
   .oa-sheet .oa-btn.toggle{padding:0 10px}
 }
+
+/* forecast opacity (day page) */
+.oa-layers .oa-opac{gap:6px;color:var(--muted,#64748b)}
+.oa-opac input[type=range]{width:96px;accent-color:#1a2a44;margin:0}
+.oa-layers.only-fc .oa-obs{display:none}
+@media (max-width:640px){.oa-opac input[type=range]{width:64px}}

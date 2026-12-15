@@ -397,8 +397,8 @@ function ensureMap() {
   D.ready = new Promise(ok => D.map.on('load', () => {
     const m = D.map, label = m.getStyle().layers.find(l => l.type === 'symbol')?.id;
     m.addSource('o', { type: 'geojson', data: EMPTY });
-    m.addLayer({ id: 'o-fill', type: 'fill', source: 'o', filter: isPoly, paint: { 'fill-color': FILL, 'fill-opacity': 0.55 } }, label);
-    m.addLayer({ id: 'o-line', type: 'line', source: 'o', filter: isPoly, layout: { 'line-join': 'round' }, paint: { 'line-color': FILL, 'line-width': 1.4 } }, label);
+    m.addLayer({ id: 'o-fill', type: 'fill', source: 'o', filter: isPoly, paint: { 'fill-color': FILL, 'fill-opacity': opacity() } }, label);
+    m.addLayer({ id: 'o-line', type: 'line', source: 'o', filter: isPoly, layout: { 'line-join': 'round' }, paint: { 'line-color': FILL, 'line-width': 1.4, 'line-opacity': lineOpacity() } }, label);
     m.addLayer({ id: 'o-sev', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'manual_severe'], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.4, 8, 4] } });
     m.on('moveend', () => { if ($('oaLayRadar').checked) drawRadar(); });
     const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
@@ -412,6 +412,13 @@ function ensureMap() {
   }));
   return D.ready;
 }
+// Forecast opacity: the slider in the layers bar, remembered on this device
+const opacity = () => +$('oaOpacity').value / 100, lineOpacity = () => Math.min(1, opacity() / 0.55);
+try { const v = +localStorage.getItem('hocoDayOpacity'); if (v >= 10 && v <= 100) $('oaOpacity').value = v; } catch (e) { }
+$('oaOpacity').oninput = () => {
+  if (D.map?.getLayer('o-fill')) { D.map.setPaintProperty('o-fill', 'fill-opacity', opacity()); D.map.setPaintProperty('o-line', 'line-opacity', lineOpacity()); }
+  try { localStorage.setItem('hocoDayOpacity', $('oaOpacity').value); } catch (e) { }
+};
 function setOutlookVisible() { if (!D.map) return; const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
 const fromOf = (r) => r.validFrom?.toDate ? r.validFrom.toDate() : r.validFrom;
 const toOf = (r) => r.validTo?.toDate ? r.validTo.toDate() : r.validTo;
@@ -522,7 +529,7 @@ async function showVersion(run) {
   if (D.radar) D.radar.key = '';
   setupTime();
   const started = fromOf(run).getTime() <= Date.now();
-  $('oaLayers').classList.toggle('hidden', !started);
+  $('oaLayers').classList.remove('hidden'); $('oaLayers').classList.toggle('only-fc', !started);   // before it starts: forecast and opacity only
   $('oaFuture').classList.toggle('hidden', started);
   if (!started) $('oaFuture').textContent = `Starts ${when(fromOf(run))}. Lightning and radar show here once it begins.`;
   redrawObs();
