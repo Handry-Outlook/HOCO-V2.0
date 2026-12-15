@@ -106,21 +106,35 @@ function mapPath(f, id) {
   } catch (e) { }
   return `forecasts/${id}.geojson`;
 }
-function toRun(d, product) {
+// a time field as a Date, whatever form it was saved in (timestamp, ISO text, "dd/mm/yyyy HH:MM"); null if unreadable
+const asTime = (v) => { if (v == null || v === '') return null; const d = hocoTime(typeof v === 'string' ? v : '') || new Date(v); return isFinite(d.getTime()) ? d : null; };
+// One odd document (older runs saved times differently) used to throw here and empty the whole list for
+// every day around it: read each run on its own and skip the ones that can't be read.
+function toRun(d, product) { try { return readRun(d, product); } catch (e) { return null; } }
+function readRun(d, product) {
   const id = d.name.split('/').pop(), f = Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)]));
   // Runs before late June 2026 (before Scotland had its own) have older ids and only a map link, no map path
   const m = /^(?:AI-)?AUTO-(\d+)(?:-(.+?))?(?:-Day(\d)-\d+)?$/.exec(id); if (!m || (f.status && f.status !== 'completed') || f.cancelled === true) return null;
   if (product === 'hourcast' && f.stormHour !== true) return null;
-  const made = f.createdAt ? new Date(f.createdAt) : new Date(+m[1]);
-  const from = f.validFrom ? new Date(f.validFrom) : hocoTime(f.startTime), to = f.validTo ? new Date(f.validTo) : hocoTime(f.endTime);
+  const made = asTime(f.createdAt) || asTime(+m[1]); if (!made) return null;
+  const from = asTime(f.validFrom) || hocoTime(f.startTime), to = asTime(f.validTo) || hocoTime(f.endTime);
   const day = from ? ukDay(from) : addDay(ukDay(made), +(m[3] || 0));
   const lead = m[3] != null ? +m[3] : Math.max(0, Math.round((Date.parse(day) - Date.parse(ukDay(made))) / 864e5));
   return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: mapPath(f, id), hourPeak: f.stormHourPeak };
 }
 // every run made for one day (up to two days ahead), oldest first
+// Runs are listed a week at a time and shared, so a page of thumbnails makes a few queries, not one per card.
+const runBlocks = new Map(), BLOCK = 7 * 864e5;
+function blockRuns(product, t) {
+  const b = Math.floor(t / BLOCK), key = `${product}|${b}`;
+  if (!runBlocks.has(key)) runBlocks.set(key, listRuns(product, b * BLOCK - 2 * 864e5 - 2 * 3600e3, (b + 1) * BLOCK + 864e5 + 2 * 3600e3)
+    .catch(e => { runBlocks.delete(key); throw e; }));
+  if ((b + 1) * BLOCK + 2 * 864e5 > Date.now()) setTimeout(() => runBlocks.delete(key), 5 * 60000);   // recent: new runs still arrive
+  return runBlocks.get(key);
+}
 async function runsForDay(product, region, day) {
   const t1 = Date.parse(day + 'T00:00:00Z');
-  const runs = await listRuns(product, t1 - 2 * 864e5 - 2 * 3600e3, t1 + 864e5 + 2 * 3600e3);
+  const runs = await blockRuns(product, t1);
   return runs.filter(r => r.region === region && r.day === day).sort((a, b) => a.createdAt - b.createdAt);
 }
 // The run that represents a day: for past days the first one made on the day itself (it covers the whole
