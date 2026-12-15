@@ -394,6 +394,7 @@ function ensureMap() {
   D.map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   D.map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
   D.ro ??= new ResizeObserver(() => D.map?.resize()); D.ro.observe($('oaMap'));
+  placeUnderLayers();
   D.ready = new Promise(ok => D.map.on('load', () => {
     const m = D.map, label = m.getStyle().layers.find(l => l.type === 'symbol')?.id;
     m.addSource('o', { type: 'geojson', data: EMPTY });
@@ -419,6 +420,14 @@ $('oaOpacity').oninput = () => {
   if (D.map?.getLayer('o-fill')) { D.map.setPaintProperty('o-fill', 'fill-opacity', opacity()); D.map.setPaintProperty('o-line', 'line-opacity', lineOpacity()); }
   try { localStorage.setItem('hocoDayOpacity', $('oaOpacity').value); } catch (e) { }
 };
+// The zoom buttons and the "starts at" note sit under the layers bar, however tall it is (it wraps on narrow screens)
+function placeUnderLayers() {
+  const L = $('oaLayers'), y = L.classList.contains('hidden') ? null : (L.offsetTop + L.offsetHeight + 8) + 'px';
+  $('oaFuture').style.top = y && !$('oaFuture').classList.contains('hidden') ? y : '';
+  const ctrl = $('oaMap').querySelector('.mapboxgl-ctrl-top-right'); if (ctrl) ctrl.style.top = y ? `calc(${y} - 10px)` : '';
+}
+new ResizeObserver(() => placeUnderLayers()).observe($('oaLayers'));
+new MutationObserver(() => placeUnderLayers()).observe($('oaLayers'), { attributes: true, attributeFilter: ['class'] });
 function setOutlookVisible() { if (!D.map) return; const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
 const fromOf = (r) => r.validFrom?.toDate ? r.validFrom.toDate() : r.validFrom;
 const toOf = (r) => r.validTo?.toDate ? r.validTo.toDate() : r.validTo;
@@ -533,7 +542,7 @@ async function showVersion(run) {
   $('oaFuture').classList.toggle('hidden', started);
   if (!started) $('oaFuture').textContent = `Starts ${when(fromOf(run))}. Lightning and radar show here once it begins.`;
   // under the layers bar (forecast and opacity stay usable), not on top of it
-  { const L = $('oaLayers'); $('oaFuture').style.top = started ? '' : (L.offsetTop + L.offsetHeight + 8) + 'px'; }
+  placeUnderLayers();
   redrawObs();
   renderVerifyIntro(run);
 }
