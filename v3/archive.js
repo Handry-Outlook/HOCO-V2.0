@@ -435,7 +435,7 @@ function ensureMap() {
     m.addLayer({ id: 'o-coast', type: 'line', source: 'o-ref', 'source-layer': 'water', layout: { 'line-join': 'round' },
       paint: { 'line-color': 'rgba(18,28,44,0.85)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 6, 0.9, 9, 1.4] } }, label);
     m.addLayer({ id: 'o-borders', type: 'line', source: 'o-ref', 'source-layer': 'admin', filter: ['all', ['<=', ['get', 'admin_level'], 1], ['!=', ['get', 'maritime'], true], ['!=', ['get', 'maritime'], 'true']],
-      layout: { 'line-join': 'round' }, paint: { 'line-color': 'rgba(18,28,44,0.85)', 'line-width': ['match', ['get', 'admin_level'], 0, ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 1.6], ['interpolate', ['linear'], ['zoom'], 3, 0.5, 8, 1.1]],
+      layout: { 'line-join': 'round' }, paint: { 'line-color': 'rgba(18,28,44,0.85)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.7, 8, 1.4],   // one zoom curve (Mapbox GL 2 allows only one)
         'line-dasharray': ['match', ['get', 'admin_level'], 0, ['literal', [1, 0]], ['literal', [3, 2]]] } }, label);
     m.addLayer({ id: 'o-sev', type: 'line', source: 'o', filter: ['==', ['get', 'feature_type'], 'manual_severe'], layout: { 'line-join': 'round' }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.4, 8, 4] } });
     m.on('moveend', () => { if ($('oaLayRadar').checked) drawRadar(); });
