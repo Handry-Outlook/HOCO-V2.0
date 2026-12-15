@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="styles.css?v=25">
 <link rel="stylesheet" href="outlooks.css?v=9">
 <link rel="stylesheet" href="site.css?v=6">
-<link rel="stylesheet" href="archive.css?v=9">
+<link rel="stylesheet" href="archive.css?v=10">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="oa-body site-body" data-mode="archive">
@@ -83,6 +83,7 @@
       <div class="oa-layers" id="oaLayers" role="group" aria-label="Map layers">
         <label><input type="checkbox" class="switch" id="oaLayOutlook" checked><span>Forecast</span></label>
         <label class="oa-opac" title="Forecast opacity"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg><input type="range" id="oaOpacity" min="10" max="100" step="5" value="55" aria-label="Forecast opacity"></label>
+        <label class="oa-sevl hidden" title="ESTOFEX-style severe thunderstorm levels"><input type="checkbox" class="switch" id="oaLaySevere" checked><span>Severe</span></label>
         <label class="oa-obs"><input type="checkbox" class="switch" id="oaLayStrikes" checked><span>Lightning</span></label>
         <label class="oa-obs"><input type="checkbox" class="switch" id="oaLayRadar"><span>Radar</span></label>
       </div>
@@ -120,6 +121,6 @@
 </div>
 <div class="oa-toast hidden" id="oaToast" role="status"></div>
 <footer class="site"></footer>
-<script type="module" src="archive.js?v=27"></script>
+<script type="module" src="archive.js?v=28"></script>
 </body>
 </html>

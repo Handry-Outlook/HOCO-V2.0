@@ -8,6 +8,7 @@
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=12';
 import { nearestPlace } from './places.js?v=1';
+import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, syncSeverityLayers } from './severity.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const MODE = document.body.dataset.mode || 'archive';
@@ -72,8 +73,8 @@ async function autoDays(product, region) {
   return out.sort((a, b) => b[0].localeCompare(a[0]));
 }
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
-const RUN_FIELDS = ['region', 'type', 'status', 'cancelled', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt', 'stormHour', 'stormHourPeak'];
-const val = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
+const RUN_FIELDS = ['region', 'type', 'status', 'cancelled', 'geojsonPath', 'geojsonUrl', 'severity', 'validFrom', 'validTo', 'startTime', 'endTime', 'createdAt', 'stormHour', 'stormHourPeak'];
+const val = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? (f.mapValue ? Object.fromEntries(Object.entries(f.mapValue.fields || {}).map(([k, v]) => [k, val(v)])) : f.arrayValue ? (f.arrayValue.values || []).map(val) : null));
 const hocoTime = s => { const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(s || ''); return m ? new Date(Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5])) : null; };
 const normRegion = (r) => { r = String(r || 'UK').trim(); return r === 'UK' || r.startsWith('England') ? 'England' : r.startsWith('Scotland') ? 'Scotland' : r; };
 // Run ids carry the issue time: <prefix><ms>-<Region>-Day<n>-<n+1>; list them by id range, no index needed.
@@ -120,7 +121,7 @@ function readRun(d, product) {
   const from = asTime(f.validFrom) || hocoTime(f.startTime), to = asTime(f.validTo) || hocoTime(f.endTime);
   const day = from ? ukDay(from) : addDay(ukDay(made), +(m[3] || 0));
   const lead = m[3] != null ? +m[3] : Math.max(0, Math.round((Date.parse(day) - Date.parse(ukDay(made))) / 864e5));
-  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: mapPath(f, id), hourPeak: f.stormHourPeak };
+  return { id, product, region: normRegion(f.region || m[2]), lead, createdAt: made, validFrom: from || new Date(day + 'T06:00:00Z'), validTo: to || new Date(addDay(day, 1) + 'T05:59:00Z'), day, path: mapPath(f, id), hourPeak: f.stormHourPeak, severity: f.severity || null };
 }
 // every run made for one day (up to two days ahead), oldest first
 // Runs are listed a week at a time and shared, so a page of thumbnails makes a few queries, not one per card.
@@ -144,7 +145,8 @@ function pairGB(runs) {
   return groups.map(({ parts }) => {
     parts.sort((a, b) => (a.region === 'England' ? 0 : 1) - (b.region === 'England' ? 0 : 1));
     const peaks = parts.map(p => p.hourPeak).filter(v => v != null);
-    return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak };
+    const sev = parts.map(p => p.severity).filter(s => s && runMaxSeverity({ severity: s }) >= 1).sort((a, b) => b.maxLevel - a.maxLevel);
+    return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak, severity: sev[0] ? { ...sev[0], hazards: [...new Set(sev.flatMap(s => s.hazards || []))] } : parts[0].severity };
   });
 }
 const runPlace = (run) => run.parts ? run.parts.map(p => p.region).join(' & ') : regionName(run.region);
@@ -248,6 +250,8 @@ async function thumbJob(el) {
   let run = knownRuns.get(runId);
   if (!run) { const runs = await runsForDay(p, region, day); run = mainRun(runs, day); if (!run) { el.classList.add('ready', 'none'); return; } }
   const { g, peak } = await autoGeo(run); await drawThumb(el, region, g, false);
+  const sl = p === 'hourcast' ? 0 : sevLevel(run);
+  if (sl >= 1 && !el.querySelector('.oa-chip.sev')) el.querySelector('.oa-tags')?.insertAdjacentHTML('beforeend', `<span class="oa-chip sev" style="background:${SEVERITY_LEVELS[sl].color};color:#fff" title="${SEVERITY_LEVELS[sl].title}">${SEVERITY_LEVELS[sl].short} severe</span>`);
   const chip = el.querySelector('.oa-tags .oa-chip'), c = chipOf(p, p === 'hourcast' ? run.hourPeak : peak.risk);   // the drawn run's own peak
   if (chip && c) { chip.textContent = c.text; chip.style.setProperty('--c', c.color); chip.style.setProperty('--ci', ink(c.color)); }
 }
@@ -451,6 +455,32 @@ function placeUnderLayers() {
 }
 new ResizeObserver(() => placeUnderLayers()).observe($('oaLayers'));
 new MutationObserver(() => placeUnderLayers()).observe($('oaLayers'), { attributes: true, attributeFilter: ['class'] });
+// ESTOFEX-style severe levels (L1–L3) of automatic and AI runs: hatched areas over the forecast, as on the full map
+setSeverityUrlResolver(async (url) => {
+  try { const u = new URL(url); if (u.hostname === 'firebasestorage.googleapis.com' && u.searchParams.has('token')) return url;
+    const path = u.hostname === 'firebasestorage.googleapis.com' ? decodeURIComponent(u.pathname.split('/o/')[1] || '') : decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+    if (path) return `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(path)}?alt=media`; } catch (e) { }
+  return url;
+});
+const sevLevel = (run) => run ? runMaxSeverity(run) : 0;
+// the helper adds its layers only once the style reports loaded, which a busy map may not: retry when it idles
+function syncSev() {
+  const m = D.map; if (!m) return;
+  if (m.getSource('hoco-sev') || m.isStyleLoaded()) syncSeverityLayers(m, D.sev, $('oaLaySevere').checked);
+  else m.once('idle', () => { if (D.map === m) syncSeverityLayers(m, D.sev, $('oaLaySevere').checked); });
+}
+async function drawSeverity(run) {
+  const lvl = sevLevel(run);
+  $('oaLaySevere').closest('label').classList.toggle('hidden', lvl < 1);
+  D.sev = null; if (D.map?.getSource('hoco-sev')) syncSeverityLayers(D.map, null, false);
+  if (lvl < 1) return;
+  const geos = await Promise.all((run.parts || [run]).filter(r => sevLevel(r) >= 1).map(r => fetchSeverityGeo(r).catch(() => null)));
+  if (D.run !== run || !D.map) return;
+  D.sev = { type: 'FeatureCollection', features: geos.flatMap(g => g?.features || []) };
+  syncSev();
+}
+$('oaLaySevere').onchange = syncSev;
+const sevKey = (lvl) => [1, 2, 3].filter(l => l <= Math.max(lvl, 1)).map(l => `<span><i class="sevk l${l}" style="--sc:${SEVERITY_LEVELS[l].color}"></i>${SEVERITY_LEVELS[l].label} severe</span>`).join('');
 function setOutlookVisible() { if (!D.map) return; const v = $('oaLayOutlook').checked ? 'visible' : 'none'; ['o-fill', 'o-line', 'o-sev'].forEach(id => D.map.getLayer(id) && D.map.setLayoutProperty(id, 'visibility', v)); }
 const fromOf = (r) => r.validFrom?.toDate ? r.validFrom.toDate() : r.validFrom;
 const toOf = (r) => r.validTo?.toDate ? r.validTo.toDate() : r.validTo;
@@ -530,6 +560,7 @@ async function showVersion(run) {
   } catch (e) { if (D.run === run) { $('oaText').innerHTML = '<p class="muted">This map could not be loaded.</p>'; } return; }
   if (D.run !== run) return;
   D.g = g;
+  drawSeverity(manualRun ? null : run);
   const from = fromOf(run), to = toOf(run);
   if (manualRun) {
     const c = MANUAL_CATS[run.manual.maxRank];
@@ -547,7 +578,9 @@ async function showVersion(run) {
     $('oaFacts').innerHTML = `<div><dt>Valid</dt><dd>${when(from)} –<br>${when(to)}</dd></div>
       <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
       <div><dt>Highest</dt><dd>${pk.risk >= 5 ? `${Math.round(pk.risk)}% chance of lightning${near ? ` near ${esc(near)}` : ''}` : 'Under 5% everywhere: thunderstorms unlikely'}</dd></div>
+      ${sevLevel(run) >= 1 ? `<div><dt>Severe</dt><dd><b style="color:${SEVERITY_LEVELS[sevLevel(run)].color}">${SEVERITY_LEVELS[sevLevel(run)].title}</b>${run.severity.hazards?.length ? `<br><span class="muted">${esc(formatHazards(run.severity.hazards, sevLevel(run)).join(', '))}</span>` : ''}</dd></div>` : ''}
       <div><dt>Region</dt><dd>${runPlace(run)}</dd></div>`;
+    $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('') + (sevLevel(run) >= 1 ? sevKey(sevLevel(run)) : '');
     $('oaTextHead').textContent = 'About this forecast';
     $('oaText').innerHTML = `<p>${D.p === 'ai' ? 'AI HOCO is HOCO’s machine-learning forecast, trained on years of lightning observations.' : 'The automatic forecast blends several weather models with HOCO’s own weighting, every 3 hours.'}
       The colours show the chance of lightning within 20 km of a place during the period.</p>
@@ -577,7 +610,7 @@ function showHourcast(run) {
   $('oaOpen').href = linkFor(part);
   $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
   $('oaDSub').textContent = `Hourcast · ${runPlace(run)} · run issued ${when(run.createdAt)} (${leadText(run)})`;
-  ['oaLayers', 'oaTime', 'oaFuture'].forEach(id => $(id).classList.add('hidden')); $('oaMap').classList.add('hidden');
+  ['oaLayers', 'oaTime', 'oaFuture'].forEach(id => $(id).classList.add('hidden')); $('oaMap').classList.add('hidden'); D.sev = null;
   const u = new URL('./', location.href);
   ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
   u.searchParams.set('region', part.region); u.searchParams.set('view', 'timing'); u.searchParams.set('run', part.id);
@@ -715,6 +748,7 @@ async function unparkMap() {
   await ensureMap(); if (D.run !== p.run || !D.map) return;
   D.map.jumpTo({ center: p.center, zoom: p.zoom }); D.map.resize();
   if (D.g) D.map.getSource('o').setData(D.g);
+  if (D.sev) syncSev();
   setOutlookVisible(); redrawObs();
 }
 function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; unparkMap(); } }

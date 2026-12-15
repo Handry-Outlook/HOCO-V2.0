@@ -114,3 +114,5 @@ html.oa-lock body{position:fixed;inset:0;width:100%}
 .oa-hcreg{display:inline-flex;gap:4px;margin:0 8px 4px 0;flex-wrap:wrap}
 .oa-hcreg button{font:inherit;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--border,#dbe2ea);background:#fff;color:#1f2937;cursor:pointer}
 .oa-hcreg button[aria-pressed=true]{background:#1a2a44;border-color:#1a2a44;color:#fff}
+.sevk{border:2px solid var(--sc);background:repeating-linear-gradient(135deg,var(--sc) 0 2px,transparent 2px 5px)!important}
+.sevk.l1{border-style:dashed}
