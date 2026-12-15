@@ -2062,6 +2062,16 @@ export function initExport(deps) {
   function outlookPoster(run, withStrikes = false) {
     const key = `${run.id}|${run.manual?.updatedAt?.getTime?.() || ''}|${withStrikes ? 'L' : ''}`;
     if (!posterCache.has(key)) posterCache.set(key, (async () => {
+      // The poster the forecaster published with the outlook: shown at once instead of drawn again
+      // (drawing one takes a hidden map at poster size: slow, and heavy on a phone)
+      if (!withStrikes && run.manual?.posterUrl) {
+        const img = await new Promise((ok) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = run.manual.posterUrl; });
+        if (img?.naturalWidth) {
+          const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          c.getContext('2d').drawImage(img, 0, 0);
+          try { c.getContext('2d').getImageData(0, 0, 1, 1); return c; } catch { /* not readable: draw it instead */ }
+        }
+      }
       const g = await X.fetchGeo(run);
       const geo = { features: (g.features || []).filter((f) => f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe')
         .map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { rank: f.properties.feature_type === 'manual_severe' ? 0 : Number(f.properties.m_rank) || 0 } })) };

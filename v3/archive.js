@@ -347,9 +347,10 @@ function discussionHtml(text) {
   return out.join('') || '<p class="muted">No written discussion with this outlook.</p>';
 }
 const EMPTY = { type: 'FeatureCollection', features: [] };
+const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=53');
+const obsHelpers = () => obs ??= import('./extras.js?v=54');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
@@ -466,7 +467,7 @@ async function showVersion(run) {
       ${c ? `<div><dt>Top level</dt><dd>${c.title}: ${c.text.toLowerCase()}</dd></div>` : ''}`;
     $('oaTextHead').textContent = 'Discussion';
     manual.full(run.docId).then(r => { if (D.run === run) $('oaText').innerHTML = discussionHtml(r.description); }).catch(() => {});
-    if (!run.manual.posterUrl) setTimeout(() => { if (D.run === run) posterFor(run).catch(() => {}); }, 600);
+    if (!run.manual.posterUrl && !PHONE) setTimeout(() => { if (D.run === run) posterFor(run).catch(() => {}); }, 600);
   } else {
     const c = chipOf(D.p, pk.risk), near = pk.lat != null && pk.risk >= 5 ? nearestPlace(run.region, pk.lat, pk.lon) : null;
     $('oaDChip').outerHTML = chipHtml(c, 'oaDChip');
@@ -639,10 +640,12 @@ async function unparkMap() {
 function closeExport() { if (xwrap) { xwrap.remove(); xwrap = null; unparkMap(); } }
 function openExport() {
   if (!D.run || xwrap) return;
-  parkMap();
   const u = new URL(linkFor(D.run));
   if (D.p === 'manual') u.searchParams.set('view', 'manual');
   ['embed', 'xonly', 'export'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('theme', 'light');
+  // phones and tablets: the Export window as its own page (Back returns here), so only one map is ever loaded
+  if (PHONE) { stopPlay(); location.href = u.href; return; }
+  parkMap();
   xwrap = document.createElement('div'); xwrap.className = 'oa-xwrap';
   xwrap.innerHTML = `<div class="oa-xload"><span class="oa-spin"></span>Opening the export…<button class="oa-icon" aria-label="Cancel">${icon('i-x', 16)}</button></div><iframe title="Export" src="${esc(u.href)}"></iframe>`;
   xwrap.querySelector('button').onclick = closeExport;
