@@ -135,9 +135,13 @@ function blockRuns(product, t) {
 // Great Britain (reached from a forecaster outlook): each cycle's England and Scotland runs shown as one.
 const issueMs = (r) => /AUTO-(\d+)/.exec(r.id)?.[1] || String(+r.createdAt);
 function pairGB(runs) {
-  const by = new Map();
-  for (const r of runs) { const k = `${issueMs(r)}|${r.lead}`; (by.get(k) || by.set(k, []).get(k)).push(r); }
-  return [...by.values()].map(parts => {
+  // the two regions of one cycle were issued seconds apart (older runs) or at the same instant (batched runs)
+  const groups = [];
+  for (const r of [...runs].sort((x, y) => issueMs(x) - issueMs(y))) {
+    const t = +issueMs(r), g = groups.find(g => g.lead === r.lead && Math.abs(g.t - t) < 10 * 60000 && !g.parts.some(p => p.region === r.region));
+    if (g) g.parts.push(r); else groups.push({ t, lead: r.lead, parts: [r] });
+  }
+  return groups.map(({ parts }) => {
     parts.sort((a, b) => (a.region === 'England' ? 0 : 1) - (b.region === 'England' ? 0 : 1));
     const peaks = parts.map(p => p.hourPeak).filter(v => v != null);
     return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak };
