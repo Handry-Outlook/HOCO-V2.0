@@ -42,6 +42,16 @@ export const HAZARD_PANELS = [
 ];
 
 export const runMaxSeverity = (run) => Number(run?.severity?.maxLevel || 0);
+// A hazard only counts once it reaches Level 1 on its own (same rule as the 4-panel breakdown).
+// The backend's plain `hazards` lists also name hazards that are merely close to the strongest one.
+export function realHazards(list, levels) {
+  const base = Array.isArray(list) ? list : [];
+  if (!levels || typeof levels !== 'object' || !Object.keys(levels).length) return base;
+  const out = base.filter((h) => Number(levels[h] || 0) >= 1);
+  for (const h of Object.keys(levels).sort((a, b) => levels[b] - levels[a])) if (Number(levels[h]) >= 1 && !out.includes(h)) out.push(h);
+  return out.length ? out : base.slice(0, 1);
+}
+export const runHazards = (run) => realHazards(run?.severity?.hazards, run?.severity?.hazardMaxLevels);
 
 export function formatHazards(list, level = 2) {
   const dict = Number(level) === 1 ? HAZARD_LABELS_L1 : HAZARD_LABELS;
@@ -150,7 +160,7 @@ export function severitySpots(sevGeo) {
     const [x, y] = f.geometry.coordinates;
     const covered = polys.some((p) => p.level >= lvl && x >= p.box[0] - EDGE && x <= p.box[2] + EDGE && y >= p.box[1] - EDGE && y <= p.box[3] + EDGE
       && (pointInPoly(x, y, p.rings) || nearRing(x, y, p.rings[0], EDGE)));
-    if (!covered) loose.push({ x, y, lvl, hazards: f.properties.hazards || [] });
+    if (!covered) loose.push({ x, y, lvl, hazards: realHazards(f.properties.hazards, f.properties.hazardLevels) });
   }
   if (!loose.length) return [];
   // group the loose cells (cells within JOIN of each other), then a rounded hull around each group
@@ -174,7 +184,14 @@ export function severitySpots(sevGeo) {
 }
 const spotMemo = new WeakMap();
 export const withSpots = (g) => { if (!g?.features?.length) return g; if (!spotMemo.has(g)) spotMemo.set(g, withSpotsRaw(g)); return spotMemo.get(g); };
-const withSpotsRaw = (g) => (g?.features?.length ? { ...g, features: [...g.features.filter((f) => !f.properties?.synthetic && !['severity_spot', 'severity_cell'].includes(f.properties?.feature_type)), ...severitySpots(g)] } : g);
+const withSpotsRaw = (g) => {
+  if (!g?.features?.length) return g;
+  const hml = g.properties?.hazardMaxLevels;
+  const kept = g.features.filter((f) => !f.properties?.synthetic && !['severity_spot', 'severity_cell'].includes(f.properties?.feature_type))
+    .map((f) => (f.properties?.feature_type === 'severity_polygon' && hml
+      ? { ...f, properties: { ...f.properties, hazards: realHazards(f.properties.hazards, hml) } } : f));
+  return { ...g, features: [...kept, ...severitySpots(g)] };
+};
 
 export function syncSeverityLayers(map, sevGeo, visible = true) {
   if (!map) return;
@@ -299,7 +316,7 @@ export function severityAt(sevGeo, lon, lat) {
     level: lvl,
     label: SEVERITY_LEVELS[lvl]?.label || `Level ${lvl}`,
     color: SEVERITY_LEVELS[lvl]?.color || '#dc2626',
-    hazards: p.hazards?.length ? p.hazards : (polyMatch?.hazards || []),
+    hazards: (p === bestPt ? realHazards(p.hazards, p.hazardLevels) : p.hazards)?.length ? (p === bestPt ? realHazards(p.hazards, p.hazardLevels) : p.hazards) : (polyMatch?.hazards || []),
     score: p.score ?? null,
     scp: p.scp ?? null,
     stp: p.stp ?? null,

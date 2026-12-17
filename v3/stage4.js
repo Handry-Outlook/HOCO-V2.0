@@ -1,6 +1,6 @@
 // HOCO v3 account side: settings, compare maps (+ load a run into a map), accuracy, AI HOCO status,
 // upgrade requests, API access, install, tutorial, embed code, Europe map, ad spaces.
-import { HAZARD_PANELS, SEVERITY_LEVELS, hazardSeverityGeo, severityAt, syncSeverityLayers } from './severity.js?v=7';
+import { HAZARD_PANELS, SEVERITY_LEVELS, hazardSeverityGeo, severityAt, syncSeverityLayers } from './severity.js?v=8';
 import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=3';
 import { MANUAL_CATS, manualRegion } from './manual-outlook.js?v=5';
 // Manual HOCO outlooks: categories (5/15/30/45/60% on their map) instead of percentages

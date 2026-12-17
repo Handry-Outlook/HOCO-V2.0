@@ -8,7 +8,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstat
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
 import { renderPoster } from "./forecaster-poster.js?v=13";
-import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=7";
+import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
@@ -735,7 +735,7 @@ async function refreshGuide() {
     $('fdGuideInfo').textContent = sel.length === 1
       ? `Showing ${runLabel(sel[0])} (${leadLabel(sel[0]).toLowerCase()}), peak ${peak}%.`
       : `Showing the ${S.blend === 'max' ? 'highest chance in' : 'average of'} ${sel.length} runs (${runLabel(sel.at(-1))} to ${runLabel(sel[0])}), peak ${Math.round(peak)}%+.`;
-    if (sev.top) { const l = runMaxSeverity(sev.top), hz = formatHazards(sev.top.severity?.hazards || [], l).join(', ');
+    if (sev.top) { const l = runMaxSeverity(sev.top), hz = formatHazards(runHazards(sev.top), l).join(', ');
       $('fdGuideInfo').textContent += ` Severe: ${SEVERITY_LEVELS[l].title}${hz ? ` (${hz})` : ''}${sel.length > 1 ? ' in at least one run' : ''}, hatched on the map.`; }
   } catch (e) { if (seq === guideSeq) $('fdGuideInfo').textContent = e.message; }
 }

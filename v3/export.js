@@ -6,6 +6,7 @@ import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import {
   drawSeverityOnCanvas,
   formatHazards,
+  runHazards,
   HAZARD_PANELS,
   mergeHazardSevGeos,
   SEVERITY_LEVELS,
@@ -13,7 +14,7 @@ import {
   severityKmlFolder,
   syncSeverityLayers,
   SEVERITY_LAYER_IDS,
-} from './severity.js?v=7';
+} from './severity.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -1166,7 +1167,7 @@ export function initExport(deps) {
     const microParts = [manualRun ? `Top category: ${mCat ? mCat.title : '–'}${mSev ? ' · severe weather possible (black outline)' : ''}` : `Peak: ${peakParts}`];
     if (!spreadActive && includeSeverity && sevLevels.length) {
       const maxSev = Math.max(...sevLevels);
-      const hzLabels = formatHazards([...new Set(items.flatMap((it) => it.run?.severity?.hazards || []))], maxSev);
+      const hzLabels = formatHazards([...new Set(items.flatMap((it) => runHazards(it.run)))], maxSev);
       microParts.push(`Severe: Level ${maxSev}${hzLabels.length ? ` (${hzLabels.join(', ')})` : ''}`);
     }
     if (obsStamp) microParts.push(`Obs: ${fmtUtc(new Date(obsStamp))}`);

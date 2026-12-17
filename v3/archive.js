@@ -9,7 +9,7 @@ import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import { nearestPlace } from './places.js?v=1';
 import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
-import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=7';
+import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const MODE = document.body.dataset.mode || 'archive';
@@ -147,7 +147,7 @@ function pairGB(runs) {
     parts.sort((a, b) => (a.region === 'England' ? 0 : 1) - (b.region === 'England' ? 0 : 1));
     const peaks = parts.map(p => p.hourPeak).filter(v => v != null);
     const sev = parts.map(p => p.severity).filter(s => s && runMaxSeverity({ severity: s }) >= 1).sort((a, b) => b.maxLevel - a.maxLevel);
-    return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak, severity: sev[0] ? { ...sev[0], hazards: [...new Set(sev.flatMap(s => s.hazards || []))] } : parts[0].severity };
+    return { ...parts[0], parts, hourPeak: peaks.length ? Math.max(...peaks) : parts[0].hourPeak, severity: sev[0] ? { ...sev[0], hazards: [...new Set(sev.flatMap(s => runHazards({ severity: s })))], hazardMaxLevels: null } : parts[0].severity };
   });
 }
 const runPlace = (run) => run.parts ? run.parts.map(p => p.region).join(' & ') : regionName(run.region);
@@ -411,7 +411,7 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=60');
+const obsHelpers = () => obs ??= import('./extras.js?v=61');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
@@ -613,7 +613,7 @@ async function showVersion(run) {
     $('oaFacts').innerHTML = `<div><dt>Valid</dt><dd>${when(from)} –<br>${when(to)}</dd></div>
       <div><dt>Issued</dt><dd>${when(run.createdAt)}<br><span class="muted">${leadText(run)}${n > 1 ? ` · run ${D.versions.indexOf(run) + 1} of ${n} for this day` : ''}</span></dd></div>
       <div><dt>Highest</dt><dd>${pk.risk >= 5 ? `${Math.round(pk.risk)}% chance of lightning${near ? ` near ${esc(near)}` : ''}` : 'Under 5% everywhere: thunderstorms unlikely'}</dd></div>
-      ${sevLevel(run) >= 1 ? `<div><dt>Severe</dt><dd><b style="color:${SEVERITY_LEVELS[sevLevel(run)].color}">${SEVERITY_LEVELS[sevLevel(run)].title}</b>${run.severity.hazards?.length ? `<br><span class="muted">${esc(formatHazards(run.severity.hazards, sevLevel(run)).join(', '))}</span>` : ''}</dd></div>` : ''}
+      ${sevLevel(run) >= 1 ? `<div><dt>Severe</dt><dd><b style="color:${SEVERITY_LEVELS[sevLevel(run)].color}">${SEVERITY_LEVELS[sevLevel(run)].title}</b>${runHazards(run).length ? `<br><span class="muted">${esc(formatHazards(runHazards(run), sevLevel(run)).join(', '))}</span>` : ''}</dd></div>` : ''}
       <div><dt>Region</dt><dd>${runPlace(run)}</dd></div>`;
     $('oaKey').innerHTML = LEVELS.map((l, i) => `<span><i style="background:${band(LEVEL_MIN[i])}"></i>${l} ${LEVEL_MIN[i]}%+</span>`).join('') + (sevLevel(run) >= 1 ? sevKey(sevLevel(run)) : '');
     $('oaTextHead').textContent = 'About this forecast';
@@ -828,7 +828,7 @@ async function openExport() {
   if (!D.run || xwrap) return;
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=7').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=8').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const hc = D.p === 'hourcast';
     const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
     const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);
