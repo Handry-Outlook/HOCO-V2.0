@@ -9,8 +9,8 @@ const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
 const P_TOP = 300, P_TOP_FULL = 200;
 const SPACINGS = [2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.15];   // degrees latitude; finer as you zoom in
-const TILE_PX = 66;              // aim for tiles at least this wide
-const MAX_POINTS = 140;          // per view
+const TILE_PX = 76;              // aim for tiles at least this wide
+const MAX_POINTS = 100;          // per view
 const CAPE_KEY = [[100, '#eab308'], [500, '#f97316'], [1000, '#dc2626'], [2000, '#a21caf']];
 
 let X = null, map = null, on = false, canvas = null, ctx2 = null, card = null, panel = null;
@@ -46,7 +46,7 @@ function chooseSpacing() {
 }
 function viewPoints(sp) {
   const L = lattice(sp), bb = map.getBounds(), r = L.r;
-  const pad = sp;
+  const pad = sp * 0.5;
   const w = Math.max(bb.getWest() - pad, r.west), e = Math.min(bb.getEast() + pad, r.east);
   const s = Math.max(bb.getSouth() - pad, r.south), n = Math.min(bb.getNorth() + pad, r.north);
   const pts = [];
@@ -102,7 +102,7 @@ async function fetchMissing() {
   }
 }
 let fetchTimer = 0;
-const queueFetch = () => { clearTimeout(fetchTimer); fetchTimer = setTimeout(fetchMissing, 350); };
+const queueFetch = () => { clearTimeout(fetchTimer); fetchTimer = setTimeout(() => (map.isMoving() || map.isZooming() ? queueFetch() : fetchMissing()), 500); };
 
 async function fetchPoint(pt, ms) {
   const vars = [...FULL_LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
@@ -389,7 +389,7 @@ export function setOn(v) {
     map.getContainer().appendChild(canvas); ctx2 = canvas.getContext('2d');
   }
   hours = hoursFor(run); pickDefaultHour(); followObs = false; err = '';
-  renderCard(); fetchMissing();
+  renderCard(); queueFetch();
 }
 export function setRun(r) {
   const oldRegion = regionBox().id;
@@ -397,7 +397,7 @@ export function setRun(r) {
   if (!on) return;
   const nh = hoursFor(run);
   if (nh[0] === hours[0] && nh.at(-1) === hours.at(-1) && regionBox().id === oldRegion) return;
-  hours = nh; pickDefaultHour(); followObs = false; closePanel(); drawnSpacing = null; renderCard(); fetchMissing();
+  hours = nh; pickDefaultHour(); followObs = false; closePanel(); drawnSpacing = null; renderCard(); queueFetch();
 }
 // follow the radar / strikes timeline while it moves inside the period
 export function setTime(ms, user) {
