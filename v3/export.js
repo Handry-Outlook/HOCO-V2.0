@@ -14,6 +14,7 @@ import {
   severityKmlFolder,
   syncSeverityLayers,
   SEVERITY_LAYER_IDS,
+  withSpots,
 } from './severity.js?v=9';
 
 const $ = (id) => document.getElementById(id);
@@ -366,7 +367,8 @@ export function initExport(deps) {
     const sevPolys = [];
     const hzPolys = [];
     const sevPts = [];
-    for (const sg of sevGeos) {
+    for (const sg0 of sevGeos) {
+      const sg = withSpots(sg0);   // include the small hatched areas
       for (const f of sg?.features || []) {
         const ft = f.properties?.feature_type;
         if (ft === 'severity_polygon') sevPolys.push(f);
