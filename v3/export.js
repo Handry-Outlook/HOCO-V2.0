@@ -13,7 +13,7 @@ import {
   severityKmlFolder,
   syncSeverityLayers,
   SEVERITY_LAYER_IDS,
-} from './severity.js?v=6';
+} from './severity.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
