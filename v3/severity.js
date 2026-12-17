@@ -46,7 +46,7 @@ export const runMaxSeverity = (run) => Number(run?.severity?.maxLevel || 0);
 // The backend's plain `hazards` lists also name hazards that are merely close to the strongest one.
 export function realHazards(list, levels) {
   const base = Array.isArray(list) ? list : [];
-  if (!levels || typeof levels !== 'object' || !Object.keys(levels).length) return base;
+  if (!levels || typeof levels !== 'object') return base;   // older runs have no per-hazard levels
   const out = base.filter((h) => Number(levels[h] || 0) >= 1);
   for (const h of Object.keys(levels).sort((a, b) => levels[b] - levels[a])) if (Number(levels[h]) >= 1 && !out.includes(h)) out.push(h);
   return out.length ? out : base.slice(0, 1);

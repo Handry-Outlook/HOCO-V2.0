@@ -8,7 +8,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstat
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
 import { renderPoster } from "./forecaster-poster.js?v=13";
-import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=8";
+import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=9";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
