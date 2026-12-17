@@ -320,6 +320,7 @@ function syncObs() {
 }
 async function setTime(ms, force) {
   O.t = Math.max(O.t0, Math.min(O.tNow ?? O.t1, ms));
+  Snd?.setTime(O.t);
   const sl = $('obsSlider'); sl.value = Math.round((O.t - O.t0) / RADAR_STEP); sl.style.setProperty('--pct', sl.max > 0 ? sl.value / sl.max * 100 + '%' : '100%');
   renderObsHead();
   if (O.strikes) {
@@ -373,6 +374,13 @@ async function step() {
 const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
 const PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 let lineSaved = null;
+// ---- soundings layer (soundings.js, loaded only when switched on)
+let Snd = null, sndLoading = null;
+function soundings() {
+  if (Snd) return Promise.resolve(Snd);
+  return sndLoading || (sndLoading = import('./soundings.js?v=1').then((m) => { m.initSoundings(X); Snd = m; m.setRun(O.run); return m; }));
+}
+async function setSoundings(on) { const m = await soundings(); m.setOn(on); }
 export function syncForecastLayers() {
   const map = X.map, spread = X.spreadActive();
   const visible = O.forecast && !spread;
@@ -448,6 +456,7 @@ function renderLayersPop() {
     </div>
     <label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>
+    <label class="item layer"><span><b>Soundings</b><small>Mini temperature and dew point profiles across the map. Click one for the full sounding.</small></span><input type="checkbox" class="switch" id="lySound" ${Snd?.isOn() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Forecast as outlines only</b><small>Handy with radar on</small></span><input type="checkbox" class="switch" id="lyHocoLines" ${O.outlines ? 'checked' : ''}></label>
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
@@ -455,6 +464,7 @@ function renderLayersPop() {
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
   $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
+  $('lySound').onchange = (e) => setSoundings(e.target.checked);
   syncForecastLayers();
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);
@@ -834,8 +844,8 @@ export function initExtras(ctx) {
     $('searchIn').value = ''; search(''); setTimeout(() => $('searchIn').focus(), 30); };
   let st = null; $('searchIn').oninput = (e) => { clearTimeout(st); st = setTimeout(() => search(e.target.value), 250); };
   $('searchIn').onkeydown = (e) => { if (e.key === 'Enter') { const b = $('searchList').querySelector('[data-i]'); b && b.click(); } };
-  $('obsSlider').oninput = (e) => { stop(); const t = O.t0 + +e.target.value * RADAR_STEP; if (t > O.tNow) { e.target.value = Math.round((O.tNow - O.t0) / RADAR_STEP); } setTime(Math.min(t, O.tNow)); };
-  $('obsPlay').onclick = () => { if (O.playing) return stop(); O.playing = true; $('obsPlay').innerHTML = PAUSE; $('obsPlay').setAttribute('aria-label', 'Pause'); if (O.t >= O.tNow) O.t = O.t0 - RADAR_STEP; step(); };
+  $('obsSlider').oninput = (e) => { stop(); const t = O.t0 + +e.target.value * RADAR_STEP; Snd?.setTime(t, true); if (t > O.tNow) { e.target.value = Math.round((O.tNow - O.t0) / RADAR_STEP); } setTime(Math.min(t, O.tNow)); };
+  $('obsPlay').onclick = () => { if (O.playing) return stop(); O.playing = true; Snd?.follow(); $('obsPlay').innerHTML = PAUSE; $('obsPlay').setAttribute('aria-label', 'Pause'); if (O.t >= O.tNow) O.t = O.t0 - RADAR_STEP; step(); };
   $('obsNow').onclick = () => { stop(); O.strikeData = null; syncObs(); };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
@@ -863,6 +873,7 @@ export function initExtras(ctx) {
     else if (e.key === '?') openShortcuts(); else if (e.key === 'Escape') { $('cookieDlg').classList.add('hidden'); stop(); }
   });
   try { const p = JSON.parse(localStorage.getItem('hocoPlace') || 'null'); if (p) place = p; } catch (e) { }
+  try { if (!X.embed && localStorage.getItem('hocoSoundings') === '1') setSoundings(true); } catch (e) { }
 }
 // a run is on the map (live view or a chosen run)
 export function onShown(run, geo, prev) {
@@ -870,7 +881,7 @@ export function onShown(run, geo, prev) {
   O.tempRun = !!run && X.S.day !== 0 || (X.S.byDay?.[0]?.length && run && X.S.byDay[0].at(-1)?.id !== run.id && X.S.day === 0);
   if (O.hocoId !== undefined) O.hocoId = null;
   ++hocoTok;
-  O.run = run;
+  O.run = run; Snd?.setRun(run);
   if (place && !placeMarker) setPlace(place, false); else renderPlace();
   renderChange(run, geo, prev);
   O.strikeData = null; syncObs();
@@ -881,7 +892,7 @@ export function onShownOutlook(run) {
   O.tempRun = true; if (O.hocoId !== undefined) O.hocoId = null; ++hocoTok; changeTok++;
   lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox();
   document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden'));
-  O.run = run; O.strikeData = null; syncObs();
+  O.run = run; Snd?.setRun(run); O.strikeData = null; syncObs();
 }
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again
