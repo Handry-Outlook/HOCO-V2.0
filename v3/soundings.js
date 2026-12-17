@@ -29,7 +29,7 @@ const parcelPath = (p, t, td, top) => liftParcel(p, t, td, top);
 
 // ------------------------------------------------------------------ data
 function regionBox() {
-  const id = run?.region || X?.S?.region || 'England';
+  const id = (run || X?.S?.custom || X?.S?.current)?.region || X?.S?.region || 'England';
   return (X?.REGIONS || []).find((r) => r.id === id && Number.isFinite(r.west)) || { id: 'England', west: -10.234, south: 48.788, east: 5.471, north: 56.578 };
 }
 // a fixed lattice per spacing, so panning reuses points already loaded
@@ -61,6 +61,7 @@ function viewPoints(sp) {
   return { pts, L };
 }
 function hoursFor(r) {
+  r = r || X?.S?.custom || X?.S?.current || null;
   let s = r && X?.startOf ? X.startOf(r)?.getTime?.() : null, e = r && X?.endOf ? X.endOf(r)?.getTime?.() : null;
   if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) { s = Math.floor(Date.now() / 3600e3) * 3600e3; e = s + 24 * 3600e3; }
   s = Math.ceil(s / 3600e3) * 3600e3;
