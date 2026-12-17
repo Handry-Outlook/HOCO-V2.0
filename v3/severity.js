@@ -112,13 +112,60 @@ export function registerHatchPatterns(map) {
   }
 }
 
-const LAYER_IDS = ['hoco-sev-fill', 'hoco-sev-casing', 'hoco-sev-line-1', 'hoco-sev-line-hi'];
+export const SEVERITY_LAYER_IDS = ['hoco-sev-fill', 'hoco-sev-casing', 'hoco-sev-line-1', 'hoco-sev-line-hi', 'hoco-sev-spot', 'hoco-sev-spot-label'];
+const LAYER_IDS = SEVERITY_LAYER_IDS;
+
+// Small severe risks: a level can come from a few grid cells whose area is too small to become a drawn
+// polygon (or one so small it vanishes at country scale). Those cells (severity points not inside an area
+// of their level) and tiny areas are gathered into "spots": a coloured L1/L2/L3 badge, so a forecast
+// severe level is never invisible on the map.
+const SPOT_CELL = 0.6;           // degrees: points closer than this become one spot
+const SMALL_AREA = 0.45;         // degrees: an area whose bounding box is smaller than this also gets a spot
+const EDGE = 0.3;                // degrees: cells this close to a drawn area's edge belong to it
+function nearRing(x, y, ring, d) {
+  for (let i = 1; i < ring.length; i++) {
+    const [ax, ay] = ring[i - 1], [bx, by] = ring[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+    if ((ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 < d * d) return true;
+  }
+  return false;
+}
+function ringBox(ring) { let a = 180, b = 90, c = -180, d = -90; for (const [x, y] of ring) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return [a, b, c, d]; }
+export function severitySpots(sevGeo) {
+  const feats = sevGeo?.features || [], polys = [], spots = new Map();
+  for (const f of feats) {
+    if (f.properties?.feature_type !== 'severity_polygon' || !f.geometry) continue;
+    for (const rings of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates || []) if (rings?.[0]?.length) polys.push({ rings, level: Number(f.properties.level || 0), hazards: f.properties.hazards || [], box: ringBox(rings[0]) });
+  }
+  const add = (lon, lat, level, hazards) => {
+    const k = Math.round(lon / SPOT_CELL) + '|' + Math.round(lat / SPOT_CELL), cur = spots.get(k);
+    if (!cur) spots.set(k, { sx: lon, sy: lat, n: 1, level, hazards: [...hazards] });
+    else { cur.sx += lon; cur.sy += lat; cur.n++; if (level > cur.level) { cur.level = level; cur.hazards = [...hazards]; } else for (const h of hazards) if (!cur.hazards.includes(h)) cur.hazards.push(h); }
+  };
+  for (const f of feats) {
+    if (f.properties?.feature_type !== 'severity_point' || f.geometry?.type !== 'Point') continue;
+    const lvl = Number(f.properties.level || 0); if (lvl < 1) continue;
+    const [x, y] = f.geometry.coordinates;
+    // inside, or just outside the edge of (cells and drawn edges differ slightly), an area of this level that is drawn big enough
+    const covered = polys.some((p) => p.level >= lvl && (p.box[2] - p.box[0] >= SMALL_AREA || p.box[3] - p.box[1] >= SMALL_AREA)
+      && x >= p.box[0] - EDGE && x <= p.box[2] + EDGE && y >= p.box[1] - EDGE && y <= p.box[3] + EDGE
+      && (pointInPoly(x, y, p.rings) || nearRing(x, y, p.rings[0], EDGE)));
+    if (!covered) add(x, y, lvl, f.properties.hazards || []);
+  }
+  for (const p of polys) {
+    if (p.level < 1 || p.box[2] - p.box[0] >= SMALL_AREA || p.box[3] - p.box[1] >= SMALL_AREA) continue;
+    add((p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2, p.level, p.hazards);
+  }
+  return [...spots.values()].map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.sx / s.n, s.sy / s.n] },
+    properties: { feature_type: 'severity_spot', level: s.level, label: 'L' + s.level, hazards: s.hazards } }));
+}
+const withSpots = (g) => (g?.features?.length ? { ...g, features: [...g.features.filter((f) => f.properties?.feature_type !== 'severity_spot'), ...severitySpots(g)] } : g);
 
 export function syncSeverityLayers(map, sevGeo, visible = true) {
   if (!map) return;
   const empty = { type: 'FeatureCollection', features: [] };
   const hasData = !!(visible && sevGeo?.features?.length);
-  const data = hasData ? sevGeo : empty;
+  const data = hasData ? withSpots(sevGeo) : empty;
   const vis = hasData ? 'visible' : 'none';
 
   const src = map.getSource('hoco-sev');
@@ -181,6 +228,37 @@ export function syncSeverityLayers(map, sevGeo, visible = true) {
       'line-width': ['match', ['get', 'level'], 2, 2.8, 3, 3.6, 2.8],
     },
   }, before);
+
+  // small severe risks: a coloured badge with its level, on top so it is never lost
+  map.addLayer({
+    id: 'hoco-sev-spot',
+    type: 'circle',
+    source: 'hoco-sev',
+    filter: ['==', ['get', 'feature_type'], 'severity_spot'],
+    layout: { visibility: vis },
+    paint: {
+      'circle-color': colorExpr,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 7, 6, 9.5, 9, 12],
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 2,
+      'circle-opacity': 0.95,
+    },
+  });
+  map.addLayer({
+    id: 'hoco-sev-spot-label',
+    type: 'symbol',
+    source: 'hoco-sev',
+    filter: ['==', ['get', 'feature_type'], 'severity_spot'],
+    layout: {
+      visibility: vis,
+      'text-field': ['get', 'label'],
+      'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 3, 8.5, 6, 10, 9, 12],
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+    },
+    paint: { 'text-color': '#ffffff' },
+  });
 }
 
 function pointInRing(lon, lat, ring) {
@@ -219,7 +297,7 @@ export function severityAt(sevGeo, lon, lat) {
       if (hit && (!polyMatch || f.properties.level > polyMatch.level)) {
         polyMatch = f.properties;
       }
-    } else if (ft === 'severity_point' && f.geometry?.type === 'Point') {
+    } else if ((ft === 'severity_point' || ft === 'severity_spot') && f.geometry?.type === 'Point') {
       const [x, y] = f.geometry.coordinates;
       const d2 = ((x - lon) * cos) ** 2 + (y - lat) ** 2;
       if (d2 < bestD2) {
@@ -305,6 +383,23 @@ export function drawSeverityOnCanvas(ctx, sevGeo, project, mapX, mapY, u, isDark
     ctx.stroke();
     ctx.restore();
   }
+
+  // small severe risks as L1/L2/L3 badges (as on the maps)
+  const spots = severitySpots(sevGeo);
+  if (!spots.length) return;
+  const r = Math.max(7, 10 * u);
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(r * 0.95)}px Inter, system-ui, sans-serif`;
+  for (const s of spots) {
+    const [px, py] = project(s.geometry.coordinates[0], s.geometry.coordinates[1]);
+    const x = mapX + px, y = mapY + py, lv = s.properties.level;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = SEVERITY_LEVELS[lv]?.color || '#d97706'; ctx.fill();
+    ctx.lineWidth = Math.max(1.6, 2 * u); ctx.strokeStyle = isDark ? 'rgba(8,14,24,0.9)' : '#ffffff'; ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.fillText('L' + lv, x, y + 0.5);
+  }
+  ctx.restore();
 }
 
 function sevKmlColor(hex, alpha = '88') {

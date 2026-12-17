@@ -8,7 +8,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstat
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
 import { renderPoster } from "./forecaster-poster.js?v=13";
-import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, syncSeverityLayers } from "./severity.js?v=4";
+import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
@@ -702,7 +702,7 @@ setSeverityUrlResolver(async (url) => {
     if (path) return `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(path)}?alt=media`; } catch (e) { /* keep */ }
   return url;
 });
-const SEV_IDS = ['hoco-sev-fill', 'hoco-sev-casing', 'hoco-sev-line-1', 'hoco-sev-line-hi'];
+const SEV_IDS = SEVERITY_LAYER_IDS;
 function drawSevere(fc) {
   const go = () => { syncSeverityLayers(map, fc, !!fc?.features?.length); for (const id of SEV_IDS) if (map.getLayer(id)) map.moveLayer(id); };
   if (map.getSource('hoco-sev') || map.isStyleLoaded()) go(); else map.once('idle', go);

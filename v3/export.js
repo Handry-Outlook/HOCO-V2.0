@@ -12,7 +12,8 @@ import {
   severityHazardKmlFolders,
   severityKmlFolder,
   syncSeverityLayers,
-} from './severity.js?v=4';
+  SEVERITY_LAYER_IDS,
+} from './severity.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
@@ -495,7 +496,7 @@ export function initExport(deps) {
     const effectiveExtent = (extent === 'current' || !boundsRegions.length) ? 'current' : extent;
 
     if (effectiveExtent === 'current') {
-      const sevLids = ['hoco-sev-fill', 'hoco-sev-casing', 'hoco-sev-line-1', 'hoco-sev-line-hi'];
+      const sevLids = SEVERITY_LAYER_IDS;
       const needToggle = (!includeRadar && X.map.getLayer('radar'))
         || (!includeStrikes && X.map.getLayer('strikes'))
         || sevLids.some((lid) => X.map.getLayer(lid));
