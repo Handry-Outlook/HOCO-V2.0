@@ -8,6 +8,7 @@ import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstat
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
 import { renderPoster } from "./forecaster-poster.js?v=13";
+import { fetchSeverityGeo, formatHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, syncSeverityLayers } from "./severity.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 // Default app name: shares the sign-in with the old outlook tool on this site, so you stay signed in.
@@ -548,7 +549,7 @@ $('fdPoster').onclick = () => run('Drawing poster', async () => {
 
 // ---------------------------------------------------------------- HOCO guidance and "start from HOCO"
 const HOCO = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
-const hocoVal = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? null);
+const hocoVal = f => f == null ? null : f.stringValue ?? f.booleanValue ?? f.timestampValue ?? (f.integerValue != null ? +f.integerValue : f.doubleValue ?? (f.mapValue ? Object.fromEntries(Object.entries(f.mapValue.fields || {}).map(([k, v]) => [k, hocoVal(v)])) : f.arrayValue ? (f.arrayValue.values || []).map(hocoVal) : null));
 const hocoRuns = new Map(), hocoGeos = new Map();
 const HOCO_BANDS = [[5, '#9fd8c4'], [10, '#66c2a4'], [15, '#b3e05a'], [20, '#fff200'], [30, '#ffb327'], [40, '#ff7f27'], [50, '#ff4127'], [60, '#e0182d'], [70, '#b0186b'], [80, '#8a2bbd'], [90, '#4b1fd1']];
 const bandFill = (v) => { let c = null; for (const [m, f] of HOCO_BANDS) if (v >= m) c = f; return c; };
@@ -560,7 +561,7 @@ async function hocoGroups(day, product) {
   const key = day + '|' + product; if (hocoRuns.has(key)) return hocoRuns.get(key);
   const prefix = product === 'ai' ? 'AI-AUTO-' : 'AUTO-', start = Date.parse(day + 'T00:00:00Z') - 3 * 864e5, end = Math.min(Date.now(), Date.parse(day + 'T00:00:00Z') + 1.5 * 864e5);
   const refv = s => ({ referenceValue: `projects/hoco-3b23e/databases/(default)/documents/hoco_requests/${s}` });
-  const body = { structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'type', 'status', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo', 'startTime'].map(fieldPath => ({ fieldPath })) },
+  const body = { structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'type', 'status', 'geojsonPath', 'geojsonUrl', 'validFrom', 'validTo', 'startTime', 'severity'].map(fieldPath => ({ fieldPath })) },
     where: { compositeFilter: { op: 'AND', filters: [{ fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } },
       { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: refv(prefix + start) } }, { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: refv(prefix + end) } }] } },
     orderBy: [{ field: { fieldPath: '__name__' } }], limit: 1000 } };
@@ -694,18 +695,38 @@ async function loadGuide() {
     renderRuns(); refreshGuide(); loadPeaks(S.groups);
   } catch (e) { $('fdRunsTitle').textContent = e.message; }
 }
+// HOCO's Level 1–3 severe areas of the runs shown, drawn over everything (as on the full map)
+setSeverityUrlResolver(async (url) => {
+  try { const u = new URL(url); if (u.hostname === 'firebasestorage.googleapis.com' && u.searchParams.has('token')) return url;
+    const path = u.hostname === 'firebasestorage.googleapis.com' ? decodeURIComponent(u.pathname.split('/o/')[1] || '') : decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+    if (path) return `https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(path)}?alt=media`; } catch (e) { /* keep */ }
+  return url;
+});
+const SEV_IDS = ['hoco-sev-fill', 'hoco-sev-casing', 'hoco-sev-line-1', 'hoco-sev-line-hi'];
+function drawSevere(fc) {
+  const go = () => { syncSeverityLayers(map, fc, !!fc?.features?.length); for (const id of SEV_IDS) if (map.getLayer(id)) map.moveLayer(id); };
+  if (map.getSource('hoco-sev') || map.isStyleLoaded()) go(); else map.once('idle', go);
+}
+async function severeOf(sel) {
+  const runs = sel.flatMap(g => g.runs).filter(r => runMaxSeverity(r) >= 1);
+  const geos = await Promise.all(runs.map(r => fetchSeverityGeo(r).catch(() => null)));
+  const top = runs.reduce((a, r) => runMaxSeverity(r) > runMaxSeverity(a || {}) ? r : a, null);
+  return { fc: { type: 'FeatureCollection', features: geos.flatMap(g => g?.features || []) }, top };
+}
 let guideSeq = 0;
 async function refreshGuide() {
   const src = map.getSource('guide'), lines = map.getSource('guide-cat'); if (!src) return;
   const sel = selectedGroups(), seq = ++guideSeq;
-  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); lines?.setData(EMPTY); $('fdGuideInfo').textContent = S.guide === 'off' || !S.groups.length ? '' : 'Tick a run to show it on the map.'; return; }
+  if (S.guide === 'off' || !sel.length) { src.setData(EMPTY); lines?.setData(EMPTY); drawSevere(null); $('fdGuideInfo').textContent = S.guide === 'off' || !S.groups.length ? '' : 'Tick a run to show it on the map.'; return; }
   $('fdGuideInfo').textContent = sel.length > 1 ? `Building the ensemble of ${sel.length} runs…` : 'Loading…';
   try {
     let feats;
     if (sel.length === 1) feats = await groupPolys(sel[0]);
     else feats = bandsFromField(await blendField(sel, S.blend));
     const cats = S.guideStyle === 'lines' ? await guideCategories(sel) : [];
+    const sev = await severeOf(sel);
     if (seq !== guideSeq) return;
+    drawSevere(sev.fc);
     src.setData(S.guideStyle === 'fill' ? { type: 'FeatureCollection', features: feats } : EMPTY);
     for (const id of ['guide-cat-edge', 'guide-cat-line', 'guide-cat-label']) if (map.getLayer(id)) map.moveLayer(id);   // above your shapes
     applyGuideOpacity();
@@ -714,6 +735,8 @@ async function refreshGuide() {
     $('fdGuideInfo').textContent = sel.length === 1
       ? `Showing ${runLabel(sel[0])} (${leadLabel(sel[0]).toLowerCase()}), peak ${peak}%.`
       : `Showing the ${S.blend === 'max' ? 'highest chance in' : 'average of'} ${sel.length} runs (${runLabel(sel.at(-1))} to ${runLabel(sel[0])}), peak ${Math.round(peak)}%+.`;
+    if (sev.top) { const l = runMaxSeverity(sev.top), hz = formatHazards(sev.top.severity?.hazards || [], l).join(', ');
+      $('fdGuideInfo').textContent += ` Severe: ${SEVERITY_LEVELS[l].title}${hz ? ` (${hz})` : ''}${sel.length > 1 ? ' in at least one run' : ''}, hatched on the map.`; }
   } catch (e) { if (seq === guideSeq) $('fdGuideInfo').textContent = e.message; }
 }
 document.querySelectorAll('[data-guide]').forEach(b => b.onclick = () => { S.guide = b.dataset.guide; document.querySelectorAll('[data-guide]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); loadGuide(); });
