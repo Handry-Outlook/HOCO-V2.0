@@ -115,7 +115,7 @@ function drawTile(g, x, y, s, pr, sel) {
   const dk = dark(), cc = capeColor(pr.cape);
   g.save();
   g.beginPath(); g.roundRect(x, y, s, s, Math.max(3, s * 0.08));
-  g.fillStyle = dk ? 'rgba(11,18,30,0.74)' : 'rgba(255,255,255,0.72)'; g.fill();
+  g.fillStyle = dk ? 'rgba(11,18,30,0.5)' : 'rgba(255,255,255,0.5)'; g.fill();
   g.lineWidth = sel ? 2.4 : cc ? 1.6 : 0.8;
   g.strokeStyle = sel ? '#f59e0b' : cc || (dk ? 'rgba(255,255,255,0.18)' : 'rgba(15,27,45,0.18)'); g.stroke();
   g.clip();
@@ -143,7 +143,7 @@ function redraw() {
   const ms = hours[hourIdx];
   // tile size follows the on-screen grid spacing
   const c = map.getCenter(), a = map.project([c.lng, c.lat]), b = map.project([c.lng + grid.sLon, c.lat + grid.sLat]);
-  const s = Math.max(30, Math.min(110, Math.min(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) * 0.88));
+  const s = Math.max(30, Math.min(110, Math.min(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) * 0.8));
   tiles = [];
   for (const d of data) {
     const q = map.project([d.lon, d.lat]);
@@ -163,9 +163,9 @@ function injectCss() {
   const st = document.createElement('style'); st.id = 'sndCss';
   st.textContent = `
   .snd-card{position:fixed;z-index:11;left:50%;transform:translateX(-50%);bottom:calc(var(--dockh,90px) + var(--obsh,0px) + 2 * var(--gap) + 8px + var(--adb,0px));display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:13px;max-width:calc(100vw - 2 * var(--gap));backdrop-filter:blur(10px)}
-  .snd-card b{font-weight:800}.snd-card .t{min-width:118px;text-align:center;font-weight:700}
+  .snd-card b{font-weight:800;white-space:nowrap}.snd-card .t{min-width:118px;text-align:center;font-weight:700}
   .snd-card .btn.icon{width:30px;height:30px;min-width:30px;padding:0}
-  .snd-card .key{display:flex;gap:4px;align-items:center;color:var(--muted);font-size:11px}
+  .snd-card .key{display:flex;white-space:nowrap;gap:4px;align-items:center;color:var(--muted);font-size:11px}
   .snd-card .key i{display:inline-block;width:10px;height:10px;border-radius:3px;border:2px solid;margin-left:4px}
   .snd-card .msg{color:var(--muted);font-size:12px}
   .snd-panel{position:fixed;z-index:13;top:var(--topy);right:calc(var(--gap) + 56px);width:360px;max-height:calc(100dvh - var(--topy) - var(--dockh,90px) - 3 * var(--gap));overflow:auto;padding:12px;border-radius:16px;background:var(--solid);border:1px solid var(--border);box-shadow:var(--shadow)}
@@ -218,7 +218,7 @@ async function openPanel(pt) {
     <div class="idx">
       <div><small>CAPE</small><b style="color:${capeColor(v('cape') || 0) || 'inherit'}">${Math.round(v('cape') || 0)}</b> <small style="display:inline">J/kg</small></div>
       <div><small>CIN</small><b>${v('convective_inhibition') != null ? Math.round(v('convective_inhibition')) : '–'}</b> <small style="display:inline">J/kg</small></div>
-      <div><small>Lifted index</small><b>${v('lifted_index') != null ? v('lifted_index').toFixed(1) : '–'}</b></div>
+      <div><small>Lifted index</small><b>${v('lifted_index') != null ? v('lifted_index').toFixed(1) : (v('cape') > 0 ? '< 0' : '–')}</b></div>
       <div><small>Freezing level</small><b>${fl != null ? (fl / 1000).toFixed(1) : '–'}</b> <small style="display:inline">km</small></div>
       <div><small>Shear sfc–500</small><b>${Math.round(shear)}</b> <small style="display:inline">kt</small></div>
       <div><small>Surface</small><b>${v('temperature_2m') != null ? Math.round(v('temperature_2m')) : '–'}°</b> <small style="display:inline">/ ${v('dew_point_2m') != null ? Math.round(v('dew_point_2m')) : '–'}°</small></div>
