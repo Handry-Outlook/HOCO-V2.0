@@ -378,7 +378,7 @@ let lineSaved = null;
 let Snd = null, sndLoading = null;
 function soundings() {
   if (Snd) return Promise.resolve(Snd);
-  return sndLoading || (sndLoading = import('./soundings.js?v=2').then((m) => { m.initSoundings(X); Snd = m; m.setRun(O.run); return m; }));
+  return sndLoading || (sndLoading = import('./soundings.js?v=3').then((m) => { m.initSoundings(X); Snd = m; m.setRun(O.run); return m; }));
 }
 async function setSoundings(on) { const m = await soundings(); m.setOn(on); }
 export function syncForecastLayers() {

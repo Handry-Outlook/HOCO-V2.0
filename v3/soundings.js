@@ -218,7 +218,7 @@ async function openPanel(pt) {
     <div class="idx">
       <div><small>CAPE</small><b style="color:${capeColor(v('cape') || 0) || 'inherit'}">${Math.round(v('cape') || 0)}</b> <small style="display:inline">J/kg</small></div>
       <div><small>CIN</small><b>${v('convective_inhibition') != null ? Math.round(v('convective_inhibition')) : '–'}</b> <small style="display:inline">J/kg</small></div>
-      <div><small>Lifted index</small><b>${v('lifted_index') != null ? v('lifted_index').toFixed(1) : (v('cape') > 0 ? '< 0' : '–')}</b></div>
+      <div><small>Lifted index</small><b>${v('lifted_index') != null ? v('lifted_index').toFixed(1) : '–'}</b></div>
       <div><small>Freezing level</small><b>${fl != null ? (fl / 1000).toFixed(1) : '–'}</b> <small style="display:inline">km</small></div>
       <div><small>Shear sfc–500</small><b>${Math.round(shear)}</b> <small style="display:inline">kt</small></div>
       <div><small>Surface</small><b>${v('temperature_2m') != null ? Math.round(v('temperature_2m')) : '–'}°</b> <small style="display:inline">/ ${v('dew_point_2m') != null ? Math.round(v('dew_point_2m')) : '–'}°</small></div>
