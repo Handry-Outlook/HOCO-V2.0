@@ -411,7 +411,7 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=70');
+const obsHelpers = () => obs ??= import('./extras.js?v=71');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];

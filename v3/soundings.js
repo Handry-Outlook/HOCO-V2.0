@@ -391,7 +391,11 @@ export function setOn(v) {
     map.getContainer().appendChild(canvas); ctx2 = canvas.getContext('2d');
   }
   hours = hoursFor(run); pickDefaultHour(); followObs = false; err = '';
-  renderCard(); queueFetch();
+  renderCard();
+  // a link that names a run: wait for that run to be shown rather than loading today's hours first
+  const wantRun = new URLSearchParams(location.search).get('run');
+  if (!run && wantRun && (X?.S?.custom || X?.S?.current)?.id !== wantRun) return;
+  queueFetch();
 }
 export function setRun(r) {
   const oldRegion = regionBox().id;
