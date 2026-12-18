@@ -6,12 +6,13 @@
 import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=3';
 
 const LEVELS = [1000, 925, 850, 700, 500, 300];
-const WIND_LEVELS = [925, 850, 700, 500];
+const TD_LEVELS = [1000, 925, 850, 700, 500];   // moisture above 500 hPa barely matters
+const WIND_LEVELS = [925, 850, 500];
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
 const P_TOP = 300, P_TOP_FULL = 200;
 const SPACINGS = [2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.15];   // degrees latitude; finer as you zoom in
-const TILE_PX = 76;              // aim for tiles at least this wide
-const MAX_POINTS = 100;          // per view
+const TILE_PX = 84;              // aim for tiles at least this wide
+const MAX_POINTS = 64;          // per view
 const CAPE_KEY = [[100, '#eab308'], [500, '#f97316'], [1000, '#dc2626'], [2000, '#a21caf']];
 
 let X = null, map = null, on = false, canvas = null, ctx2 = null, card = null, panel = null;
@@ -70,7 +71,7 @@ function hoursFor(r) {
   return out;
 }
 const apiBase = (ms) => (Date.now() - ms > 80 * 86400e3 ? 'https://historical-forecast-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast');
-const GRID_VARS = [...LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`]), ...WIND_LEVELS.flatMap((p) => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]),
+const GRID_VARS = [...LEVELS.map((p) => `temperature_${p}hPa`), ...TD_LEVELS.map((p) => `dew_point_${p}hPa`), ...WIND_LEVELS.flatMap((p) => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]),
   'wind_speed_10m', 'wind_direction_10m', 'cape', 'temperature_2m', 'dew_point_2m', 'surface_pressure'];
 
 // fetch the points in view that are not loaded yet (batched, debounced by the caller)
@@ -94,8 +95,8 @@ async function fetchMissing() {
     });
     const myKey = storeKey;
     fetch(`${apiBase(hours[0])}?${q}`).then(async (res) => {
-      if (res.status === 429) throw new Error('Too many sounding requests just now. Try again in a minute.');
-      if (!res.ok) throw new Error('Soundings are not available for this period.');
+      if (res.status === 429) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { err = ''; renderCard(); queueFetch(); }, 65000); throw new Error('Data source busy, retrying in a minute'); }
+      if (!res.ok) throw new Error('Not available for this period');
       const j = await res.json(), list = Array.isArray(j) ? j : [j];
       if (myKey !== storeKey) return;
       list.forEach((d, k) => store.set(batch[k].key, { ...batch[k], elev: d.elevation, t: (d.hourly?.time || []).map((x) => x * 1000), h: d.hourly || {} }));
@@ -104,7 +105,7 @@ async function fetchMissing() {
       .finally(() => { batch.forEach((p) => inflight.delete(p.key)); pending--; if (on) { renderCard(); schedule(); } });
   }
 }
-let fetchTimer = 0;
+let fetchTimer = 0, retryTimer = 0;
 // throttled, not reset by every event (the map gets frequent resize events while the page settles)
 const queueFetch = () => { if (fetchTimer) return; fetchTimer = setTimeout(() => { fetchTimer = 0; if (map.isMoving() || map.isZooming()) queueFetch(); else fetchMissing(); }, 500); };
 
@@ -172,7 +173,7 @@ function drawTile(g, x, y, s, pr, sel) {
   const r = Math.max(4, s * 0.1);
   g.save();
   g.beginPath(); g.roundRect(x, y, s, s, r);
-  g.fillStyle = dk ? (active ? 'rgba(15,23,42,0.72)' : 'rgba(15,23,42,0.42)') : (active ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.5)');
+  g.fillStyle = dk ? (active ? 'rgba(15,23,42,0.72)' : 'rgba(15,23,42,0.32)') : (active ? 'rgba(255,255,255,0.84)' : 'rgba(255,255,255,0.36)');
   g.fill();
   g.lineWidth = sel ? 2.2 : 1;
   g.strokeStyle = sel ? (dk ? '#6f9cff' : '#2f5fe0') : (dk ? 'rgba(255,255,255,0.12)' : 'rgba(15,27,45,0.12)');
@@ -183,7 +184,7 @@ function drawTile(g, x, y, s, pr, sel) {
   // 0 °C, very faint
   g.lineWidth = 1; g.strokeStyle = dk ? 'rgba(148,163,184,0.25)' : 'rgba(100,116,139,0.22)';
   g.beginPath(); g.moveTo(...P(0, 1000)); g.lineTo(...P(0, P_TOP)); g.stroke();
-  const alpha = active ? 1 : 0.55;
+  const alpha = active ? 1 : 0.42;
   const line = (key, col) => {
     g.beginPath(); let st = false;
     for (const l of pr.lv) { if (l[key] == null) continue; const q = P(l[key], l.p); st ? g.lineTo(...q) : g.moveTo(...q); st = true; }
@@ -250,7 +251,8 @@ function injectCss() {
   .snd-card .btn.icon{width:30px;height:30px;min-width:30px;padding:0}
   .snd-card .key{display:flex;white-space:nowrap;gap:4px;align-items:center;color:var(--muted);font-size:11px}
   .snd-card .key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px}.snd-card .key .ln{display:inline-block;width:14px;height:2.5px;border-radius:2px;background:var(--c);margin-left:2px}.snd-card .key .sep{width:1px;height:14px;background:var(--border);margin:0 4px}.snd-card .key .hz{display:inline-flex}.snd-card .key .muted2{color:var(--muted);margin-left:2px}
-  .snd-card .msg{color:var(--muted);font-size:12px}
+  .snd-card .msg{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}.snd-card .key .k-cape{display:inline-flex;align-items:center}
+  @media (max-width:1180px){.snd-card .key .k-cape{display:none}}@media (max-width:900px){.snd-card .key .k-note{display:none}}
   .snd-panel{position:fixed;z-index:13;top:var(--topy);right:calc(var(--gap) + 56px);width:400px;max-height:calc(100dvh - var(--topy) - var(--dockh,90px) - var(--obsh,0px) - 4 * var(--gap) - 52px);overflow:auto;padding:12px;border-radius:16px;background:var(--solid);border:1px solid var(--border);box-shadow:var(--shadow)}
   .snd-panel h3{margin:0;font-size:15px}.snd-panel .sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
   .snd-panel canvas{width:100%;display:block;border-radius:10px}
@@ -283,7 +285,7 @@ function renderCard() {
     <span class="t">${ms ? esc(fmtTime(ms)) : '–'}</span>
     <button class="btn icon sm" data-d="1" aria-label="Next hour" ${hourIdx >= hours.length - 1 ? 'disabled' : ''}>›</button>
     ${err ? `<span class="msg">${esc(err)}</span>` : pending && !tiles.length ? '<span class="msg">Loading…</span>'
-      : `<span class="key"><span class="ln" style="--c:#dc2626"></span>Temp <span class="ln" style="--c:#2563eb"></span>Dew point <span class="sep"></span>${HZ_ORDER.map((k) => `<span class="hz" title="${HZ[k].label}">${hzSvg(k, 14)}</span>`).join('')}<span class="muted2">filled = likely</span><span class="sep"></span><span class="muted2">CAPE</span>${CAPE_KEY.map(([v, c]) => `<i style="background:${c}"></i>${v}`).join('')}</span>`}
+      : `<span class="key"><span class="ln" style="--c:#dc2626"></span>Temp <span class="ln" style="--c:#2563eb"></span>Dew point <span class="sep"></span>${HZ_ORDER.map((k) => `<span class="hz" title="${HZ[k].label}">${hzSvg(k, 14)}</span>`).join('')}<span class="muted2 k-note">filled = likely</span><span class="k-cape"><span class="sep"></span><span class="muted2">CAPE</span>${CAPE_KEY.map(([v, c]) => `<i style="background:${c}"></i>${v}`).join('')}</span></span>`}
     <button class="btn icon sm" data-x aria-label="Turn soundings off">×</button>`;
   card.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { followObs = false; setHour(hourIdx + +b.dataset.d); }));
   card.querySelector('[data-x]').onclick = () => setOn(false);
