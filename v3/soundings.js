@@ -377,12 +377,9 @@ function drawFull(cv, lv, v, all, an) {
   prof('td', td2, dk ? '#60a5fa' : '#2563eb');
   prof('t', t2, dk ? '#f87171' : '#dc2626');
   g.restore();
-  // markers: cloud base (LCL), cloud top (EL), charge layer
-  const mark = (p, txt, col) => { if (!p) return; const y = P(0, p)[1]; if (y < T || y > T + h) return; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(L, y); g.lineTo(L + 18, y); g.stroke(); g.fillStyle = col; g.font = '700 15px Inter,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, L + 22, y); };
-  if (an) { mark(an.sbParcel?.lcl, 'Cloud base', dk ? '#94a3b8' : '#475569'); if (an.ix.cape >= 25) mark(an.ix.elP, 'Cloud top', dk ? '#fca5a5' : '#b91c1c'); }
-  if (p10 && p30) { g.fillStyle = dk ? '#c4b5fd' : '#7c3aed'; g.font = '700 14px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText('−10 to −30 °C: charge layer', L + w - 60, (P(0, p10)[1] + P(0, p30)[1]) / 2); }
   // wind barbs on the right edge
-  for (const l of all) if (l.ws != null && l.p >= P_TOP_FULL && (!ps || l.p <= ps)) barb(g, L + w - 16, P(0, l.p)[1], l.ws, l.wd, dk);
+  let lastY = Infinity;
+  for (const l of all) { if (l.ws == null || l.p < P_TOP_FULL || (ps && l.p > ps)) continue; const y = P(0, l.p)[1]; if (lastY - y < 20) continue; lastY = y; barb(g, L + w - 16, y, l.ws, l.wd, dk); }
   // axes labels
   g.fillStyle = dk ? '#9aabc0' : '#55657a'; g.font = '600 18px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
   for (const p of [1000, 850, 700, 500, 300, 200]) g.fillText(p, L - 6, P(0, p)[1]);
@@ -400,6 +397,10 @@ function drawFull(cv, lv, v, all, an) {
   g.beginPath(); g.moveTo(hx + 6, cyh); g.lineTo(hx + hs - 6, cyh); g.moveTo(cxh, hy + 6); g.lineTo(cxh, hy + hs - 6); g.stroke();
   g.lineWidth = 3; for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = `hsl(${200 - (i / Math.max(1, pts.length - 2)) * 200},80%,${dk ? 62 : 45}%)`; g.beginPath(); g.moveTo(cxh + pts[i][0] * k, cyh - pts[i][1] * k); g.lineTo(cxh + pts[i + 1][0] * k, cyh - pts[i + 1][1] * k); g.stroke(); }
   g.fillStyle = dk ? '#9aabc0' : '#55657a'; g.font = '600 14px Inter,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('Wind (kt)', hx + 8, hy + 6);
+  // markers: cloud base (LCL), cloud top (EL), charge layer
+  const mark = (p, txt, col) => { if (!p) return; const y = P(0, p)[1]; if (y < T || y > T + h) return; const inHodo = y > hy - 8 && y < hy + hs + 8, x0 = inHodo ? hx + hs + 8 : L; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + 16, y); g.stroke(); g.font = '600 15px Inter,system-ui,sans-serif'; const tw = g.measureText(txt).width; g.fillStyle = dk ? 'rgba(11,18,32,0.85)' : 'rgba(248,250,252,0.9)'; g.beginPath(); g.roundRect(x0 + 19, y - 10, tw + 8, 20, 6); g.fill(); g.fillStyle = col; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, x0 + 23, y + 1); };
+  if (an) { mark(an.sbParcel?.lcl, 'Cloud base', dk ? '#94a3b8' : '#475569'); if (an.ix.cape >= 25) mark(an.ix.elP, 'Cloud top', dk ? '#fca5a5' : '#b91c1c'); }
+  if (p10 && p30) { g.fillStyle = dk ? '#c4b5fd' : '#7c3aed'; g.font = '700 14px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText('−10 to −30 °C: charge layer', L + w - 60, (P(0, p10)[1] + P(0, p30)[1]) / 2); }
   return { L, T, w, h, P, PB, PT, envT, base: g.getImageData(0, 0, W, H) };
 }
 // hover / touch readout on the full sounding: values at the pressure under the pointer
