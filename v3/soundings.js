@@ -3,9 +3,10 @@
 // Data: Open-Meteo pressure-level forecasts (their automatic model choice), fetched in the browser.
 // Kept deliberately free of model names.
 
-import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=2';
+import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=3';
 
-const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
+const LEVELS = [1000, 925, 850, 700, 500, 300];
+const WIND_LEVELS = [925, 850, 700, 500];
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
 const P_TOP = 300, P_TOP_FULL = 200;
 const SPACINGS = [2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.15];   // degrees latitude; finer as you zoom in
@@ -69,7 +70,8 @@ function hoursFor(r) {
   return out;
 }
 const apiBase = (ms) => (Date.now() - ms > 80 * 86400e3 ? 'https://historical-forecast-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast');
-const GRID_VARS = [...LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`]), 'cape', 'temperature_2m', 'dew_point_2m', 'surface_pressure'];
+const GRID_VARS = [...LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`]), ...WIND_LEVELS.flatMap((p) => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]),
+  'wind_speed_10m', 'wind_direction_10m', 'cape', 'temperature_2m', 'dew_point_2m', 'surface_pressure'];
 
 // fetch the points in view that are not loaded yet (batched, debounced by the caller)
 async function fetchMissing() {
@@ -88,7 +90,7 @@ async function fetchMissing() {
     pending++; renderCard();
     const q = new URLSearchParams({
       latitude: batch.map((p) => p.lat).join(','), longitude: batch.map((p) => p.lon).join(','),
-      hourly: GRID_VARS.join(','), timezone: 'GMT', timeformat: 'unixtime', start_hour: isoHour(hours[0]), end_hour: isoHour(hours.at(-1)),
+      hourly: GRID_VARS.join(','), timezone: 'GMT', timeformat: 'unixtime', wind_speed_unit: 'kn', start_hour: isoHour(hours[0]), end_hour: isoHour(hours.at(-1)),
     });
     const myKey = storeKey;
     fetch(`${apiBase(hours[0])}?${q}`).then(async (res) => {
@@ -96,7 +98,7 @@ async function fetchMissing() {
       if (!res.ok) throw new Error('Soundings are not available for this period.');
       const j = await res.json(), list = Array.isArray(j) ? j : [j];
       if (myKey !== storeKey) return;
-      list.forEach((d, k) => store.set(batch[k].key, { ...batch[k], t: (d.hourly?.time || []).map((x) => x * 1000), h: d.hourly || {} }));
+      list.forEach((d, k) => store.set(batch[k].key, { ...batch[k], elev: d.elevation, t: (d.hourly?.time || []).map((x) => x * 1000), h: d.hourly || {} }));
       err = '';
     }).catch((e) => { err = e.message || 'Soundings could not load'; })
       .finally(() => { batch.forEach((p) => inflight.delete(p.key)); pending--; if (on) { renderCard(); schedule(); } });
@@ -115,19 +117,48 @@ async function fetchPoint(pt, ms) {
   const j = await res.json(), h = j.hourly || {}, v = (k) => h[k]?.[0];
   return { v, elev: j.elevation, levels: FULL_LEVELS.map((p) => ({ p, t: v(`temperature_${p}hPa`), td: v(`dew_point_${p}hPa`), ws: v(`wind_speed_${p}hPa`), wd: v(`wind_direction_${p}hPa`), z: v(`geopotential_height_${p}hPa`) })) };
 }
-// the profile of one grid point at the chosen hour
+// the profile of one grid point at the chosen hour, with its lightning and hazard flags
 function profileAt(d, ms) {
   const k = d.t.indexOf(ms); if (k < 0) return null;
   const g = (n) => d.h[n]?.[k];
   const psfc = g('surface_pressure');
-  const lv = LEVELS.filter((p) => !psfc || p <= psfc + 5).map((p) => ({ p, t: g(`temperature_${p}hPa`), td: g(`dew_point_${p}hPa`) })).filter((l) => l.t != null);
+  const lv = LEVELS.filter((p) => !psfc || p <= psfc + 5)
+    .map((p) => ({ p, t: g(`temperature_${p}hPa`), td: g(`dew_point_${p}hPa`), ws: g(`wind_speed_${p}hPa`), wd: g(`wind_direction_${p}hPa`) })).filter((l) => l.t != null);
   const mk = `${d.key}|${ms}`;
-  let flag = flagMemo.get(mk);
-  if (flag === undefined) {
-    try { const a = analyseSounding({ psfc, t2: g('temperature_2m'), td2: g('dew_point_2m'), levels: lv }); flag = a ? a.text.lightningLevel : 0; } catch (e) { flag = 0; }
-    flagMemo.set(mk, flag);
+  let info = flagMemo.get(mk);
+  if (info === undefined) {
+    try {
+      const a = analyseSounding({ psfc, t2: g('temperature_2m'), td2: g('dew_point_2m'), elev: d.elev, ws10: g('wind_speed_10m'), wd10: g('wind_direction_10m'), levels: lv });
+      info = a ? { lv: a.text.lightningLevel, sev: Object.fromEntries(a.text.severe.map((h) => [h.key, h.level])) } : null;
+    } catch (e) { info = null; }
+    flagMemo.set(mk, info);
   }
-  return { lv, cape: g('cape') ?? 0, flag };
+  return { lv, cape: g('cape') ?? 0, info };
+}
+
+// ------------------------------------------------------------------ hazard icons (24 × 24 paths, used on the map and in the panel)
+export const HZ = {
+  lightning: { label: 'Lightning', col: '#d97706', fill: true, d: 'M13.5 2 5 13.2h5.6L9.4 22 18 10.6h-5.7z' },
+  hail: { label: 'Hail', col: '#0d9488', fill: true, d: 'M8 5.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8.5 1a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5.5 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
+  wind: { label: 'Gusts', col: '#ea580c', fill: false, d: 'M3 8h10.5a2.5 2.5 0 1 0-2.5-2.5M3 12.5h15.5a2.5 2.5 0 1 1-2.5 2.5M3 17h7' },
+  tornado: { label: 'Tornado', col: '#7c3aed', fill: false, d: 'M3 4h18M5 8h14M7.5 12h9M10 16h5.5M12 20h2' },
+  rain: { label: 'Flooding', col: '#2563eb', fill: false, d: 'M12 3s-4.5 5-4.5 8a4.5 4.5 0 0 0 9 0c0-3-4.5-8-4.5-8zM2 20c2.5 0 2.5-1.6 5-1.6s2.5 1.6 5 1.6 2.5-1.6 5-1.6 2.5 1.6 5 1.6' },
+};
+const HZ_ORDER = ['lightning', 'hail', 'wind', 'tornado', 'rain'];
+const pathCache = {};
+const hzPath = (k) => pathCache[k] || (pathCache[k] = new Path2D(HZ[k].d));
+export const hzSvg = (k, size = 16, color) => { const h = HZ[k]; return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="flex:none"><path d="${h.d}" ${h.fill ? `fill="${color || h.col}"` : `fill="none" stroke="${color || h.col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"`}/></svg>`; };
+// a round badge: filled for "likely", outlined for "possible"
+function drawBadge(g, k, cx, cy, r, level) {
+  const h = HZ[k], strong = level >= 2;
+  g.save();
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.fillStyle = strong ? h.col : '#ffffff'; g.fill();
+  g.lineWidth = Math.max(1, r * 0.16); g.strokeStyle = strong ? 'rgba(255,255,255,0.9)' : h.col; g.stroke();
+  const sc = (r * 1.25) / 24; g.translate(cx - 12 * sc, cy - 12 * sc); g.scale(sc, sc);
+  if (h.fill) { g.fillStyle = strong ? '#ffffff' : h.col; g.fill(hzPath(k)); }
+  else { g.strokeStyle = strong ? '#ffffff' : h.col; g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(hzPath(k)); }
+  g.restore();
 }
 
 // ------------------------------------------------------------------ drawing
@@ -137,32 +168,49 @@ function skew(pBot, pTop, tMin, tSpan, lean) {
   return (t, p) => { const y = (l0 - Math.log(p)) / (l0 - l1); return [(t - tMin) / tSpan + lean * y, y]; };
 }
 function drawTile(g, x, y, s, pr, sel) {
-  const dk = dark(), cc = capeColor(pr.cape);
+  const dk = dark(), info = pr.info || {}, active = (info.lv || 0) >= 1 || pr.cape >= 100;
+  const r = Math.max(4, s * 0.1);
   g.save();
-  g.beginPath(); g.roundRect(x, y, s, s, Math.max(3, s * 0.08));
-  g.fillStyle = dk ? 'rgba(11,18,30,0.5)' : 'rgba(255,255,255,0.5)'; g.fill();
-  g.lineWidth = sel ? 2.4 : cc ? 1.6 : 0.8;
-  g.strokeStyle = sel ? '#f59e0b' : cc || (dk ? 'rgba(255,255,255,0.18)' : 'rgba(15,27,45,0.18)'); g.stroke();
+  g.beginPath(); g.roundRect(x, y, s, s, r);
+  g.fillStyle = dk ? (active ? 'rgba(15,23,42,0.72)' : 'rgba(15,23,42,0.42)') : (active ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.5)');
+  g.fill();
+  g.lineWidth = sel ? 2.2 : 1;
+  g.strokeStyle = sel ? (dk ? '#6f9cff' : '#2f5fe0') : (dk ? 'rgba(255,255,255,0.12)' : 'rgba(15,27,45,0.12)');
+  g.stroke();
   g.clip();
-  const pad = s * 0.08, w = s - pad * 2, h = s - pad * 2, f = skew(1000, P_TOP, -50, 80, 0.55);
-  const P = (t, p) => { const [u, v] = f(t, p); return [x + pad + u * w, y + s - pad - v * h]; };
-  // 0 °C isotherm
-  g.setLineDash([2, 2]); g.lineWidth = 0.7; g.strokeStyle = dk ? 'rgba(125,211,252,0.55)' : 'rgba(37,99,235,0.45)';
-  g.beginPath(); g.moveTo(...P(0, 1000)); g.lineTo(...P(0, P_TOP)); g.stroke(); g.setLineDash([]);
-  const line = (key, col) => { g.beginPath(); let st = false; for (const l of pr.lv) { if (l[key] == null) continue; const q = P(l[key], l.p); st ? g.lineTo(...q) : g.moveTo(...q); st = true; } g.strokeStyle = col; g.lineWidth = Math.max(1.1, s / 40); g.stroke(); };
+  const pad = s * 0.12, w = s - pad * 2, h = s - pad * 2, f = skew(1000, P_TOP, -50, 80, 0.55);
+  const P = (t, p) => { const [u, v] = f(t, p); return [x + pad + u * w, y + s - pad * 0.7 - v * (h + pad * 0.3)]; };
+  // 0 °C, very faint
+  g.lineWidth = 1; g.strokeStyle = dk ? 'rgba(148,163,184,0.25)' : 'rgba(100,116,139,0.22)';
+  g.beginPath(); g.moveTo(...P(0, 1000)); g.lineTo(...P(0, P_TOP)); g.stroke();
+  const alpha = active ? 1 : 0.55;
+  const line = (key, col) => {
+    g.beginPath(); let st = false;
+    for (const l of pr.lv) { if (l[key] == null) continue; const q = P(l[key], l.p); st ? g.lineTo(...q) : g.moveTo(...q); st = true; }
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = Math.max(1.3, s / 52); g.stroke(); g.globalAlpha = 1;
+  };
   line('td', dk ? '#60a5fa' : '#2563eb');
   line('t', dk ? '#f87171' : '#dc2626');
-  if (pr.flag >= 1 && s >= 34) {   // lightning possible (1) or likely (2) from this profile
-    const fs = Math.round(Math.max(10, s * 0.2));
-    g.font = `800 ${fs}px Inter,system-ui,sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
-    g.fillStyle = pr.flag >= 2 ? '#eab308' : (dk ? 'rgba(234,179,8,0.6)' : 'rgba(161,98,7,0.65)');
-    g.fillText('⚡', x + pad * 0.5, y + pad * 0.3);
-  }
-  if (pr.cape >= 100 && s >= 44) {
-    g.font = `700 ${Math.round(Math.max(9, s * 0.16))}px Inter,system-ui,sans-serif`; g.textAlign = 'right'; g.textBaseline = 'top';
-    g.fillStyle = cc; g.fillText(Math.round(pr.cape), x + s - pad * 0.6, y + pad * 0.5);
-  }
   g.restore();
+  // hazard badges along the top-left corner
+  const flags = HZ_ORDER.map((k) => [k, k === 'lightning' ? info.lv || 0 : info.sev?.[k] || 0]).filter(([, l]) => l >= 1);
+  if (flags.length && s >= 34) {
+    const br = Math.max(6, Math.min(11, s * 0.1)), room = Math.floor((s - 6) / (br * 2 + 3));
+    flags.slice(0, room).forEach(([k, l], i) => drawBadge(g, k, x + 4 + br + i * (br * 2 + 3), y + 4 + br, br, l));
+  }
+  // CAPE, small and quiet, bottom-right
+  if (pr.cape >= 50 && s >= 46) {
+    const cc = capeColor(pr.cape) || (dk ? '#94a3b8' : '#64748b');
+    const fs = Math.max(9, Math.min(12, s * 0.12)), txt = String(Math.round(pr.cape));
+    g.font = `600 ${fs}px Inter,system-ui,sans-serif`;
+    const tw = g.measureText(txt).width, bx = x + s - tw - fs * 0.9 - 6, by = y + s - fs - 6;
+    g.beginPath(); g.roundRect(bx - 4, by - 2, tw + fs * 0.9 + 8, fs + 5, (fs + 5) / 2);
+    g.fillStyle = dk ? 'rgba(2,6,23,0.7)' : 'rgba(255,255,255,0.92)'; g.fill();
+    g.beginPath(); g.arc(bx + fs * 0.3, by + fs * 0.5 + 0.5, fs * 0.28, 0, Math.PI * 2); g.fillStyle = cc; g.fill();
+    g.fillStyle = dk ? '#e2e8f0' : '#334155'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText(txt, bx + fs * 0.75, by + fs * 0.5 + 1);
+  }
 }
 function redraw() {
   raf = 0;
@@ -201,7 +249,7 @@ function injectCss() {
   .snd-card b{font-weight:800;white-space:nowrap}.snd-card .t{min-width:118px;text-align:center;font-weight:700}
   .snd-card .btn.icon{width:30px;height:30px;min-width:30px;padding:0}
   .snd-card .key{display:flex;white-space:nowrap;gap:4px;align-items:center;color:var(--muted);font-size:11px}
-  .snd-card .key i{display:inline-block;width:10px;height:10px;border-radius:3px;border:2px solid;margin-left:4px}
+  .snd-card .key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px}.snd-card .key .ln{display:inline-block;width:14px;height:2.5px;border-radius:2px;background:var(--c);margin-left:2px}.snd-card .key .sep{width:1px;height:14px;background:var(--border);margin:0 4px}.snd-card .key .hz{display:inline-flex}.snd-card .key .muted2{color:var(--muted);margin-left:2px}
   .snd-card .msg{color:var(--muted);font-size:12px}
   .snd-panel{position:fixed;z-index:13;top:var(--topy);right:calc(var(--gap) + 56px);width:400px;max-height:calc(100dvh - var(--topy) - var(--dockh,90px) - var(--obsh,0px) - 4 * var(--gap) - 52px);overflow:auto;padding:12px;border-radius:16px;background:var(--solid);border:1px solid var(--border);box-shadow:var(--shadow)}
   .snd-panel h3{margin:0;font-size:15px}.snd-panel .sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
@@ -209,8 +257,9 @@ function injectCss() {
   .snd-panel .idx{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
   .snd-panel .idx div{background:var(--chip);border-radius:10px;padding:6px 8px}.snd-panel .idx small{display:block;color:var(--muted);font-size:11px}.snd-panel .idx b{font-size:15px}
   .snd-panel .verdict{display:flex;gap:10px;align-items:flex-start;margin:10px 0 6px;padding:10px;border-radius:12px;background:var(--chip)}
-  .snd-panel .verdict .chip{flex:none;font-weight:800;font-size:12px;padding:4px 8px;border-radius:999px;color:#fff;white-space:nowrap}
-  .snd-panel .verdict b{display:block;font-size:14px}.snd-panel .verdict p{margin:3px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+  .snd-panel .verdict .chip{flex:none;display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:12px;padding:4px 9px 4px 7px;border-radius:999px;color:#fff;white-space:nowrap}
+  .snd-panel .skw{position:relative}.snd-panel .skw canvas{cursor:crosshair;touch-action:none}.snd-panel .skw .hint{position:absolute;right:8px;bottom:6px;font-size:10.5px;color:var(--muted);pointer-events:none;opacity:.8}
+  .snd-panel .verdict b{display:block;font-size:14px;font-weight:700}.snd-panel .verdict p{margin:3px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
   .snd-panel h4{margin:12px 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
   .snd-panel ul.pts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
   .snd-panel ul.pts li{display:grid;grid-template-columns:18px 1fr;gap:6px;font-size:12.5px;line-height:1.45}
@@ -219,8 +268,8 @@ function injectCss() {
   .snd-panel ul.pts li small{display:block;color:var(--muted);font-size:11.5px}
   .snd-panel .sev{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   .snd-panel .sev div{border-radius:10px;padding:7px 8px;background:var(--chip);font-size:12px;line-height:1.4}
-  .snd-panel .sev b{display:flex;justify-content:space-between;gap:6px;font-size:12.5px}
-  .snd-panel .sev em{font-style:normal;font-size:11px;font-weight:800;padding:1px 7px;border-radius:999px}
+  .snd-panel .sev b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700}.snd-panel .sev b .nm{flex:1}.snd-panel .sev div.l0{opacity:.72}.snd-panel .sev div.l2{box-shadow:inset 0 0 0 1.5px rgba(220,38,38,.35)}
+  .snd-panel .sev em{font-style:normal;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px}
   .snd-panel .sev span{color:var(--muted);font-size:11.5px}
   .snd-panel .foot{color:var(--muted);font-size:11px;margin-top:8px;line-height:1.4}
   @media (max-width:640px){.snd-card .key{display:none}.snd-panel{left:var(--gap);right:var(--gap);width:auto}}`;
@@ -234,7 +283,7 @@ function renderCard() {
     <span class="t">${ms ? esc(fmtTime(ms)) : '–'}</span>
     <button class="btn icon sm" data-d="1" aria-label="Next hour" ${hourIdx >= hours.length - 1 ? 'disabled' : ''}>›</button>
     ${err ? `<span class="msg">${esc(err)}</span>` : pending && !tiles.length ? '<span class="msg">Loading…</span>'
-      : `<span class="key"><span style="color:#dc2626;font-weight:700">Temp</span> · <span style="color:#2563eb;font-weight:700">Dew point</span> · ⚡ lightning · edge = CAPE${CAPE_KEY.map(([v, c]) => `<i style="border-color:${c}"></i>${v}`).join('')}</span>`}
+      : `<span class="key"><span class="ln" style="--c:#dc2626"></span>Temp <span class="ln" style="--c:#2563eb"></span>Dew point <span class="sep"></span>${HZ_ORDER.map((k) => `<span class="hz" title="${HZ[k].label}">${hzSvg(k, 14)}</span>`).join('')}<span class="muted2">filled = likely</span><span class="sep"></span><span class="muted2">CAPE</span>${CAPE_KEY.map(([v, c]) => `<i style="background:${c}"></i>${v}`).join('')}</span>`}
     <button class="btn icon sm" data-x aria-label="Turn soundings off">×</button>`;
   card.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { followObs = false; setHour(hourIdx + +b.dataset.d); }));
   card.querySelector('[data-x]').onclick = () => setOn(false);
@@ -268,8 +317,8 @@ async function openPanel(pt) {
   const LCOL = ['#64748b', '#d97706', '#dc2626'], SEVC = [['Low', '#64748b'], ['Possible', '#d97706'], ['Likely', '#dc2626']];
   const fmt = (x, d = 0) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
   const icon = { up: '▲', down: '▼', note: '•' };
-  panel.innerHTML = head + (tx ? `<div class="verdict"><span class="chip" style="background:${LCOL[tx.lightningLevel]}">⚡ ${esc(tx.lightning)}</span><div><b>${esc(tx.headline)}</b><p>${esc(tx.why)}</p></div></div>` : '') +
-    `<canvas width="720" height="540" aria-label="Skew-T sounding: temperature red, dew point blue, rising air parcel dashed"></canvas>
+  panel.innerHTML = head + (tx ? `<div class="verdict"><span class="chip" style="background:${LCOL[tx.lightningLevel]}">${hzSvg('lightning', 13, '#fff')}${esc(tx.lightning)}</span><div><b>${esc(tx.headline)}</b><p>${esc(tx.why)}</p></div></div>` : '') +
+    `<div class="skw"><canvas width="720" height="540" aria-label="Skew-T sounding: temperature red, dew point blue, rising air parcel dashed. Hover for values."></canvas><span class="hint">Hover for values</span></div>
     <div class="idx">
       <div><small>CAPE</small><b style="color:${capeColor(ix.cape || 0) || 'inherit'}">${fmt(ix.cape)}</b> <small style="display:inline">J/kg</small></div>
       <div><small>CIN</small><b>${fmt(ix.cin)}</b> <small style="display:inline">J/kg</small></div>
@@ -278,17 +327,20 @@ async function openPanel(pt) {
       <div><small>Cloud base</small><b>${ix.lclZ != null ? fmt(ix.lclZ / 1000, 1) : '–'}</b> <small style="display:inline">km</small></div>
       <div><small>Freezing level</small><b>${ix.frz != null ? fmt(ix.frz / 1000, 1) : '–'}</b> <small style="display:inline">km</small></div>
     </div>
-    ${tx ? `<h4>What stands out</h4><ul class="pts">${tx.points.map((p) => `<li><i class="${p.kind}">${icon[p.kind]}</i><span><b>${esc(p.title)}</b>. ${esc(p.body)}<small>Look at: ${esc(p.look)}</small></span></li>`).join('')}</ul>
-    <h4>Severe hazards from this profile</h4><div class="sev">${tx.severe.map((h) => `<div><b>${esc(h.label)}<em style="background:${SEVC[h.level][1]}22;color:${SEVC[h.level][1]}">${SEVC[h.level][0]}</em></b><span>${esc(h.why)}</span></div>`).join('')}</div>` : ''}
+    ${tx ? `<h4>Severe hazards from this profile</h4><div class="sev">${tx.severe.map((h) => `<div class="l${h.level}"><b>${hzSvg(h.key, 16, h.level ? HZ[h.key].col : '#94a3b8')}<span class="nm">${esc(h.label)}</span><em style="background:${SEVC[h.level][1]}1f;color:${SEVC[h.level][1]}">${SEVC[h.level][0]}</em></b><span>${esc(h.why)}</span></div>`).join('')}</div>
+    <h4>What stands out</h4><ul class="pts">${tx.points.map((p) => `<li><i class="${p.kind}">${icon[p.kind]}</i><span><b>${esc(p.title)}</b>. ${esc(p.body)}<small>Look at: ${esc(p.look)}</small></span></li>`).join('')}</ul>` : ''}
     <div class="foot">▲ raises the storm risk · ▼ holds it back. Red: temperature · blue: dew point · dashed: the most unstable air parcel lifted up, red shading where it is warmer than the air around it (that area is the CAPE). The purple band is the −10 to −30 °C layer where lightning charge builds. Indices are worked out from the profile; model CAPE here is ${fmt(v('cape'))} J/kg. This reads one model profile at one hour, so use it alongside the HOCO forecast. Data: Open-Meteo.</div>`;
   panel.querySelector('[data-x]').onclick = closePanel;
-  drawFull(panel.querySelector('canvas'), lv, v, full.levels, an);
+  const cv = panel.querySelector('canvas');
+  const geo = drawFull(cv, lv, v, full.levels, an);
+  attachHover(cv, geo, an, full.levels, v);
 }
 function closePanel() { panelTok++; selected = null; panel?.classList.add('hidden'); schedule(); }
 
 function drawFull(cv, lv, v, all, an) {
   const g = cv.getContext('2d'), W = cv.width, H = cv.height, dk = dark();
   const L = 52, R = 14, T = 12, B = 34, w = W - L - R, h = H - T - B;
+  const PB = 1050, PT = P_TOP_FULL;
   g.fillStyle = dk ? '#0b1220' : '#f8fafc'; g.fillRect(0, 0, W, H);
   const f = skew(1050, P_TOP_FULL, -40, 75, 0.6);
   const P = (t, p) => { const [u, y] = f(t, p); return [L + u * w, T + h - y * h]; };
@@ -346,6 +398,60 @@ function drawFull(cv, lv, v, all, an) {
   g.beginPath(); g.moveTo(hx + 6, cyh); g.lineTo(hx + hs - 6, cyh); g.moveTo(cxh, hy + 6); g.lineTo(cxh, hy + hs - 6); g.stroke();
   g.lineWidth = 3; for (let i = 0; i < pts.length - 1; i++) { g.strokeStyle = `hsl(${200 - (i / Math.max(1, pts.length - 2)) * 200},80%,${dk ? 62 : 45}%)`; g.beginPath(); g.moveTo(cxh + pts[i][0] * k, cyh - pts[i][1] * k); g.lineTo(cxh + pts[i + 1][0] * k, cyh - pts[i + 1][1] * k); g.stroke(); }
   g.fillStyle = dk ? '#9aabc0' : '#55657a'; g.font = '600 14px Inter,system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('Wind (kt)', hx + 8, hy + 6);
+  return { L, T, w, h, P, PB, PT, envT, base: g.getImageData(0, 0, W, H) };
+}
+// hover / touch readout on the full sounding: values at the pressure under the pointer
+function attachHover(cv, geo, an, all, v) {
+  if (!geo) return;
+  const g = cv.getContext('2d'), dk = dark(), env = an?.env;
+  const lerpLevels = (p, key) => {
+    const rows = all.filter((l) => l[key] != null);
+    for (let i = 0; i < rows.length - 1; i++) { const a = rows[i], b = rows[i + 1]; if (p <= a.p && p >= b.p) { const k = Math.log(a.p / p) / Math.log(a.p / b.p); return a[key] + (b[key] - a[key]) * k; } }
+    return null;
+  };
+  const parcelT = (p) => { const path = an?.parcel?.path; if (!path) return null; for (let i = 0; i < path.length - 1; i++) if (p <= path[i][0] && p >= path[i + 1][0]) { const k = (path[i][0] - p) / (path[i][0] - path[i + 1][0]); return path[i][1] + (path[i + 1][1] - path[i][1]) * k; } return null; };
+  const show = (e) => {
+    const r = cv.getBoundingClientRect(), px = ((e.clientX - r.left) * cv.width) / r.width, py = ((e.clientY - r.top) * cv.height) / r.height;
+    g.putImageData(geo.base, 0, 0);
+    if (py < geo.T || py > geo.T + geo.h || px < geo.L || px > geo.L + geo.w) return;
+    const l0 = Math.log(geo.PB), l1 = Math.log(geo.PT), yf = (geo.T + geo.h - py) / geo.h, p = Math.exp(l0 - yf * (l0 - l1));
+    const ps = v('surface_pressure'); if (ps && p > ps) return;
+    const t = env ? env.at(p, 't') : geo.envT(p), td = env ? env.at(p, 'td') : lerpLevels(p, 'td');
+    const z = env ? env.at(p, 'z') : lerpLevels(p, 'z'), zAgl = z != null && env ? z - env.sfcZ : null;
+    const ws = lerpLevels(p, 'ws'), wd = (() => { const u = env?.at(p, 'u'), vv = env?.at(p, 'v'); return u != null && vv != null ? (Math.atan2(-u, -vv) * 180 / Math.PI + 360) % 360 : lerpLevels(p, 'wd'); })();
+    const tp = parcelT(p), rh = t != null && td != null ? Math.round(100 * Math.exp((17.67 * td) / (td + 243.5) - (17.67 * t) / (t + 243.5))) : null;
+    // crosshair and dots
+    g.save();
+    g.strokeStyle = dk ? 'rgba(226,232,240,0.55)' : 'rgba(15,23,42,0.45)'; g.lineWidth = 1; g.setLineDash([4, 4]);
+    g.beginPath(); g.moveTo(geo.L, py); g.lineTo(geo.L + geo.w, py); g.stroke(); g.setLineDash([]);
+    const dot = (tt, col) => { if (tt == null) return; const [x, y] = geo.P(tt, p); g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fillStyle = col; g.fill(); g.lineWidth = 2; g.strokeStyle = dk ? '#0b1220' : '#fff'; g.stroke(); };
+    dot(td, dk ? '#60a5fa' : '#2563eb'); dot(t, dk ? '#f87171' : '#dc2626'); dot(tp, dk ? '#e2e8f0' : '#334155');
+    // label box
+    const f1 = (x, d = 0) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
+    const rows = [
+      [`${Math.round(p)} hPa`, zAgl != null ? `${f1(zAgl / 1000, 1)} km up` : ''],
+      ['Temperature', `${f1(t, 1)} °C`], ['Dew point', `${f1(td, 1)} °C`], ['Humidity', rh != null ? `${rh}%` : '–'],
+      ['Rising air', tp != null ? `${f1(tp, 1)} °C${t != null ? ` (${tp - t >= 0 ? '+' : ''}${f1(tp - t, 1)})` : ''}` : '–'],
+      ['Wind', ws != null ? `${f1(ws)} kt from ${f1(wd)}°` : '–'],
+    ];
+    g.font = '600 15px Inter,system-ui,sans-serif';
+    const bw = 230, lh = 21, bh = rows.length * lh + 14;
+    let bx = px + 16, by = py - bh / 2;
+    if (bx + bw > geo.L + geo.w) bx = px - bw - 16;
+    by = Math.max(geo.T + 2, Math.min(geo.T + geo.h - bh - 2, by));
+    g.beginPath(); g.roundRect(bx, by, bw, bh, 10);
+    g.fillStyle = dk ? 'rgba(15,23,42,0.95)' : 'rgba(255,255,255,0.97)'; g.fill();
+    g.strokeStyle = dk ? 'rgba(255,255,255,0.15)' : 'rgba(15,27,45,0.15)'; g.lineWidth = 1; g.stroke();
+    rows.forEach(([k, val], i) => {
+      const yy = by + 7 + i * lh + lh / 2;
+      g.textBaseline = 'middle';
+      g.textAlign = 'left'; g.fillStyle = i === 0 ? (dk ? '#f8fafc' : '#0f172a') : (dk ? '#94a3b8' : '#64748b'); g.font = `${i === 0 ? 700 : 500} 15px Inter,system-ui,sans-serif`; g.fillText(k, bx + 10, yy);
+      g.textAlign = 'right'; g.fillStyle = i === 1 ? (dk ? '#fca5a5' : '#b91c1c') : i === 2 ? (dk ? '#93c5fd' : '#1d4ed8') : (dk ? '#e2e8f0' : '#0f172a'); g.font = `${i === 0 ? 500 : 700} 15px Inter,system-ui,sans-serif`; g.fillText(val, bx + bw - 10, yy);
+    });
+    g.restore();
+  };
+  cv.onpointermove = show; cv.onpointerdown = show;
+  cv.onpointerleave = () => g.putImageData(geo.base, 0, 0);
 }
 function barb(g, x, y, kt, dir, dk) {
   const a = ((dir || 0) * Math.PI) / 180, len = 26, ux = Math.sin(a), uy = -Math.cos(a);

@@ -41,6 +41,14 @@ export function makeEnv(snd) {
     rows.push({ p: l.p, t: l.t, td: l.td != null ? Math.min(l.td, l.t) : null, z: l.z, u, v });
   }
   rows.sort((a, b) => b.p - a.p);
+  // heights missing (coarse grid data): fill them with the hypsometric equation from the surface up
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].z != null) continue;
+    if (i === 0) { rows[0].z = sfcZ; continue; }
+    const a = rows[i - 1], b = rows[i];
+    const tm = (tv(a.t, a.td != null ? mixR(a.td, a.p) : 0) + tv(b.t, b.td != null ? mixR(b.td, b.p) : 0)) / 2;
+    b.z = a.z + (Rd * tm / G) * Math.log(a.p / b.p);
+  }
   const at = (p, key) => {
     for (let i = 0; i < rows.length - 1; i++) {
       const a = rows[i], b = rows[i + 1];
@@ -53,7 +61,9 @@ export function makeEnv(snd) {
     const rs = rows.filter((r) => r.z != null && r[key] != null);
     if (rs.length && z <= rs[0].z) return rs[0][key];
     for (let i = 0; i < rs.length - 1; i++) { const a = rs[i], b = rs[i + 1]; if (z >= a.z && z <= b.z) return a[key] + (b[key] - a[key]) * ((z - a.z) / (b.z - a.z || 1)); }
-    return null;
+    // a little above the top level with data (e.g. 6 km when winds stop at 500 hPa): use the top value
+    const top = rs[rs.length - 1];
+    return top && z - top.z < 1500 ? top[key] : null;
   };
   return { rows, at, byZ, sfcZ };
 }
@@ -127,7 +137,7 @@ export function analyseSounding(snd) {
 
   const ix = { elP: P.el, cape, sbCape: sbS.cape, cin: (elevated ? P : sbS).cin, mpCape: P.mp, elT, elZ, lclZ, lfcZ: P.lfc ? zAt(P.lfc) : null, elevated, muFrom: mu.from,
     s01, s03, s06, motion, w850, maxLow, lapse75, lapseLow, midDry, lowMoist, pw, frz, sfcT: sfc.t, sfcTd: sfc.td, t850, modelCape: snd.modelCape };
-  return { ix, parcel: mu.parcel, sbParcel: sb, text: explain(ix) };
+  return { ix, env, parcel: mu.parcel, sbParcel: sb, text: explain(ix) };
 }
 
 // ------------------------------------------------------------------ words
