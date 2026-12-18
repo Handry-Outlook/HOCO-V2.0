@@ -119,7 +119,7 @@ async function openPanel(pt) {
   panel.classList.remove('hidden'); wire();
   let full;
   try { const d = await fetchSeries(pt); full = atHour(d, ms); if (!full) throw new Error('No sounding is available for this hour.'); }
-  catch (e) { if (tok === panelTok) { panel.innerHTML = head + `<div class="sub">${esc(e.message)}</div>`; wire(); } return; }
+  catch (e) { if (tok === panelTok) { panel.innerHTML = head + `<div class="sub" style="display:flex;align-items:center;gap:8px;justify-content:space-between">${esc(e.message)}<button class="btn sm" data-retry>Try again</button></div>`; wire(); panel.querySelector('[data-retry]').onclick = () => openPanel(pt); } return; }
   if (tok !== panelTok) return;
   const v = full.v, lv = full.levels.filter((l) => l.t != null && (!v('surface_pressure') || l.p <= v('surface_pressure') + 5));
   let an = null;
