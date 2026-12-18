@@ -3,7 +3,7 @@
 // HOCO map in the background (which was slow, heavy on phones, and could pick up the latest forecast instead).
 import { initExport } from './export.js?v=30';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
-  STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=72';
+  STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=73';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=9';
 import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
 
