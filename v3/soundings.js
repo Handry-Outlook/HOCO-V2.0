@@ -3,7 +3,7 @@
 // Data: Open-Meteo pressure-level forecasts (their automatic model choice), fetched in the browser.
 // Kept deliberately free of model names.
 
-import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=1';
+import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=2';
 
 const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];

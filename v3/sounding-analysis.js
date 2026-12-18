@@ -173,8 +173,10 @@ function explain(ix) {
   // severe hazards
   const sev = [];
   const conv = lv >= 1 || cape >= 150;
-  const hail = !conv ? 0 : cape >= 1000 && (s06 ?? 0) >= 35 && (lapse75 ?? 0) >= 6.5 ? 2 : cape >= 500 && (s06 ?? 0) >= 25 ? 1 : frz != null && frz < 1500 && cape >= 150 ? 1 : 0;
-  sev.push({ key: 'hail', label: 'Hail', level: hail, why: hail === 2 ? 'Strong, organised updrafts and steep lapse rates can keep hailstones aloft to grow large (2 cm+).' : hail === 1 ? (cape >= 500 ? 'Enough updraft and shear for some hail, mostly small.' : 'Low freezing level: small hail or graupel in heavier showers.') : 'Updrafts too weak for hail to grow.' });
+  const hailOrg = cape >= 500 && (s06 ?? 0) >= 25, hailCold = frz != null && frz < 1500 && cape >= 150;
+  const hail = !conv ? 0 : cape >= 1000 && (s06 ?? 0) >= 35 && (lapse75 ?? 0) >= 6.5 ? 2 : hailOrg || hailCold ? 1 : 0;
+  sev.push({ key: 'hail', label: 'Hail', level: hail, why: hail === 2 ? 'Strong, organised updrafts and steep lapse rates can keep hailstones aloft to grow large (2 cm+).'
+    : hail === 1 ? (hailOrg ? 'Enough updraft and shear for some hail, mostly small.' : `Low freezing level (${km(frz)} km): small hail or graupel in heavier showers, not large hail.`) : 'Updrafts too weak for hail to grow.' });
   const gust = !conv ? 0 : maxLow >= 50 || (maxLow >= 40 && (midDry ?? 0) >= 12) ? 2 : maxLow >= 35 || ((midDry ?? 0) >= 15 && cape >= 300) ? 1 : 0;
   sev.push({ key: 'wind', label: 'Gusts', level: gust, why: gust === 2 ? `Strong winds just above the ground (${r0(maxLow)} kt) can be brought down in storms.` : gust === 1 ? (maxLow >= 35 ? `Winds of ${r0(maxLow)} kt aloft could reach the ground in heavier cells.` : 'Dry air aloft favours evaporative downbursts.') : 'Light winds aloft and little dry air.' });
   const tor = !conv || elevated ? 0 : (s01 ?? 0) >= 25 && (lclZ ?? 9e3) < 1000 && ix.sbCape >= 150 ? 2 : (s01 ?? 0) >= 18 && (lclZ ?? 9e3) < 1200 && ix.sbCape >= 50 ? 1 : 0;
