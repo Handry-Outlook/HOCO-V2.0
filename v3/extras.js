@@ -378,9 +378,8 @@ let lineSaved = null;
 let Snd = null, sndLoading = null;
 function soundings() {
   if (Snd) return Promise.resolve(Snd);
-  return sndLoading || (sndLoading = import('./soundings.js?v=13').then((m) => { m.initSoundings(X); Snd = m; m.setRun(O.run); return m; }));
+  return sndLoading || (sndLoading = import('./soundings.js?v=14').then((m) => { m.initSoundings({ ...X, obsTime: () => (O.radar || O.strikes) && Number.isFinite(O.t) ? O.t : null }); Snd = m; m.setRun(O.run); return m; }));
 }
-async function setSoundings(on) { const m = await soundings(); m.setOn(on); }
 export function syncForecastLayers() {
   const map = X.map, spread = X.spreadActive();
   const visible = O.forecast && !spread;
@@ -456,7 +455,7 @@ function renderLayersPop() {
     </div>
     <label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>
-    <label class="item layer"><span><b>Soundings</b><small>Mini temperature and dew point profiles across the map. Click one for the full sounding.</small></span><input type="checkbox" class="switch" id="lySound" ${Snd?.isOn() ? 'checked' : ''}></label>
+    <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Forecast as outlines only</b><small>Handy with radar on</small></span><input type="checkbox" class="switch" id="lyHocoLines" ${O.outlines ? 'checked' : ''}></label>
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
@@ -464,7 +463,6 @@ function renderLayersPop() {
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
   $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
-  $('lySound').onchange = (e) => setSoundings(e.target.checked);
   syncForecastLayers();
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);
@@ -873,7 +871,8 @@ export function initExtras(ctx) {
     else if (e.key === '?') openShortcuts(); else if (e.key === 'Escape') { $('cookieDlg').classList.add('hidden'); stop(); }
   });
   try { const p = JSON.parse(localStorage.getItem('hocoPlace') || 'null'); if (p) place = p; } catch (e) { }
-  try { if (!X.embed && localStorage.getItem('hocoSoundings') === '1') setSoundings(true); } catch (e) { }
+  if (!X.embed) soundings().catch(() => {});   // right-click / long-press soundings
+  try { localStorage.removeItem('hocoSoundings'); } catch (e) { }
 }
 // a run is on the map (live view or a chosen run)
 export function onShown(run, geo, prev) {

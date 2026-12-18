@@ -1,25 +1,16 @@
-// Soundings layer for the full map: a grid of small temperature / dew point profiles (skew-T style)
-// drawn over the map, an hour stepper, and a full sounding with indices for any tile you click.
-// Data: Open-Meteo pressure-level forecasts (their automatic model choice), fetched in the browser.
+// On-demand soundings for the full map: right-click anywhere (long-press on touch screens) to drop a pin and
+// open the model sounding for that spot, with a plain-English read-out, severe hazards and a hover readout.
+// Data: Open-Meteo pressure-level forecasts (their automatic model choice), one point per request.
 // Kept deliberately free of model names.
-
 import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=3';
 
-const LEVELS = [1000, 925, 850, 700, 500, 300];
-const TD_LEVELS = [1000, 925, 850, 700, 500];   // moisture above 500 hPa barely matters
-const WIND_LEVELS = [925, 850, 500];
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
-const P_TOP = 300, P_TOP_FULL = 200;
-const SPACINGS = [2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.15];   // degrees latitude; finer as you zoom in
-const TILE_PX = 84;              // aim for tiles at least this wide
-const MAX_POINTS = 64;          // per view
+const P_TOP_FULL = 200;
 const CAPE_KEY = [[100, '#eab308'], [500, '#f97316'], [1000, '#dc2626'], [2000, '#a21caf']];
 
-let X = null, map = null, on = false, canvas = null, ctx2 = null, card = null, panel = null;
-let run = null, hours = [], hourIdx = 0, err = '', pending = 0;
-let selected = null, raf = 0, followObs = false, spacing = 1.5, drawnSpacing = null;
-let store = new Map(), storeKey = '';   // "spacing|lat|lon" -> point data for the current hour range
-const inflight = new Set(), flagMemo = new Map();
+let X = null, map = null, panel = null, pin = null;
+let run = null, hours = [], hourIdx = 0, selected = null, followObs = false;
+const series = new Map();   // "lat|lon|start|end" -> promise of the point's hourly data
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -30,38 +21,6 @@ const capeColor = (c) => { let col = null; for (const [v, k] of CAPE_KEY) if (c 
 const parcelPath = (p, t, td, top) => liftParcel(p, t, td, top);
 
 // ------------------------------------------------------------------ data
-function regionBox() {
-  const id = (run || X?.S?.custom || X?.S?.current)?.region || X?.S?.region || 'England';
-  return (X?.REGIONS || []).find((r) => r.id === id && Number.isFinite(r.west)) || { id: 'England', west: -10.234, south: 48.788, east: 5.471, north: 56.578 };
-}
-// a fixed lattice per spacing, so panning reuses points already loaded
-function lattice(sp) {
-  const r = regionBox(), refLat = (r.south + r.north) / 2;
-  return { sp, lonSp: sp / Math.cos((refLat * Math.PI) / 180), r };
-}
-function chooseSpacing() {
-  const c = map.getCenter(), a = map.project([c.lng, c.lat]), b = map.project([c.lng, c.lat + 1]);
-  const ppd = Math.abs(a.y - b.y) || 1;
-  let sp = SPACINGS[0];
-  for (const s of SPACINGS) if (s * ppd >= TILE_PX) sp = s;
-  return sp;
-}
-function viewPoints(sp) {
-  const L = lattice(sp), bb = map.getBounds(), r = L.r;
-  const pad = sp * 0.5;
-  const w = Math.max(bb.getWest() - pad, r.west), e = Math.min(bb.getEast() + pad, r.east);
-  const s = Math.max(bb.getSouth() - pad, r.south), n = Math.min(bb.getNorth() + pad, r.north);
-  const pts = [];
-  if (w >= e || s >= n) return { pts, L };
-  for (let j = Math.floor(s / sp); (j + 0.5) * sp <= n; j++) {
-    const lat = +((j + 0.5) * sp).toFixed(3); if (lat < s) continue;
-    for (let i = Math.floor(w / L.lonSp); (i + 0.5) * L.lonSp <= e; i++) {
-      const lon = +((i + 0.5) * L.lonSp).toFixed(3); if (lon < w) continue;
-      pts.push({ lat, lon, key: `${sp}|${lat}|${lon}` });
-    }
-  }
-  return { pts, L };
-}
 function hoursFor(r) {
   r = r || X?.S?.custom || X?.S?.current || null;
   let s = r && X?.startOf ? X.startOf(r)?.getTime?.() : null, e = r && X?.endOf ? X.endOf(r)?.getTime?.() : null;
@@ -71,73 +30,30 @@ function hoursFor(r) {
   return out;
 }
 const apiBase = (ms) => (Date.now() - ms > 80 * 86400e3 ? 'https://historical-forecast-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast');
-const GRID_VARS = [...LEVELS.map((p) => `temperature_${p}hPa`), ...TD_LEVELS.map((p) => `dew_point_${p}hPa`), ...WIND_LEVELS.flatMap((p) => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]),
-  'wind_speed_10m', 'wind_direction_10m', 'cape', 'temperature_2m', 'dew_point_2m', 'surface_pressure'];
-
-// fetch the points in view that are not loaded yet (batched, debounced by the caller)
-async function fetchMissing() {
-  if (!on || !hours.length) return;
-  const key = `${regionBox().id}|${hours[0]}|${hours.at(-1)}`;
-  if (key !== storeKey) { store = new Map(); flagMemo.clear(); storeKey = key; }
-  spacing = chooseSpacing();
-  let { pts } = viewPoints(spacing);
-  while (pts.length > MAX_POINTS && spacing < SPACINGS[0]) { spacing = SPACINGS[SPACINGS.indexOf(spacing) - 1]; ({ pts } = viewPoints(spacing)); }
-  const need = pts.filter((p) => !store.has(p.key) && !inflight.has(p.key));
-  schedule();
-  if (!need.length) return;
-  for (let i = 0; i < need.length; i += 70) {
-    const batch = need.slice(i, i + 70);
-    batch.forEach((p) => inflight.add(p.key));
-    pending++; renderCard();
-    const q = new URLSearchParams({
-      latitude: batch.map((p) => p.lat).join(','), longitude: batch.map((p) => p.lon).join(','),
-      hourly: GRID_VARS.join(','), timezone: 'GMT', timeformat: 'unixtime', wind_speed_unit: 'kn', start_hour: isoHour(hours[0]), end_hour: isoHour(hours.at(-1)),
-    });
-    const myKey = storeKey;
-    fetch(`${apiBase(hours[0])}?${q}`).then(async (res) => {
-      if (res.status === 429) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { err = ''; renderCard(); queueFetch(); }, 65000); throw new Error('Data source busy, retrying in a minute'); }
-      if (!res.ok) throw new Error('Not available for this period');
-      const j = await res.json(), list = Array.isArray(j) ? j : [j];
-      if (myKey !== storeKey) return;
-      list.forEach((d, k) => store.set(batch[k].key, { ...batch[k], elev: d.elevation, t: (d.hourly?.time || []).map((x) => x * 1000), h: d.hourly || {} }));
-      err = '';
-    }).catch((e) => { err = e.message || 'Soundings could not load'; })
-      .finally(() => { batch.forEach((p) => inflight.delete(p.key)); pending--; if (on) { renderCard(); schedule(); } });
-  }
+const VARS = [...FULL_LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
+  'cape', 'convective_inhibition', 'lifted_index', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'surface_pressure', 'wind_speed_10m', 'wind_direction_10m'];
+// the whole period for one point in one request, so stepping through hours is instant
+function fetchSeries(pt) {
+  const key = `${pt.lat}|${pt.lon}|${hours[0]}|${hours.at(-1)}`;
+  if (series.has(key)) return series.get(key);
+  const q = new URLSearchParams({ latitude: pt.lat, longitude: pt.lon, hourly: VARS.join(','), timezone: 'GMT', timeformat: 'unixtime', wind_speed_unit: 'kn',
+    start_hour: isoHour(hours[0]), end_hour: isoHour(hours.at(-1)) });
+  const p = fetch(`${apiBase(hours[0])}?${q}`).then(async (res) => {
+    if (res.status === 429) throw new Error('The data source is busy just now. Try again in a minute.');
+    if (!res.ok) throw new Error('No sounding is available for this time.');
+    const j = await res.json();
+    return { elev: j.elevation, t: (j.hourly?.time || []).map((x) => x * 1000), h: j.hourly || {} };
+  });
+  series.set(key, p); p.catch(() => series.delete(key));
+  return p;
 }
-let fetchTimer = 0, retryTimer = 0;
-// throttled, not reset by every event (the map gets frequent resize events while the page settles)
-const queueFetch = () => { if (fetchTimer) return; fetchTimer = setTimeout(() => { fetchTimer = 0; if (map.isMoving() || map.isZooming()) queueFetch(); else fetchMissing(); }, 500); };
-
-async function fetchPoint(pt, ms) {
-  const vars = [...FULL_LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
-    'cape', 'convective_inhibition', 'lifted_index', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'surface_pressure', 'wind_speed_10m', 'wind_direction_10m'];
-  const q = new URLSearchParams({ latitude: pt.lat, longitude: pt.lon, hourly: vars.join(','), timezone: 'GMT', timeformat: 'unixtime', wind_speed_unit: 'kn', start_hour: isoHour(ms), end_hour: isoHour(ms) });
-  const res = await fetch(`${apiBase(ms)}?${q}`);
-  if (!res.ok) throw new Error(res.status === 429 ? 'Too many requests just now' : 'Not available');
-  const j = await res.json(), h = j.hourly || {}, v = (k) => h[k]?.[0];
-  return { v, elev: j.elevation, levels: FULL_LEVELS.map((p) => ({ p, t: v(`temperature_${p}hPa`), td: v(`dew_point_${p}hPa`), ws: v(`wind_speed_${p}hPa`), wd: v(`wind_direction_${p}hPa`), z: v(`geopotential_height_${p}hPa`) })) };
-}
-// the profile of one grid point at the chosen hour, with its lightning and hazard flags
-function profileAt(d, ms) {
+function atHour(d, ms) {
   const k = d.t.indexOf(ms); if (k < 0) return null;
-  const g = (n) => d.h[n]?.[k];
-  const psfc = g('surface_pressure');
-  const lv = LEVELS.filter((p) => !psfc || p <= psfc + 5)
-    .map((p) => ({ p, t: g(`temperature_${p}hPa`), td: g(`dew_point_${p}hPa`), ws: g(`wind_speed_${p}hPa`), wd: g(`wind_direction_${p}hPa`) })).filter((l) => l.t != null);
-  const mk = `${d.key}|${ms}`;
-  let info = flagMemo.get(mk);
-  if (info === undefined) {
-    try {
-      const a = analyseSounding({ psfc, t2: g('temperature_2m'), td2: g('dew_point_2m'), elev: d.elev, ws10: g('wind_speed_10m'), wd10: g('wind_direction_10m'), levels: lv });
-      info = a ? { lv: a.text.lightningLevel, sev: Object.fromEntries(a.text.severe.map((h) => [h.key, h.level])) } : null;
-    } catch (e) { info = null; }
-    flagMemo.set(mk, info);
-  }
-  return { lv, cape: g('cape') ?? 0, info };
+  const v = (n) => d.h[n]?.[k];
+  return { v, elev: d.elev, levels: FULL_LEVELS.map((p) => ({ p, t: v(`temperature_${p}hPa`), td: v(`dew_point_${p}hPa`), ws: v(`wind_speed_${p}hPa`), wd: v(`wind_direction_${p}hPa`), z: v(`geopotential_height_${p}hPa`) })) };
 }
 
-// ------------------------------------------------------------------ hazard icons (24 × 24 paths, used on the map and in the panel)
+// ------------------------------------------------------------------ hazard icons (24 × 24 paths)
 export const HZ = {
   lightning: { label: 'Lightning', col: '#d97706', fill: true, d: 'M13.5 2 5 13.2h5.6L9.4 22 18 10.6h-5.7z' },
   hail: { label: 'Hail', col: '#0d9488', fill: true, d: 'M8 5.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8.5 1a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5.5 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
@@ -149,110 +65,16 @@ const HZ_ORDER = ['lightning', 'hail', 'wind', 'tornado', 'rain'];
 const pathCache = {};
 const hzPath = (k) => pathCache[k] || (pathCache[k] = new Path2D(HZ[k].d));
 export const hzSvg = (k, size = 16, color) => { const h = HZ[k]; return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="flex:none"><path d="${h.d}" ${h.fill ? `fill="${color || h.col}"` : `fill="none" stroke="${color || h.col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"`}/></svg>`; };
-// a round badge: filled for "likely", outlined for "possible"
-function drawBadge(g, k, cx, cy, r, level) {
-  const h = HZ[k], strong = level >= 2;
-  g.save();
-  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
-  g.fillStyle = strong ? h.col : '#ffffff'; g.fill();
-  g.lineWidth = Math.max(1, r * 0.16); g.strokeStyle = strong ? 'rgba(255,255,255,0.9)' : h.col; g.stroke();
-  const sc = (r * 1.25) / 24; g.translate(cx - 12 * sc, cy - 12 * sc); g.scale(sc, sc);
-  if (h.fill) { g.fillStyle = strong ? '#ffffff' : h.col; g.fill(hzPath(k)); }
-  else { g.strokeStyle = strong ? '#ffffff' : h.col; g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(hzPath(k)); }
-  g.restore();
-}
 
-// ------------------------------------------------------------------ drawing
 // skew-T coordinates inside a box: y = log pressure, x = temperature leaning right with height
 function skew(pBot, pTop, tMin, tSpan, lean) {
   const l0 = Math.log(pBot), l1 = Math.log(pTop);
   return (t, p) => { const y = (l0 - Math.log(p)) / (l0 - l1); return [(t - tMin) / tSpan + lean * y, y]; };
 }
-function drawTile(g, x, y, s, pr, sel) {
-  const dk = dark(), info = pr.info || {}, active = (info.lv || 0) >= 1 || pr.cape >= 100;
-  const r = Math.max(4, s * 0.1);
-  g.save();
-  g.beginPath(); g.roundRect(x, y, s, s, r);
-  g.fillStyle = dk ? (active ? 'rgba(15,23,42,0.72)' : 'rgba(15,23,42,0.32)') : (active ? 'rgba(255,255,255,0.84)' : 'rgba(255,255,255,0.36)');
-  g.fill();
-  g.lineWidth = sel ? 2.2 : 1;
-  g.strokeStyle = sel ? (dk ? '#6f9cff' : '#2f5fe0') : (dk ? 'rgba(255,255,255,0.12)' : 'rgba(15,27,45,0.12)');
-  g.stroke();
-  g.clip();
-  const pad = s * 0.12, w = s - pad * 2, h = s - pad * 2, f = skew(1000, P_TOP, -50, 80, 0.55);
-  const P = (t, p) => { const [u, v] = f(t, p); return [x + pad + u * w, y + s - pad * 0.7 - v * (h + pad * 0.3)]; };
-  // 0 °C, very faint
-  g.lineWidth = 1; g.strokeStyle = dk ? 'rgba(148,163,184,0.25)' : 'rgba(100,116,139,0.22)';
-  g.beginPath(); g.moveTo(...P(0, 1000)); g.lineTo(...P(0, P_TOP)); g.stroke();
-  const alpha = active ? 1 : 0.42;
-  const line = (key, col) => {
-    g.beginPath(); let st = false;
-    for (const l of pr.lv) { if (l[key] == null) continue; const q = P(l[key], l.p); st ? g.lineTo(...q) : g.moveTo(...q); st = true; }
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    g.globalAlpha = alpha; g.strokeStyle = col; g.lineWidth = Math.max(1.3, s / 52); g.stroke(); g.globalAlpha = 1;
-  };
-  line('td', dk ? '#60a5fa' : '#2563eb');
-  line('t', dk ? '#f87171' : '#dc2626');
-  g.restore();
-  // hazard badges along the top-left corner
-  const flags = HZ_ORDER.map((k) => [k, k === 'lightning' ? info.lv || 0 : info.sev?.[k] || 0]).filter(([, l]) => l >= 1);
-  if (flags.length && s >= 34) {
-    const br = Math.max(6, Math.min(11, s * 0.1)), room = Math.floor((s - 6) / (br * 2 + 3));
-    flags.slice(0, room).forEach(([k, l], i) => drawBadge(g, k, x + 4 + br + i * (br * 2 + 3), y + 4 + br, br, l));
-  }
-  // CAPE, small and quiet, bottom-right
-  if (pr.cape >= 50 && s >= 46) {
-    const cc = capeColor(pr.cape) || (dk ? '#94a3b8' : '#64748b');
-    const fs = Math.max(9, Math.min(12, s * 0.12)), txt = String(Math.round(pr.cape));
-    g.font = `600 ${fs}px Inter,system-ui,sans-serif`;
-    const tw = g.measureText(txt).width, bx = x + s - tw - fs * 0.9 - 6, by = y + s - fs - 6;
-    g.beginPath(); g.roundRect(bx - 4, by - 2, tw + fs * 0.9 + 8, fs + 5, (fs + 5) / 2);
-    g.fillStyle = dk ? 'rgba(2,6,23,0.7)' : 'rgba(255,255,255,0.92)'; g.fill();
-    g.beginPath(); g.arc(bx + fs * 0.3, by + fs * 0.5 + 0.5, fs * 0.28, 0, Math.PI * 2); g.fillStyle = cc; g.fill();
-    g.fillStyle = dk ? '#e2e8f0' : '#334155'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText(txt, bx + fs * 0.75, by + fs * 0.5 + 1);
-  }
-}
-function redraw() {
-  raf = 0;
-  if (!canvas || !on) return;
-  const box = map.getContainer(), W = box.clientWidth, H = box.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
-  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
-  const g = ctx2; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  tiles = [];
-  if (!hours.length) return;
-  const ms = hours[hourIdx];
-  // draw the current spacing once most of it has loaded, otherwise keep showing the previous one
-  const pick = (sp) => { const { pts } = viewPoints(sp); const have = pts.filter((p) => store.has(p.key)); return { sp, pts, have }; };
-  let use = pick(spacing);
-  if (drawnSpacing != null && drawnSpacing !== spacing && use.have.length < use.pts.length * 0.6) { const old = pick(drawnSpacing); if (old.have.length) use = old; }
-  if (use.have.length >= use.pts.length * 0.6) drawnSpacing = use.sp;
-  const L = lattice(use.sp), c = map.getCenter(), a = map.project([c.lng, c.lat]), b = map.project([c.lng + L.lonSp, c.lat]);
-  const s = Math.max(28, Math.min(150, Math.abs(b.x - a.x) * 0.94));   // tiles nearly touch
-  for (const p of use.have) {
-    const d = store.get(p.key), q = map.project([d.lon, d.lat]);
-    if (q.x < -s || q.y < -s || q.x > W + s || q.y > H + s) continue;
-    const pr = profileAt(d, ms); if (!pr || pr.lv.length < 3) continue;
-    const x = q.x - s / 2, y = q.y - s / 2;
-    drawTile(g, x, y, s, pr, selected && selected.lat === d.lat && selected.lon === d.lon);
-    tiles.push({ d, x, y, s });
-  }
-}
-let tiles = [];
-const schedule = () => { if (!raf) raf = requestAnimationFrame(redraw); };
-
-// ------------------------------------------------------------------ UI: card (hour + key) and the full sounding panel
 function injectCss() {
   if ($('sndCss')) return;
   const st = document.createElement('style'); st.id = 'sndCss';
   st.textContent = `
-  .snd-card{position:fixed;z-index:11;left:50%;transform:translateX(-50%);bottom:calc(var(--dockh,90px) + var(--obsh,0px) + 2 * var(--gap) + 8px + var(--adb,0px));display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:13px;max-width:calc(100vw - 2 * var(--gap));backdrop-filter:blur(10px)}
-  .snd-card b{font-weight:800;white-space:nowrap}.snd-card .t{min-width:118px;text-align:center;font-weight:700}
-  .snd-card .btn.icon{width:30px;height:30px;min-width:30px;padding:0}
-  .snd-card .key{display:flex;white-space:nowrap;gap:4px;align-items:center;color:var(--muted);font-size:11px}
-  .snd-card .key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px}.snd-card .key .ln{display:inline-block;width:14px;height:2.5px;border-radius:2px;background:var(--c);margin-left:2px}.snd-card .key .sep{width:1px;height:14px;background:var(--border);margin:0 4px}.snd-card .key .hz{display:inline-flex}.snd-card .key .muted2{color:var(--muted);margin-left:2px}
-  .snd-card .msg{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}.snd-card .key .k-cape{display:inline-flex;align-items:center}
-  @media (max-width:1180px){.snd-card .key .k-cape{display:none}}@media (max-width:900px){.snd-card .key .k-note{display:none}}
   .snd-panel{position:fixed;z-index:13;top:var(--topy);right:calc(var(--gap) + 56px);width:400px;max-height:calc(100dvh - var(--topy) - var(--dockh,90px) - var(--obsh,0px) - 4 * var(--gap) - 52px);overflow:auto;padding:12px;border-radius:16px;background:var(--solid);border:1px solid var(--border);box-shadow:var(--shadow)}
   .snd-panel h3{margin:0;font-size:15px}.snd-panel .sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
   .snd-panel canvas{width:100%;display:block;border-radius:10px}
@@ -274,40 +96,30 @@ function injectCss() {
   .snd-panel .sev em{font-style:normal;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px}
   .snd-panel .sev span{color:var(--muted);font-size:11.5px}
   .snd-panel .foot{color:var(--muted);font-size:11px;margin-top:8px;line-height:1.4}
-  @media (max-width:640px){.snd-card .key{display:none}.snd-panel{left:var(--gap);right:var(--gap);width:auto}}`;
+  @media (max-width:640px){.snd-panel{left:var(--gap);right:var(--gap);width:auto;top:auto;bottom:calc(var(--dockh,90px) + var(--obsh,0px) + 2 * var(--gap) + var(--adb,0px));max-height:62dvh}}
+  .snd-panel .hrs{display:flex;align-items:center;gap:6px;margin:6px 0 2px}.snd-panel .hrs .btn.icon{width:28px;height:28px;min-width:28px;padding:0}.snd-panel .hrs span{font-weight:700;font-size:13px;min-width:120px;text-align:center}.snd-panel .hrs small{color:var(--muted);font-size:11.5px;margin-left:4px}
+  .snd-pin{width:18px;height:18px;border-radius:50%;background:#2f5fe0;border:3px solid #fff;box-shadow:0 0 0 2px rgba(47,95,224,.35),0 2px 8px rgba(0,0,0,.35);cursor:pointer}
+  .snd-panel .sub{margin:2px 0 4px}`;
   document.head.appendChild(st);
-}
-function renderCard() {
-  if (!card) { card = document.createElement('div'); card.className = 'snd-card'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'Soundings'); document.body.appendChild(card); }
-  const ms = hours[hourIdx];
-  card.innerHTML = `<b>Soundings</b>
-    <button class="btn icon sm" data-d="-1" aria-label="Previous hour" ${hourIdx <= 0 ? 'disabled' : ''}>‹</button>
-    <span class="t">${ms ? esc(fmtTime(ms)) : '–'}</span>
-    <button class="btn icon sm" data-d="1" aria-label="Next hour" ${hourIdx >= hours.length - 1 ? 'disabled' : ''}>›</button>
-    ${err ? `<span class="msg">${esc(err)}</span>` : pending && !tiles.length ? '<span class="msg">Loading…</span>'
-      : `<span class="key"><span class="ln" style="--c:#dc2626"></span>Temp <span class="ln" style="--c:#2563eb"></span>Dew point <span class="sep"></span>${HZ_ORDER.map((k) => `<span class="hz" title="${HZ[k].label}">${hzSvg(k, 14)}</span>`).join('')}<span class="muted2 k-note">filled = likely</span><span class="k-cape"><span class="sep"></span><span class="muted2">CAPE</span>${CAPE_KEY.map(([v, c]) => `<i style="background:${c}"></i>${v}`).join('')}</span></span>`}
-    <button class="btn icon sm" data-x aria-label="Turn soundings off">×</button>`;
-  card.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { followObs = false; setHour(hourIdx + +b.dataset.d); }));
-  card.querySelector('[data-x]').onclick = () => setOn(false);
-}
-function setHour(i) {
-  hourIdx = Math.max(0, Math.min(hours.length - 1, i));
-  renderCard(); schedule();
-  if (selected) openPanel(selected);
 }
 
 let panelTok = 0;
 async function openPanel(pt) {
-  selected = pt; schedule();
+  selected = pt;
   const ms = hours[hourIdx], tok = ++panelTok;
   if (!panel) { panel = document.createElement('section'); panel.className = 'snd-panel'; panel.setAttribute('aria-label', 'Sounding'); document.body.appendChild(panel); }
   const place = X?.nearestPlace?.(pt.lat, pt.lon);
-  const head = `<div style="display:flex;justify-content:space-between;align-items:start;gap:8px"><div><h3>Sounding${place ? ` near ${esc(typeof place === 'string' ? place : place.name || '')}` : ''}</h3><div class="sub">${esc(fmtTime(ms))} · ${pt.lat.toFixed(2)}°N ${Math.abs(pt.lon).toFixed(2)}°${pt.lon < 0 ? 'W' : 'E'}</div></div><button class="btn icon sm" data-x aria-label="Close sounding">×</button></div>`;
-  panel.innerHTML = head + '<div class="sub">Loading the full profile…</div>';
-  panel.classList.remove('hidden');
-  panel.querySelector('[data-x]').onclick = closePanel;
+  const head = `<div style="display:flex;justify-content:space-between;align-items:start;gap:8px"><div><h3>Sounding${place ? ` near ${esc(typeof place === 'string' ? place : place.name || '')}` : ''}</h3><div class="sub">${pt.lat.toFixed(2)}°N ${Math.abs(pt.lon).toFixed(2)}°${pt.lon < 0 ? 'W' : 'E'} · right-click elsewhere for another spot</div></div><button class="btn icon sm" data-x aria-label="Close sounding">×</button></div>
+    <div class="hrs"><button class="btn icon sm" data-d="-1" aria-label="Previous hour" ${hourIdx <= 0 ? 'disabled' : ''}>‹</button><span>${esc(fmtTime(ms))}</span><button class="btn icon sm" data-d="1" aria-label="Next hour" ${hourIdx >= hours.length - 1 ? 'disabled' : ''}>›</button><small>${hourIdx + 1} of ${hours.length}</small></div>`;
+  const wire = () => {
+    panel.querySelector('[data-x]').onclick = closePanel;
+    panel.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { followObs = false; setHour(hourIdx + +b.dataset.d); }));
+  };
+  if (!panel.querySelector('canvas') || panel.classList.contains('hidden')) panel.innerHTML = head + '<div class="sub">Loading the sounding…</div>';
+  panel.classList.remove('hidden'); wire();
   let full;
-  try { full = await fetchPoint(pt, ms); } catch (e) { if (tok === panelTok) panel.innerHTML = head + `<div class="sub">${esc(e.message)}</div>`, panel.querySelector('[data-x]').onclick = closePanel; return; }
+  try { const d = await fetchSeries(pt); full = atHour(d, ms); if (!full) throw new Error('No sounding is available for this hour.'); }
+  catch (e) { if (tok === panelTok) { panel.innerHTML = head + `<div class="sub">${esc(e.message)}</div>`; wire(); } return; }
   if (tok !== panelTok) return;
   const v = full.v, lv = full.levels.filter((l) => l.t != null && (!v('surface_pressure') || l.p <= v('surface_pressure') + 5));
   let an = null;
@@ -332,12 +144,16 @@ async function openPanel(pt) {
     ${tx ? `<h4>Severe hazards from this profile</h4><div class="sev">${tx.severe.map((h) => `<div class="l${h.level}"><b>${hzSvg(h.key, 16, h.level ? HZ[h.key].col : '#94a3b8')}<span class="nm">${esc(h.label)}</span><em style="background:${SEVC[h.level][1]}1f;color:${SEVC[h.level][1]}">${SEVC[h.level][0]}</em></b><span>${esc(h.why)}</span></div>`).join('')}</div>
     <h4>What stands out</h4><ul class="pts">${tx.points.map((p) => `<li><i class="${p.kind}">${icon[p.kind]}</i><span><b>${esc(p.title)}</b>. ${esc(p.body)}<small>Look at: ${esc(p.look)}</small></span></li>`).join('')}</ul>` : ''}
     <div class="foot">▲ raises the storm risk · ▼ holds it back. Red: temperature · blue: dew point · dashed: the most unstable air parcel lifted up, red shading where it is warmer than the air around it (that area is the CAPE). The purple band is the −10 to −30 °C layer where lightning charge builds. Indices are worked out from the profile; model CAPE here is ${fmt(v('cape'))} J/kg. This reads one model profile at one hour, so use it alongside the HOCO forecast. Data: Open-Meteo.</div>`;
-  panel.querySelector('[data-x]').onclick = closePanel;
+  wire();
   const cv = panel.querySelector('canvas');
   const geo = drawFull(cv, lv, v, full.levels, an);
   attachHover(cv, geo, an, full.levels, v);
 }
-function closePanel() { panelTok++; selected = null; panel?.classList.add('hidden'); schedule(); }
+function closePanel() { panelTok++; selected = null; panel?.classList.add('hidden'); pin?.remove(); pin = null; }
+function setHour(i) {
+  hourIdx = Math.max(0, Math.min(hours.length - 1, i));
+  if (selected) openPanel(selected);
+}
 
 function drawFull(cv, lv, v, all, an) {
   const g = cv.getContext('2d'), W = cv.width, H = cv.height, dk = dark();
@@ -470,55 +286,46 @@ function barb(g, x, y, kt, dir, dk) {
 
 // ------------------------------------------------------------------ lifecycle
 function pickDefaultHour() {
-  // afternoon of the period (15:00 UTC) if it is in the window, otherwise its first hour
-  const i = hours.findIndex((t) => new Date(t).getUTCHours() === 15);
+  // follow the radar / strikes timeline if it sits inside the period, otherwise 15:00 UTC, otherwise the first hour
+  const t = X?.obsTime?.();
+  if (Number.isFinite(t)) { const i = hours.indexOf(Math.round(t / 3600e3) * 3600e3); if (i >= 0) { hourIdx = i; return; } }
+  const i = hours.findIndex((h) => new Date(h).getUTCHours() === 15);
   hourIdx = i >= 0 ? i : 0;
 }
-function onClick(e) {
-  if (!on || !tiles.length) return;
-  const { x, y } = e.point;
-  const hit = tiles.find((t) => x >= t.x && x <= t.x + t.s && y >= t.y && y <= t.y + t.s);
-  if (!hit) return;
-  openPanel({ lat: hit.d.lat, lon: hit.d.lon });
-  setTimeout(() => $('probe')?.classList.add('hidden'), 0);
+function openAt(lngLat) {
+  const pt = { lat: +lngLat.lat.toFixed(3), lon: +(((lngLat.lng + 540) % 360) - 180).toFixed(3) };
+  injectCss();
+  if (!hours.length) hours = hoursFor(run);
+  if (!selected) pickDefaultHour();
+  if (!pin) {
+    const el = document.createElement('div'); el.className = 'snd-pin'; el.title = 'Sounding point';
+    pin = new window.mapboxgl.Marker({ element: el }).setLngLat([pt.lon, pt.lat]).addTo(map);
+  } else pin.setLngLat([pt.lon, pt.lat]);
+  $('probe')?.classList.add('hidden');
+  openPanel(pt);
 }
-
 export function initSoundings(ctx) {
   X = ctx; map = ctx.map;
-  map.on('move', schedule); map.on('resize', () => { schedule(); queueFetch(); }); map.on('moveend', queueFetch); map.on('click', onClick);
-}
-export function isOn() { return on; }
-export function setOn(v) {
-  on = !!v;
-  try { v ? localStorage.setItem('hocoSoundings', '1') : localStorage.removeItem('hocoSoundings'); } catch (e) { }
-  const sw = $('lySound'); if (sw) sw.checked = on;
-  if (!on) { canvas?.remove(); canvas = null; card?.remove(); card = null; closePanel(); return; }
-  injectCss();
-  if (!canvas) {
-    canvas = document.createElement('canvas'); canvas.className = 'snd-canvas';
-    Object.assign(canvas.style, { position: 'absolute', inset: '0', pointerEvents: 'none', zIndex: 2 });
-    map.getContainer().appendChild(canvas); ctx2 = canvas.getContext('2d');
-  }
-  hours = hoursFor(run); pickDefaultHour(); followObs = false; err = '';
-  renderCard();
-  // a link that names a run: wait for that run to be shown rather than loading today's hours first
-  const wantRun = new URLSearchParams(location.search).get('run');
-  if (!run && wantRun && (X?.S?.custom || X?.S?.current)?.id !== wantRun) return;
-  queueFetch();
+  map.on('contextmenu', (e) => { e.originalEvent?.preventDefault?.(); openAt(e.lngLat); });
+  // long-press on touch screens
+  let lp = 0, start = null;
+  map.on('touchstart', (e) => { clearTimeout(lp); if (e.originalEvent.touches.length !== 1) return; start = e.point; const ll = e.lngLat; lp = setTimeout(() => openAt(ll), 550); });
+  map.on('touchmove', (e) => { if (start && Math.hypot(e.point.x - start.x, e.point.y - start.y) > 8) clearTimeout(lp); });
+  map.on('touchend', () => clearTimeout(lp)); map.on('touchcancel', () => clearTimeout(lp));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) closePanel(); });
 }
 export function setRun(r) {
-  const oldRegion = regionBox().id;
   run = r || null;
-  if (!on) return;
   const nh = hoursFor(run);
-  if (nh[0] === hours[0] && nh.at(-1) === hours.at(-1) && regionBox().id === oldRegion) return;
-  hours = nh; pickDefaultHour(); followObs = false; closePanel(); drawnSpacing = null; renderCard(); queueFetch();
+  if (nh[0] === hours[0] && nh.at(-1) === hours.at(-1)) return;
+  hours = nh;
+  if (selected) { pickDefaultHour(); openPanel(selected); }
 }
 // follow the radar / strikes timeline while it moves inside the period
 export function setTime(ms, user) {
   if (user) followObs = true;
-  if (!on || !followObs || !Number.isFinite(ms) || !hours.length) return;
-  const h = Math.round(ms / 3600e3) * 3600e3, i = hours.indexOf(h);
+  if (!selected || !followObs || !Number.isFinite(ms) || !hours.length) return;
+  const i = hours.indexOf(Math.round(ms / 3600e3) * 3600e3);
   if (i >= 0 && i !== hourIdx) setHour(i);
 }
 export function follow() { followObs = true; }
