@@ -103,7 +103,8 @@ async function fetchMissing() {
   }
 }
 let fetchTimer = 0;
-const queueFetch = () => { clearTimeout(fetchTimer); fetchTimer = setTimeout(() => (map.isMoving() || map.isZooming() ? queueFetch() : fetchMissing()), 500); };
+// throttled, not reset by every event (the map gets frequent resize events while the page settles)
+const queueFetch = () => { if (fetchTimer) return; fetchTimer = setTimeout(() => { fetchTimer = 0; if (map.isMoving() || map.isZooming()) queueFetch(); else fetchMissing(); }, 500); };
 
 async function fetchPoint(pt, ms) {
   const vars = [...FULL_LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
