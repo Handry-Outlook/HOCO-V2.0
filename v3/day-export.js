@@ -5,7 +5,7 @@ import { initExport } from './export.js?v=30';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
   STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=78';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=9';
-import { hourcastWindows, fetchJson, withLowBand } from './hourcast-windows.js?v=2';
+import { hourcastWindows, fetchJson, withLowBand } from './hourcast-windows.js?v=3';
 
 // ---- the full map's helpers, as it defines them (index.html), so the output looks exactly the same
 const BANDS = [{ min: 5, fill: '#9fd8c4' }, { min: 10, fill: '#66c2a4' }, { min: 15, fill: '#b3e05a' }, { min: 20, fill: '#fff200' }, { min: 30, fill: '#ffb327' },

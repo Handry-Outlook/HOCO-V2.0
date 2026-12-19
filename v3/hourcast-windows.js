@@ -31,14 +31,15 @@ export const fetchJson = (url) => { if (!jsons.has(url)) jsons.set(url, fetch(ur
 
 
 // Hourly chances are naturally small (a 30% day is mostly 1-4% an hour) and the band scale starts at 5%, so
-// quieter hours looked empty. This adds a light 1-5% area, built from the window's grid points: the grid is
-// read back from the points, refined 3x by bilinear interpolation, and drawn as merged horizontal strips
-// where 1% <= chance < 5% (5%+ is already covered by the band polygons).
+// quieter hours looked empty. This adds a light 1-5% band, contoured from the window's own grid points like the
+// other bands: the grid is read back from the points, refined 4x by bilinear interpolation and lightly smoothed,
+// then contoured at 1% and 5% (one smooth shape, with holes where the 5%+ bands already are).
+import { contours } from './vendor-d3-contour.js';
 export const LOW_BAND = { min: 1, max: 5, fill: '#cdeee1', label: '1-5%' };
 export function withLowBand(geo) {
   if (!geo?.features?.length || geo.features.some(f => f.properties?.low_band)) return geo;
   const pts = geo.features.filter(f => f.geometry?.type === 'Point' && Number.isFinite(+f.properties?.risk));
-  if (pts.length < 2) return geo;
+  if (pts.length < 3) return geo;
   const step = (vals) => {
     const u = [...new Set(vals.map(v => +v.toFixed(4)))].sort((a, b) => a - b), d = new Map();
     for (let i = 1; i < u.length; i++) { const k = +(u[i] - u[i - 1]).toFixed(3); if (k > 0) d.set(k, (d.get(k) || 0) + 1); }
@@ -47,32 +48,33 @@ export function withLowBand(geo) {
   const lons = pts.map(f => f.geometry.coordinates[0]), lats = pts.map(f => f.geometry.coordinates[1]);
   const dx = step(lons), dy = step(lats);
   if (!dx || !dy) return geo;
-  const x0 = Math.min(...lons), y0 = Math.min(...lats);
-  const nx = Math.round((Math.max(...lons) - x0) / dx) + 1, ny = Math.round((Math.max(...lats) - y0) / dy) + 1;
-  if (nx * ny > 400000) return geo;
+  const PAD = 2, x0 = Math.min(...lons) - PAD * dx, y0 = Math.min(...lats) - PAD * dy;
+  const nx = Math.round((Math.max(...lons) - x0) / dx) + 1 + PAD, ny = Math.round((Math.max(...lats) - y0) / dy) + 1 + PAD;
+  const F = 4, W = (nx - 1) * F + 1, H = (ny - 1) * F + 1;
+  if (W * H > 1500000) return geo;
   const grid = new Float32Array(nx * ny);
-  for (const f of pts) { const i = Math.round((f.geometry.coordinates[0] - x0) / dx), j = Math.round((f.geometry.coordinates[1] - y0) / dy); grid[j * nx + i] = +f.properties.risk; }
+  for (const f of pts) { const i = Math.round((f.geometry.coordinates[0] - x0) / dx), j = Math.round((f.geometry.coordinates[1] - y0) / dy); if (i >= 0 && j >= 0 && i < nx && j < ny) grid[j * nx + i] = +f.properties.risk; }
   const at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny) ? 0 : grid[j * nx + i];
-  const F = 3, out = [];
-  for (let fj = -1; fj < ny * F + 1; fj++) {
-    const gy = (fj + 0.5) / F - 0.5, j0 = Math.floor(gy), ty = gy - j0;
-    const lat0 = y0 + (gy - 0.5 / F) * dy, lat1 = lat0 + dy / F;
-    let run = -1;
-    for (let fi = -1; fi <= nx * F + 1; fi++) {
-      let on = false;
-      if (fi <= nx * F) {
-        const gx = (fi + 0.5) / F - 0.5, i0 = Math.floor(gx), tx = gx - i0;
-        const v = (at(i0, j0) * (1 - tx) + at(i0 + 1, j0) * tx) * (1 - ty) + (at(i0, j0 + 1) * (1 - tx) + at(i0 + 1, j0 + 1) * tx) * ty;
-        on = v >= LOW_BAND.min && v < LOW_BAND.max;
-      }
-      if (on && run < 0) run = fi;
-      if (!on && run >= 0) {
-        const a = x0 + ((run + 0.5) / F - 0.5 - 0.5 / F) * dx, b = x0 + ((fi + 0.5) / F - 0.5 - 0.5 / F) * dx;
-        out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[a, lat0], [b, lat0], [b, lat1], [a, lat1], [a, lat0]]] },
-          properties: { feature_type: 'polygon', layout: 'band', low_band: true, risk: LOW_BAND.min, band_min: LOW_BAND.min, band_max: LOW_BAND.max, band_label: LOW_BAND.label, m_color: LOW_BAND.fill, fill: LOW_BAND.fill } });
-        run = -1;
-      }
-    }
+  let fine = new Float32Array(W * H);
+  for (let fj = 0; fj < H; fj++) { const gy = fj / F, j0 = Math.floor(gy), ty = gy - j0;
+    for (let fi = 0; fi < W; fi++) { const gx = fi / F, i0 = Math.floor(gx), tx = gx - i0;
+      fine[fj * W + fi] = (at(i0, j0) * (1 - tx) + at(i0 + 1, j0) * tx) * (1 - ty) + (at(i0, j0 + 1) * (1 - tx) + at(i0 + 1, j0 + 1) * tx) * ty; } }
+  // light smoothing (3x3 box, twice) so edges are rounded rather than following the grid
+  for (let pass = 0; pass < 2; pass++) { const o = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let t = 0, n = 0;
+      for (let k = -1; k <= 1; k++) for (let l = -1; l <= 1; l++) { const xx = x + l, yy = y + k; if (xx >= 0 && yy >= 0 && xx < W && yy < H) { t += fine[yy * W + xx]; n++; } }
+      o[y * W + x] = t / n; }
+    fine = o; }
+  const [c1, c5] = contours().size([W, H]).thresholds([LOW_BAND.min, LOW_BAND.max])(fine);
+  const toLL = (ring) => ring.map(([x, y]) => [+(x0 + ((x - 0.5) / F) * dx).toFixed(4), +(y0 + ((y - 0.5) / F) * dy).toFixed(4)]);
+  const inside = ([px, py], ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const polys = (c1?.coordinates || []).map(p => p.map(r => r.slice()));
+  for (const p5 of (c5?.coordinates || [])) {                  // 5%+ areas become holes in the 1-5% band
+    const outer = p5[0], host = polys.find(p => inside(outer[0], p[0]) && !p.slice(1).some(h => inside(outer[0], h)));
+    if (host) host.push(outer.slice().reverse());
   }
-  return out.length ? { ...geo, features: [...out, ...geo.features] } : geo;
+  if (!polys.length) return geo;
+  const feature = { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: polys.map(p => p.map(toLL)) },
+    properties: { feature_type: 'polygon', layout: 'band', low_band: true, risk: LOW_BAND.min, band_min: LOW_BAND.min, band_max: LOW_BAND.max, band_label: LOW_BAND.label, m_color: LOW_BAND.fill, fill: LOW_BAND.fill } };
+  return { ...geo, features: [feature, ...geo.features] };
 }

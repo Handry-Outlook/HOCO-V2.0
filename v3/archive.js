@@ -8,7 +8,7 @@
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import { nearestPlace } from './places.js?v=1';
-import { hourcastWindows, fetchJson, withLowBand, LOW_BAND } from './hourcast-windows.js?v=2';
+import { hourcastWindows, fetchJson, withLowBand, LOW_BAND } from './hourcast-windows.js?v=3';
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=9';
 
 const $ = (id) => document.getElementById(id);
@@ -828,7 +828,7 @@ async function openExport() {
   if (!D.run || xwrap) return;
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=11').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=12').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const hc = D.p === 'hourcast';
     const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
     const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);

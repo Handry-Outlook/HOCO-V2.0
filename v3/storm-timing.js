@@ -1,5 +1,5 @@
 import { doc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { withLowBand } from "./hourcast-windows.js?v=2";
+import { withLowBand } from "./hourcast-windows.js?v=3";
 
 const $ = id => document.getElementById(id);
 const format = options => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", ...options });
