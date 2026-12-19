@@ -1085,6 +1085,9 @@ body.comparing .tools{z-index:40}
   .daytab{flex-wrap:wrap;justify-content:center;align-content:center;row-gap:2px;height:44px;padding:2px 3px}
   .daytab span{flex-basis:100%;justify-content:center;font-size:11.5px}
   .daytab em,.daytab .sev-pill{font-size:9.5px;padding:1px 4px}
+  .sum-head{flex-wrap:wrap;row-gap:2px}
+  .sum-head .sum-txt{order:9;flex-basis:100%}
+  .sum-head #sumSev{margin-left:auto}
   .sum-txt .kicker{white-space:normal;line-height:1.2}
   .sum-where{-webkit-line-clamp:2}
 }
