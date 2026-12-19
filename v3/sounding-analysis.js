@@ -83,7 +83,8 @@ function parcelStats(env, path) {
     } else if (!seenPos) cin += area;
   }
   if (last >= 0) el = path[last][0];
-  return { cape: Math.max(0, cape), cin: Math.min(0, cin), mp: Math.max(0, mp), lfc, el };
+  // CIN only means something when the parcel does reach free convection; without that it is just 'no CAPE'
+  return { cape: Math.max(0, cape), cin: seenPos ? Math.min(0, cin) : null, mp: Math.max(0, mp), lfc, el };
 }
 
 // Analyse a full profile. snd = { psfc, t2, td2, elev, ws10, wd10, levels: [{ p, t, td, ws, wd, z }], modelCape, freezing }
@@ -149,12 +150,13 @@ function explain(ix) {
   const deepEnough = elT != null && elT <= -20;
 
   // lightning verdict
-  let lightning = 'Unlikely', lv = 0, why;
+  let lightning = 'Not supported', lv = 0, why;
   if (cape < 50) why = 'The air is stable: a rising bubble of air soon becomes colder than its surroundings and stops.';
   else if (elT == null || elT > -10) why = `Clouds can only grow to about ${elT != null ? r0(elT) : 0} °C at the top. Charge needs ice and soft hail colliding in the −10 to −30 °C layer, so showers stay mostly lightning-free.`;
-  else if (elT > -20) { lightning = 'Possible'; lv = 1; why = `Cloud tops just reach about ${r0(elT)} °C (around ${km(ix.elZ)} km). That scrapes into the charging layer, so a few strikes are possible from the deepest showers.`; }
-  else if (mpCape >= 100 || cape >= 400) { lightning = 'Likely'; lv = 2; why = `Storms can grow to about ${km(ix.elZ)} km with tops near ${r0(elT)} °C, and there is real updraft strength (${r0(mpCape)} J/kg) in the −10 to −30 °C layer where charge builds.`; }
-  else { lightning = 'Possible'; lv = 1; why = `Tops reach the charging layer (about ${r0(elT)} °C), but the updraft there is weak (${r0(mpCape)} J/kg), so lightning would be sporadic.`; }
+  else if (elT > -20) { lightning = 'Marginal'; lv = 1; why = `Cloud tops just reach about ${r0(elT)} °C (around ${km(ix.elZ)} km). That scrapes into the charging layer, so a few strikes are possible from the deepest showers.`; }
+  else if (mpCape >= 100 || cape >= 400) { lightning = 'Supported'; lv = 2; why = `Any storm that forms can grow to about ${km(ix.elZ)} km with tops near ${r0(elT)} °C, and there is real updraft strength (${r0(mpCape)} J/kg) in the −10 to −30 °C layer where charge builds.`; }
+  else { lightning = 'Marginal'; lv = 1; why = `Tops reach the charging layer (about ${r0(elT)} °C), but the updraft there is weak (${r0(mpCape)} J/kg), so lightning would be sporadic.`; }
+  if (lv >= 1) why += ' Whether storms actually form here depends on something lifting the air (showers, a front, hills); the profile shows what they could do.';
   if (lv >= 1 && cin <= -100) why += ' A strong cap (CIN) means storms need a trigger such as a front, sea breeze or hills to break through.';
 
   // what stands out
@@ -167,8 +169,8 @@ function explain(ix) {
     look: 'Where the dashed line crosses back left of the red line: that is how tall storms can grow.' });
   if (elevated) pts.push({ kind: 'note', title: `Elevated instability (from ~${r0(ix.muFrom)} hPa)`, body: 'The unstable air sits above a cooler surface layer, so storms would start above the ground. These can still give lightning and hail, but rarely tornadoes.', look: 'The dashed line starts above the surface here.' });
   if (cape >= 50) {
-    if (cin <= -100) pts.push({ kind: 'down', title: `Strong cap (CIN ${r0(cin)} J/kg)`, body: 'A warm layer near the ground stops storms forming unless something forces the air up.', look: 'Low down, where the dashed line sits left of the red line.' });
-    else if (cin <= -25) pts.push({ kind: 'note', title: `Some cap (CIN ${r0(cin)} J/kg)`, body: 'Storms need daytime heating or a trigger first, then they can go quickly.', look: 'A small gap low down between the dashed and red lines.' });
+    if (cin != null && cin <= -100) pts.push({ kind: 'down', title: `Strong cap (CIN ${r0(cin)} J/kg)`, body: 'A warm layer near the ground stops storms forming unless something forces the air up.', look: 'Low down, where the dashed line sits left of the red line.' });
+    else if (cin != null && cin <= -25) pts.push({ kind: 'note', title: `Some cap (CIN ${r0(cin)} J/kg)`, body: 'Storms need daytime heating or a trigger first, then they can go quickly.', look: 'A small gap low down between the dashed and red lines.' });
     else pts.push({ kind: 'up', title: 'Little or no cap', body: 'Storms can start easily once air begins to rise.', look: 'The dashed line goes right of the red line soon after leaving the ground.' });
   }
   if (lapse75 != null && lapse75 >= 6.8) pts.push({ kind: 'up', title: `Steep mid-level lapse rate (${lapse75.toFixed(1)} °C/km)`, body: 'Temperature falls fast with height between 3 and 6 km, boosting updrafts and helping hail grow.', look: 'The red line leans left (cools quickly) between 700 and 500 hPa.' });
@@ -189,15 +191,16 @@ function explain(ix) {
     : hail === 1 ? (hailOrg ? 'Enough updraft and shear for some hail, mostly small.' : `Low freezing level (${km(frz)} km): small hail or graupel in heavier showers, not large hail.`) : 'Updrafts too weak for hail to grow.' });
   const gust = !conv ? 0 : maxLow >= 50 || (maxLow >= 40 && (midDry ?? 0) >= 12) ? 2 : maxLow >= 35 || ((midDry ?? 0) >= 15 && cape >= 300) ? 1 : 0;
   sev.push({ key: 'wind', label: 'Gusts', level: gust, why: gust === 2 ? `Strong winds just above the ground (${r0(maxLow)} kt) can be brought down in storms.` : gust === 1 ? (maxLow >= 35 ? `Winds of ${r0(maxLow)} kt aloft could reach the ground in heavier cells.` : 'Dry air aloft favours evaporative downbursts.') : 'Light winds aloft and little dry air.' });
-  const tor = !conv || elevated ? 0 : (s01 ?? 0) >= 25 && (lclZ ?? 9e3) < 1000 && ix.sbCape >= 150 ? 2 : (s01 ?? 0) >= 18 && (lclZ ?? 9e3) < 1200 && ix.sbCape >= 50 ? 1 : 0;
-  sev.push({ key: 'tornado', label: 'Tornado', level: tor, why: tor ? `Low-level shear ${r0(s01 ?? 0)} kt with low cloud bases (${km(lclZ ?? 0)} km) can spin up storms near the ground.` : elevated ? 'Storms would be elevated, cut off from near-ground spin.' : 'Not enough low-level spin or cloud bases too high.' });
+  const torBase = !conv || elevated ? false : (s01 ?? 0) >= 20 && (lclZ ?? 9e3) < 1000 && ix.sbCape >= 100 && (s06 ?? 0) >= 30;
+  const tor = !torBase ? 0 : (s01 ?? 0) >= 30 && ix.sbCape >= 300 && (lclZ ?? 9e3) < 800 ? 2 : 1;
+  sev.push({ key: 'tornado', label: 'Tornado', level: tor, why: tor ? `Strong low-level shear (${r0(s01 ?? 0)} kt) with low cloud bases (${km(lclZ ?? 0)} km) and organised storms: a brief tornado is possible if a storm forms here. Even then, most storms do not produce one.` : elevated ? 'Storms would be elevated, cut off from near-ground spin.' : 'Not enough low-level spin or cloud bases too high.' });
   const flood = !conv ? 0 : pw >= 32 && (motion ?? 99) < 20 ? 2 : pw >= 25 && (motion ?? 99) < 25 ? 1 : 0;
   sev.push({ key: 'rain', label: 'Flooding', level: flood, why: flood ? `A moist column (${r0(pw)} mm) and slow storm motion (${r0(motion ?? 0)} kt) let heavy rain pile up in one place.` : pw < 25 ? 'Not much moisture in the column.' : 'Storms move along quickly, spreading the rain out.' });
 
   // one-line headline
   const top = sev.filter((s) => s.level === 2).map((s) => s.label.toLowerCase());
-  const headline = lv === 0 ? (cape < 50 ? 'Stable: no thunderstorms expected from this profile.' : 'Showery, but tops too warm for much lightning.')
-    : `${lightning === 'Likely' ? 'Thunderstorms likely' : 'Isolated thunder possible'}${top.length ? `, with a risk of ${top.join(' and ')}` : ''}.`;
+  const headline = lv === 0 ? (cape < 50 ? 'Stable: no thunderstorms from this profile.' : 'Showers possible, but tops too warm for much lightning.')
+    : `${lv === 2 ? 'Air supports thunderstorms if showers form' : 'Marginal: the deepest showers could give a few strikes'}${top.length ? `; ${top.join(' and ')} favoured in any storm` : ''}.`;
   return { lightning, lightningLevel: lv, why, headline, points: pts.slice(0, 6), severe: sev };
 }
 

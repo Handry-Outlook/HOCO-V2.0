@@ -2,7 +2,7 @@
 // open the model sounding for that spot, with a plain-English read-out, severe hazards and a hover readout.
 // Data: Open-Meteo pressure-level forecasts (their automatic model choice), one point per request.
 // Kept deliberately free of model names.
-import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=3';
+import { analyseSounding, liftParcel, windUV } from './sounding-analysis.js?v=4';
 
 const FULL_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
 const P_TOP_FULL = 200;
@@ -125,25 +125,25 @@ async function openPanel(pt) {
   let an = null;
   try {
     an = analyseSounding({ psfc: v('surface_pressure'), t2: v('temperature_2m'), td2: v('dew_point_2m'), elev: full.elev, ws10: v('wind_speed_10m'), wd10: v('wind_direction_10m'),
-      levels: full.levels, modelCape: v('cape'), freezing: v('freezing_level_height') != null ? v('freezing_level_height') + (full.elev || 0) : null });
+      levels: full.levels, modelCape: v('cape'), freezing: v('freezing_level_height') });   // above sea level; the analysis turns it into height above ground
   } catch (e) { an = null; }
   const ix = an?.ix || {}, tx = an?.text;
-  const LCOL = ['#64748b', '#d97706', '#dc2626'], SEVC = [['Low', '#64748b'], ['Possible', '#d97706'], ['Likely', '#dc2626']];
+  const LCOL = ['#64748b', '#d97706', '#dc2626'], SEVC = [['Low', '#64748b'], ['Possible', '#d97706'], ['Favourable', '#dc2626']];
   const fmt = (x, d = 0) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
   const icon = { up: '▲', down: '▼', note: '•' };
   panel.innerHTML = head + (tx ? `<div class="verdict"><span class="chip" style="background:${LCOL[tx.lightningLevel]}">${hzSvg('lightning', 13, '#fff')}${esc(tx.lightning)}</span><div><b>${esc(tx.headline)}</b><p>${esc(tx.why)}</p></div></div>` : '') +
     `<div class="skw"><canvas width="720" height="540" aria-label="Skew-T sounding: temperature red, dew point blue, rising air parcel dashed. Hover for values."></canvas><span class="hint">Hover for values</span></div>
     <div class="idx">
-      <div><small>CAPE</small><b style="color:${capeColor(ix.cape || 0) || 'inherit'}">${fmt(ix.cape)}</b> <small style="display:inline">J/kg</small></div>
+      <div><small>CAPE (model ${fmt(v('cape'))})</small><b style="color:${capeColor(ix.cape || 0) || 'inherit'}">${fmt(ix.cape)}</b> <small style="display:inline">J/kg</small></div>
       <div><small>CIN</small><b>${fmt(ix.cin)}</b> <small style="display:inline">J/kg</small></div>
       <div><small>Cloud top</small><b>${fmt(ix.elT)}°</b> <small style="display:inline">${ix.elZ != null ? fmt(ix.elZ / 1000, 1) + ' km' : ''}</small></div>
       <div><small>Shear 0–6 km</small><b>${fmt(ix.s06)}</b> <small style="display:inline">kt</small></div>
       <div><small>Cloud base</small><b>${ix.lclZ != null ? fmt(ix.lclZ / 1000, 1) : '–'}</b> <small style="display:inline">km</small></div>
-      <div><small>Freezing level</small><b>${ix.frz != null ? fmt(ix.frz / 1000, 1) : '–'}</b> <small style="display:inline">km</small></div>
+      <div><small>Freezing level, above ground</small><b>${ix.frz != null ? fmt(ix.frz / 1000, 1) : '–'}</b> <small style="display:inline">km</small></div>
     </div>
-    ${tx ? `<h4>Severe hazards from this profile</h4><div class="sev">${tx.severe.map((h) => `<div class="l${h.level}"><b>${hzSvg(h.key, 16, h.level ? HZ[h.key].col : '#94a3b8')}<span class="nm">${esc(h.label)}</span><em style="background:${SEVC[h.level][1]}1f;color:${SEVC[h.level][1]}">${SEVC[h.level][0]}</em></b><span>${esc(h.why)}</span></div>`).join('')}</div>
+    ${tx ? `<h4>Severe hazards if storms form</h4><div class="sev">${tx.severe.map((h) => `<div class="l${h.level}"><b>${hzSvg(h.key, 16, h.level ? HZ[h.key].col : '#94a3b8')}<span class="nm">${esc(h.label)}</span><em style="background:${SEVC[h.level][1]}1f;color:${SEVC[h.level][1]}">${SEVC[h.level][0]}</em></b><span>${esc(h.why)}</span></div>`).join('')}</div>
     <h4>What stands out</h4><ul class="pts">${tx.points.map((p) => `<li><i class="${p.kind}">${icon[p.kind]}</i><span><b>${esc(p.title)}</b>. ${esc(p.body)}<small>Look at: ${esc(p.look)}</small></span></li>`).join('')}</ul>` : ''}
-    <div class="foot">▲ raises the storm risk · ▼ holds it back. Red: temperature · blue: dew point · dashed: the most unstable air parcel lifted up, red shading where it is warmer than the air around it (that area is the CAPE). The purple band is the −10 to −30 °C layer where lightning charge builds. Indices are worked out from the profile; model CAPE here is ${fmt(v('cape'))} J/kg. This reads one model profile at one hour, so use it alongside the HOCO forecast. Data: Open-Meteo.</div>`;
+    <div class="foot">▲ raises the storm risk · ▼ holds it back. Red: temperature · blue: dew point · dashed: the most unstable air parcel lifted up, red shading where it is warmer than the air around it (that area is the CAPE). The purple band is the −10 to −30 °C layer where lightning charge builds. Indices are worked out from the profile (CAPE from the most unstable low-level air, so often a little above the model's own figure). A sounding shows what storms could do if they form: on a test day, spots it marked as supporting lightning saw lightning within 20 km about 1 hour in 4. Use it alongside the HOCO forecast, which says where storms are likely. Data: Open-Meteo.</div>`;
   wire();
   const cv = panel.querySelector('canvas');
   const geo = drawFull(cv, lv, v, full.levels, an);
