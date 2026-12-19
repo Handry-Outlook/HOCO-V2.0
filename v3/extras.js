@@ -1,6 +1,7 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=31';
+import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
 const $ = (id) => document.getElementById(id);
@@ -16,11 +17,35 @@ const OPERATIONAL = [[200, 232, 180, 90], [176, 222, 152, 130], [150, 212, 128, 
   [180, 0, 120, 255], [150, 0, 200, 255], [106, 0, 184, 255]];
 const mmhOf = (enc) => (10 ** (Math.max(0, enc * 56 / 94) / 10) * 0.005) ** 0.625 * 0.3;
 // LUT indexed by R+G (0..510)
-const LUT = (() => { const l = new Uint8ClampedArray(511 * 4);
+const LUT = new Uint8ClampedArray(511 * 4);
+function fillLut() {
+  LUT.fill(0);
   for (let s = 0; s <= 510; s++) { const mmh = mmhOf(s / 2); if (s / 2 <= 0.5 || mmh < 0.03) continue;
     let c = null; for (let i = 1; i < MMH_INTERVALS.length; i++) { if (mmh >= MMH_INTERVALS[i - 1]) c = OPERATIONAL[Math.min(i - 1, OPERATIONAL.length - 1)]; else break; }
-    if (c) l.set(c, s * 4); }
-  return l; })();
+    if (c) LUT.set(c, s * 4); }
+}
+// Colour scheme (RadarLoop's set). OPERATIONAL and LUT are changed in place, so every map, export and
+// legend that holds them follows the choice. Remembered on this device.
+let radarPalette = DEFAULT_RADAR_PALETTE, paletteRev = 0;
+try { const saved = localStorage.getItem('hocoRadarPalette'); if (RADAR_PALETTES[saved]) radarPalette = saved; } catch (e) { }
+function applyRadarPalette() {
+  const ramp = RADAR_PALETTES[radarPalette]?.ramp || RADAR_PALETTES[DEFAULT_RADAR_PALETTE].ramp;
+  OPERATIONAL.splice(0, OPERATIONAL.length, ...ramp.map(c => c.slice()));
+  fillLut(); paletteRev++;
+  const stops = ramp.filter((_, i) => i % 2 === 0 || i === ramp.length - 1).map(c => `rgb(${c[0]},${c[1]},${c[2]})`);
+  document.documentElement.style.setProperty('--rain-grad', `linear-gradient(90deg,${stops.join(',')})`);
+}
+applyRadarPalette();
+export function getRadarPalette() { return radarPalette; }
+export function setRadarPalette(id) {
+  if (!RADAR_PALETTES[id]) return;
+  radarPalette = id; try { localStorage.setItem('hocoRadarPalette', id); } catch (e) { }
+  applyRadarPalette();
+  if (MAIN_RADAR) MAIN_RADAR.key = '';
+  dispatchEvent(new CustomEvent('hoco-radar-palette', { detail: id }));
+  if (typeof drawRadar === 'function' && O.radar) drawRadar();
+}
+export { RADAR_PALETTES };
 const RADAR_STEP = 5 * 60000;
 const frameOf = (ms) => Math.floor(ms / RADAR_STEP) * RADAR_STEP;
 function tileUrl(frameMs, z, x, y, archive) {
@@ -116,7 +141,7 @@ export async function paintRadar(map, st, t, playing, info) {
   const nw = map.unproject([0, 0]), se = map.unproject([W, H]);
   // native data zoom: one level sharper than the screen needs, capped at the provider's z7
   const win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5);
-  const frame = frameOf(t), key = `${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
+  const frame = frameOf(t), key = `${paletteRev}|${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
   if (key === st.key) return;
   const tok = ++st.tok; info?.('Loading radar…');
   const got = await renderRadarCanvas(st.canvas, nw, se, Wd, Hd, t, win.z, () => tok === st.tok, win);
@@ -294,7 +319,9 @@ function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m |
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
   k.innerHTML = (O.strikes ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
-    + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span></div>` : '');
+    + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
+      <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
+  const sel = $('radarPalette'); if (sel) sel.onchange = (e) => setRadarPalette(e.target.value);
 }
 function syncObs() {
   const on = O.radar || O.strikes, bar = $('obsBar');

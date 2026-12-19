@@ -333,7 +333,8 @@ body.custom .obsbar{bottom:calc(var(--gap) + env(safe-area-inset-bottom) + var(-
 .okey>b{font-size:12px;min-width:70px}
 .okey i{display:inline-block;width:10px;height:10px;border-radius:999px;margin-right:5px;vertical-align:-1px;border:1px solid rgba(0,0,0,.3)}
 .okey small,.okey.rain>small{display:block!important;width:100%;font-size:11px;color:var(--muted)}
-.rainbar{display:block;width:100%;height:8px;border-radius:999px;background:linear-gradient(90deg,#c8e8b4,#36b038,#00741c,#e8e800,#ffa800,#ef1c00,#a30014,#b40078,#6a00b8)}
+.rainbar{display:block;width:100%;height:8px;border-radius:999px;background:var(--rain-grad,linear-gradient(90deg,#c8e8b4,#36b038,#00741c,#e8e800,#ffa800,#ef1c00,#a30014,#b40078,#6a00b8))}
+.okey-pal{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--muted)}.okey-pal select{flex:1;min-width:0;height:30px;border-radius:8px;border:1px solid var(--border);background:var(--solid);color:var(--text);font:inherit;font-size:12.5px;padding:0 8px}
 .rainwrap{flex:1;min-width:160px;display:flex;flex-direction:column;gap:2px}
 .okey.rain .rainbar{width:100%}
 .rticks{display:flex;justify-content:space-between;width:100%;font-size:10px;color:var(--muted)}
