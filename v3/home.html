@@ -220,6 +220,8 @@ a.dark.r:hover{background:#1f2630}
   const BANDS = [[5, '#9fd8c4'], [10, '#66c2a4'], [15, '#b3e05a'], [20, '#fff200'], [30, '#ffb327'], [40, '#ff7f27'], [50, '#ff4127'], [60, '#e0182d'], [70, '#b0186b'], [80, '#8a2bbd'], [90, '#4b1fd1']];
   // five levels on the ladder: the same words for every forecast; the colours follow what is on the map
   const LEVELS = [['LOW', 5, 'Isolated storms possible'], ['SLIGHT', 15, 'Scattered storms possible'], ['ENHANCED', 30, 'Numerous storms, locally severe'], ['MODERATE', 45, 'Widespread storms likely'], ['HIGH', 60, 'Severe storms likely']];
+  // The automatic forecast's bands are a chance of lightning; how severe storms get is rated separately (Level 1-3).
+  const AUTO_TEXT = ['Isolated storms possible', 'Scattered storms possible', 'Numerous storms possible', 'Widespread storms likely', 'Storms very likely'];
   const GB = ['England', 'Scotland'];
   const band = (p) => { let c = null; for (const [m, f] of BANDS) if (p >= m) c = f; return c; };
   const levelOf = (p) => { let l = 0; LEVELS.forEach(([, m], i) => { if (p >= m) l = i + 1; }); return l; };
@@ -349,7 +351,7 @@ a.dark.r:hover{background:#1f2630}
     $('ladder').className = 'ladder' + (known ? ' has-level' : '');
     $('ladder').innerHTML = `<div class="rung none${known && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
       const col = manual ? MANUAL[i + 1][2] : band(min);
-      return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${text}</small></span></div>`;
+      return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${manual ? text : AUTO_TEXT[i]}</small></span></div>`;
     }).join('');
     $('cap').textContent = manual ? 'Probability of lightning within 20 km (about 12 miles). Drawn by hand.' : 'Probability of lightning within 20 km (about 12 miles). The map shades every 5–10%.';
     $('severeCard').hidden = !manual;
