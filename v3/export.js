@@ -947,7 +947,7 @@ export function initExport(deps) {
     ctx.textBaseline = 'alphabetic';
   }
 
-  function drawLegendStrip(ctx, { W, mapX, mapW, stripY, spreadActive, includeStrikes, includeRadar, sevLevels = [], u, manual = null }) {
+  function drawLegendStrip(ctx, { W, mapX, mapW, stripY, spreadActive, includeStrikes, includeRadar, sevLevels = [], u, manual = null, lowBand = false }) {
     const F = (sz, wt = 700) => `${wt} ${Math.max(10, Math.round(sz * u))}px Inter, system-ui, sans-serif`;
     const isSpread = spreadActive;
     const barH = Math.round(16 * u);
@@ -959,7 +959,7 @@ export function initExport(deps) {
     const labelStr = manual ? 'Category:' : isSpread ? 'Spread (pp):' : 'Risk (%):';
     ctx.font = F(14.5, 700);
     const lblW = Math.ceil(ctx.measureText(labelStr).width) + Math.round(14 * u);
-    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : X.BANDS;
+    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : lowBand ? [{ min: 1, fill: '#cdeee1' }, ...X.BANDS] : X.BANDS;
     const endLabel = isSpread ? '30+' : '100%';
     ctx.font = F(12.5, 600);
     const endCapW = Math.ceil(ctx.measureText(endLabel).width / 2) + Math.round(6 * u);
@@ -1197,6 +1197,7 @@ export function initExport(deps) {
       W, H, u, F, isStory, topPad, mapX, mapY, mapW, mapH, tickBandH, legendH,
       spreadActive, multiRegion, domainTag, titleText, validStr, initStr, microLeft, microRight, metaWrapped,
       manual: manualRun ? { severe: mSev } : null,
+      lowBand: run.type === 'timing',   // Hourcast maps carry a light 1-5% band
     };
   }
 
@@ -1373,6 +1374,7 @@ export function initExport(deps) {
         sevLevels,
         u,
         manual: layout.manual,
+        lowBand: layout.lowBand,
       });
     }
   }
@@ -1506,6 +1508,7 @@ export function initExport(deps) {
         sevLevels,
         u,
         manual: layout.manual,
+        lowBand: layout.lowBand,
       });
     }
   }
