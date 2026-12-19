@@ -801,7 +801,7 @@ export function syncCookieBar() {
   const coachHidden = $('coach')?.classList.contains('hidden') !== false;
   bar.classList.toggle('hidden', !(!consent() && !X?.embed && welcomeHidden && coachHidden));
 }
-function saveConsent(v) { try { localStorage.setItem('hocoConsent', JSON.stringify({ ...v, at: new Date().toISOString() })); } catch (e) { } $('cookieBar').classList.add('hidden'); $('cookieDlg').classList.add('hidden'); X.onConsent?.(); }
+function saveConsent(v) { try { localStorage.setItem('hocoConsent', JSON.stringify({ ...v, at: new Date().toISOString() })); } catch (e) { } $('cookieBar').classList.add('hidden'); $('cookieDlg').classList.add('hidden'); X.onConsent?.(); try { dispatchEvent(new Event('hoco-consent')); top !== window && top.dispatchEvent(new Event('hoco-consent')); } catch (e) { } }
 export function openCookies() {
   const c = consent() || { stats: false, ads: false }, d = $('cookieDlg');
   d.innerHTML = `<section class="dialog" role="dialog" aria-modal="true" aria-label="Cookie choices"><div class="rowbetween"><h2>Cookie choices</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
