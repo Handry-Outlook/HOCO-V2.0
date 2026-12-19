@@ -5,7 +5,7 @@ import { initExport } from './export.js?v=30';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
   STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=78';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=9';
-import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
+import { hourcastWindows, fetchJson, withLowBand } from './hourcast-windows.js?v=2';
 
 // ---- the full map's helpers, as it defines them (index.html), so the output looks exactly the same
 const BANDS = [{ min: 5, fill: '#9fd8c4' }, { min: 10, fill: '#66c2a4' }, { min: 15, fill: '#b3e05a' }, { min: 20, fill: '#fff200' }, { min: 30, fill: '#ffb327' },
@@ -59,7 +59,7 @@ export function createDayExport(ctx) {
   const O = { run: null, t: null, t0: null, tNow: null, strikeEnd: null, strikeData: null, strikes: false, radar: false, forecast: true, outlines: false };   // outlines: the 'forecast as outlines only' option, off
   const X = {
     get map() { return ctx.map(); }, S, REGIONS, BANDS, MANUAL_CATS: ctx.MANUAL_CATS, TYPE_LABEL: LABELS, runLabel, toast: ctx.toast,
-    fetchGeo: (run) => run?.type === 'timing' ? fetchJson(run.geojsonUrl) : ctx.geo(run), peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
+    fetchGeo: (run) => run?.type === 'timing' ? fetchJson(run.geojsonUrl).then(withLowBand) : ctx.geo(run), peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns: () => ctx.pool(S.current) || [], regionMatches, hidden: () => false, dateKey,
     styleUrl: () => 'mapbox://styles/mapbox/light-v11', fillColor, fillOp, outlineColor: () => 'rgba(18,28,44,0.8)', mapIsDark: () => false,
     SPREAD_BANDS: [], decodeSpread: () => null, spreadMap: null, spreadGrid: () => null, spreadActive: () => false,

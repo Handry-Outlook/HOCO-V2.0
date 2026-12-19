@@ -8,7 +8,7 @@
 import { createManualOutlook, MANUAL_CATS } from './manual-outlook.js?v=5';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import { nearestPlace } from './places.js?v=1';
-import { hourcastWindows, fetchJson } from './hourcast-windows.js?v=1';
+import { hourcastWindows, fetchJson, withLowBand, LOW_BAND } from './hourcast-windows.js?v=2';
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from './severity.js?v=9';
 
 const $ = (id) => document.getElementById(id);
@@ -683,7 +683,7 @@ async function hcSelect(i, playing = false) {
   $('oaSlider').value = i; updateTimeUi();
   D.t0 = w.validFrom.toMillis(); D.t1 = Math.min(w.validTo.toMillis(), Math.floor(Date.now() / STEP) * STEP); D.t = D.t1; D.strikes = null; D.count = null;
   let g;
-  try { g = await fetchJson(w.geojsonUrl); } catch (e) { if (D.hc === hc && my === hc.tok) $('oaHcNow').textContent = 'This hour’s map could not be loaded.'; return; }
+  try { g = withLowBand(await fetchJson(w.geojsonUrl)); } catch (e) { if (D.hc === hc && my === hc.tok) $('oaHcNow').textContent = 'This hour’s map could not be loaded.'; return; }
   if (D.hc !== hc || my !== hc.tok || !D.map) return;
   const polys = (g.features || []).filter(f => f.geometry && f.geometry.type !== 'Point').sort((a, b) => riskOf(a.properties) - riskOf(b.properties));
   D.g = { type: 'FeatureCollection', features: polys }; D.full = g; D.verifyRegion = hc.part.region;
@@ -691,8 +691,8 @@ async function hcSelect(i, playing = false) {
   drawSeverity(w);
   let pk = 0; for (const f of g.features || []) pk = Math.max(pk, riskOf(f.properties));
   const sl = sevLevel(w);
-  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 5 ? `${Math.round(pk)}% chance of lightning at most` : 'Under 5% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>`;
-  $('oaKey').innerHTML = LEVELS.map((l, j) => `<span><i style="background:${band(LEVEL_MIN[j])}"></i>${l} ${LEVEL_MIN[j]}%+</span>`).join('') + (sl >= 1 ? sevKey(sl) : '');
+  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 1 ? `${Math.round(pk)}% chance of lightning in this hour at most` : 'Under 1% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>`;
+  $('oaKey').innerHTML = `<span><i style="background:${LOW_BAND.fill}"></i>This hour 1–5%</span>` + LEVELS.map((l, j) => `<span><i style="background:${band(LEVEL_MIN[j])}"></i>${l} ${LEVEL_MIN[j]}%+</span>`).join('') + (sl >= 1 ? sevKey(sl) : '');
   placeUnderLayers(); redrawObs();
   if (!playing) renderVerifyIntro(w);
 }
@@ -828,7 +828,7 @@ async function openExport() {
   if (!D.run || xwrap) return;
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=10').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=11').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const hc = D.p === 'hourcast';
     const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
     const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);

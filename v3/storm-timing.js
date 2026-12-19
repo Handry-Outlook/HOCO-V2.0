@@ -1,4 +1,5 @@
 import { doc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { withLowBand } from "./hourcast-windows.js?v=2";
 
 const $ = id => document.getElementById(id);
 const format = options => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", ...options });
@@ -21,7 +22,7 @@ function savedWindows(record) {
 
 function windowDisplayEnd(record, item) {
     // Keep the exclusive boundary for selection and comparisons, but show the final included minute.
-    return ["storm-hour-v2", "storm-hour-traditional-v1"].includes(record.timingVersion)
+    return ["storm-hour-v2", "storm-hour-traditional-v1", "storm-hour-traditional-v2"].includes(record.timingVersion)
         ? new Date(item.validTo.toMillis() - 1)
         : item.validTo.toDate();
 }
@@ -111,8 +112,9 @@ export function createStormTiming({ db, display, userId, status = () => {} }) {
         if (cached.has(url.href)) return cached.get(url.href);
         const response = await fetch(url, { signal });
         if (!response.ok) throw Error();
-        const data = await response.json();
-        if (data.type !== "FeatureCollection" || !Array.isArray(data.features)) throw Error();
+        const raw = await response.json();
+        if (raw.type !== "FeatureCollection" || !Array.isArray(raw.features)) throw Error();
+        const data = withLowBand(raw);   // light 1-5% area so quieter hours don't look empty
         cached.set(url.href, data);
         if (cached.size > 48) cached.delete(cached.keys().next().value);
         return data;
