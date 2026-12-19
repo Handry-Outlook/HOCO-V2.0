@@ -796,6 +796,33 @@ export function openShortcuts() {
 }
 
 // ------------------------------------------------------------------ init + hooks
+// Keep the radar / strikes timeline live. While the newest frame is shown it follows new frames as they
+// arrive (every 5 minutes) and reloads the strikes. After a long idle (tab in the background or untouched for
+// 10+ minutes) it jumps back to the newest data on return. If someone has just dragged back to look at an
+// earlier frame, they are left there and only the slider is extended.
+const IDLE_MS = 10 * 60000;
+let lastTouch = Date.now(), hiddenAt = null;
+function catchUp(reason) {
+  if (!(O.radar || O.strikes) || !O.run || O.playing || X.S.archive) return;
+  const r = obsRange(O.run);
+  if (!r || r.future || O.tNow == null) return;
+  const following = O.t >= O.tNow, idle = reason === 'return' || Date.now() - lastTouch >= IDLE_MS;
+  if (r.now <= O.tNow && !(idle && O.t < O.tNow)) return;     // nothing new, and nothing to catch up on
+  if (following || idle) O.t = null;                            // syncObs puts us on the newest frame
+  O.strikeData = null;
+  syncObs();
+}
+function watchLive() {
+  setInterval(() => { if (!document.hidden) catchUp('tick'); }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = null;
+    catchUp(away >= IDLE_MS ? 'return' : 'tick');
+  });
+  addEventListener('pageshow', (e) => { if (e.persisted) catchUp('return'); });
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+}
+
 export function initExtras(ctx) {
   X = ctx;
   Exp = initExport({
@@ -847,6 +874,7 @@ export function initExtras(ctx) {
   $('obsNow').onclick = () => { stop(); O.strikeData = null; syncObs(); };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
+  watchLive();
   X.map.on('moveend', () => { if (O.radar) drawRadar(); });
   X.map.on('click', 'strikes', strikeClick);
   X.map.on('mouseenter', 'strikes', () => { X.map.getCanvas().style.cursor = 'pointer'; });
