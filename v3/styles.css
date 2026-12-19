@@ -1078,6 +1078,17 @@ body.comparing .tools{z-index:40}
   .cx-hazards .cx-grid[data-n="4"] .cx-stat small{display:none}
 }
 
+/* Narrow phones: the three day buttons could not fit 'Day 0', the % and the severe badge on one line, so the
+   ends were cut off ('ay 0'). Put the day on the first line and the badges under it. The summary's kicker and
+   'peak chance near…' wrap instead of turning into 'TRADITIO… peak…'. */
+@media (max-width:430px){
+  .daytab{flex-wrap:wrap;justify-content:center;align-content:center;row-gap:2px;height:44px;padding:2px 3px}
+  .daytab span{flex-basis:100%;justify-content:center;font-size:11.5px}
+  .daytab em,.daytab .sev-pill{font-size:9.5px;padding:1px 4px}
+  .sum-txt .kicker{white-space:normal;line-height:1.2}
+  .sum-where{-webkit-line-clamp:2}
+}
+
 @media (max-width:370px){
   .topbar{gap:3px}
   .topbar #regionBtn{max-width:75px}

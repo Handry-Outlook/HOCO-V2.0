@@ -147,7 +147,7 @@ a.dark.r:hover{background:#1f2630}
 </head>
 <body>
 <nav class="site" data-page="home" aria-label="Main"></nav>
-<script src="site.js?v=6"></script>
+<script src="site.js?v=7"></script>
 
 <header class="hero">
   <div class="wrap">
@@ -344,9 +344,10 @@ a.dark.r:hover{background:#1f2630}
       : `${h.risk != null && Math.round(h.risk) >= 5 ? Math.round(h.risk) + '% chance' : 'Under 5% chance'} where you are · days show the region's highest`;
     // ladder
     let lvl = 0;
-    if (s && s.summary) lvl = manual ? (+(Object.entries(MANUAL).find(([, v]) => v[0] === s.peak)?.[0]) || 0) : levelOf(pctOf(s.peak) || 0);
-    $('ladder').className = 'ladder' + (s && s.summary ? ' has-level' : '');
-    $('ladder').innerHTML = `<div class="rung none${s && s.summary && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
+    const known = !!(s && s.summary && (manual || pctOf(s.peak) != null));
+    if (known) lvl = manual ? (+(Object.entries(MANUAL).find(([, v]) => v[0] === s.peak)?.[0]) || 0) : levelOf(pctOf(s.peak) || 0);
+    $('ladder').className = 'ladder' + (known ? ' has-level' : '');
+    $('ladder').innerHTML = `<div class="rung none${known && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
       const col = manual ? MANUAL[i + 1][2] : band(min);
       return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${text}</small></span></div>`;
     }).join('');
@@ -380,6 +381,9 @@ a.dark.r:hover{background:#1f2630}
       $('heroText').textContent = `From our forecaster${s.issued && s.issued !== '–' ? ', issued ' + s.issued : ''}.${/severe/.test(s.where) ? ' Severe storms are possible inside the black outline.' : ''}`;
       $('chip').textContent = valid ? 'Valid ' + valid : 'Forecaster outlook'; return;
     }
+    // The map sends a first summary before its forecast has loaded (peak '–'): keep the loading text rather than
+    // briefly announcing 'Thunderstorms unlikely'.
+    if (pctOf(s.peak) == null) { $('heroTitle').textContent = 'Checking the skies…'; $('heroText').textContent = 'Loading the latest thunderstorm forecast, with live rain radar and lightning.'; $('chip').textContent = 'Loading…'; return; }
     const pct = pctOf(s.peak) || 0, lv = levelOf(pct), near = s.where.startsWith('near ') ? s.where : '';
     const word = lv ? LEVELS[lv - 1][0][0] + LEVELS[lv - 1][0].slice(1).toLowerCase() : '';
     if (want.product === 'hourcast') {

@@ -46,7 +46,7 @@
         if (!isFinite(a)) continue;
         const mid = new Date(isFinite(b) ? (a + b) / 2 : a + 12 * 3600e3).toISOString().slice(0, 10);   // roughly UK day; good enough for a count
         if (mid >= today) days.add(mid); }
-      badge.textContent = days.size; badge.hidden = false; badge.classList.toggle('on', days.size > 0);
+      badge.textContent = days.size; badge.hidden = days.size === 0; badge.classList.toggle('on', days.size > 0);   // no '0' badge when there is nothing ahead
       badge.title = days.size ? `${days.size} forecaster outlook${days.size > 1 ? 's' : ''} ahead` : 'No forecaster outlooks ahead';
     }).catch(() => { });
   }
