@@ -288,7 +288,7 @@ function barb(g, x, y, kt, dir, dk) {
 function pickDefaultHour() {
   // follow the radar / strikes timeline if it sits inside the period, otherwise 15:00 UTC, otherwise the first hour
   const t = X?.obsTime?.();
-  if (Number.isFinite(t)) { const i = hours.indexOf(Math.round(t / 3600e3) * 3600e3); if (i >= 0) { hourIdx = i; return; } }
+  if (Number.isFinite(t)) { const i = hours.indexOf(Math.floor(t / 3600e3) * 3600e3); if (i >= 0) { hourIdx = i; return; } }
   const i = hours.findIndex((h) => new Date(h).getUTCHours() === 15);
   hourIdx = i >= 0 ? i : 0;
 }
@@ -325,7 +325,7 @@ export function setRun(r) {
 export function setTime(ms, user) {
   if (user) followObs = true;
   if (!selected || !followObs || !Number.isFinite(ms) || !hours.length) return;
-  const i = hours.indexOf(Math.round(ms / 3600e3) * 3600e3);
+  const i = hours.indexOf(Math.floor(ms / 3600e3) * 3600e3);
   if (i >= 0 && i !== hourIdx) setHour(i);
 }
 export function follow() { followObs = true; }

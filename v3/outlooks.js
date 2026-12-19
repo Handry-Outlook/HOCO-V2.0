@@ -125,7 +125,7 @@ function discussionHtml(text) {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const D = { map: null, ready: null, run: null, versions: [], strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;   // radar + lightning helpers shared with the main HOCO page (loaded on first use)
-const obsHelpers = () => obs ??= import('./extras.js?v=80');
+const obsHelpers = () => obs ??= import('./extras.js?v=81');
 const STEP = 5 * 60000;
 
 function ensureMap() {
