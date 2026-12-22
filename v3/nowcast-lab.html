@@ -257,7 +257,7 @@ function obsState(T) {   // latest report per station, 5 to 65 min old at issue 
 const obsMult = (x, k = OBS_K) => Math.max(OBS_MIN, Math.min(OBS_MAX, Math.exp(k * x)));
 const convMult = (c) => Math.exp(0.3 * Math.max(-1, Math.min(1, c / 3e-5)));
 
-const CMP_DAYS = ['2026-05-26', '2026-06-26', '2026-08-27'], VN = ['Strikes only', '+ Background', '+ Stations', 'Area average only', '+ Wind convergence', 'Stations + wind', 'Stations, half strength', 'Stations, double'];
+const CMP_DAYS = ['2026-05-26', '2026-06-26', '2026-08-27'], VN = ['Strikes only', '+ Background', '+ Station heat and moisture', 'Area average only', '+ Station winds', 'Stations + wind', 'Stations, half strength', 'Stations, double'];
 function evalFixed() {   // same settings every day; nothing here is tuned
   D.lastMot = null; const NV = VN.length, A = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(NV), litM: 0, litN: 0, dryM: 0, dryN: 0, litC: 0, dryC: 0 })); let ages = 0, issues = 0, meanD = 0, nst = 0;
   for (let b0 = 9; b0 <= 288; b0 += 3) {
@@ -290,7 +290,7 @@ async function compare() {
   $('go').disabled = $('cmp').disabled = true; const keep = D, out = [], st = (m) => $('cmpOut').textContent = m;
   try { for (const day of CMP_DAYS) { await loadBase(day, st); if (!D.obs) throw new Error('No station data for ' + day + ': ' + D.obsErr); st('Scoring ' + day + '…'); await new Promise(r => setTimeout(r, 30)); out.push(evalFixed()); }
     window.CMP = out;
-    $('cmpOut').innerHTML = out.map(d => `<h2>${d.day}</h2><table><thead><tr><th>Lead</th>${VN.slice(0, 4).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr><td>+${r.L}</td>${r.skill.slice(0, 4).map(v => `<td>${v.toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('');
+    $('cmpOut').innerHTML = out.map(d => `<h2>${d.day}</h2><table><thead><tr><th>Lead</th>${[0, 1, 2, 4].map(i => VN[i]).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr><td>+${r.L}</td>${[0, 1, 2, 4].map(i => r.skill[i]).map(v => `<td>${v.toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('');
   } catch (e) { st('Could not finish: ' + (e.message || e)); }
   D = keep; $('go').disabled = $('cmp').disabled = false; draw();
 }
