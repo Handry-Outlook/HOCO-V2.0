@@ -298,9 +298,9 @@ async function loadHourcast(day) {
   const V = 'https://www.gstatic.com/firebasejs/10.8.0/firebase-', [A, B, C] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(V + n + '.js')));
   const app = A.getApps()[0] || A.initializeApp({ apiKey: "AIzaSyA8IYTApDl8vhZENPJXIw48rR_SUhfFPVQ", authDomain: "hoco-3b23e.firebaseapp.com", projectId: "hoco-3b23e", storageBucket: "hoco-3b23e.firebasestorage.app", messagingSenderId: "409513272369", appId: "1:409513272369:web:a857d9b039d53710f8a110" }), auth = B.getAuth(app), db = C.getFirestore(app); await auth.authStateReady();
   if (!auth.currentUser) throw new Error('Sign in on HOCO first, then try again.'); const uid = auth.currentUser.uid;
-  const q = await C.getDocs(C.query(C.collection(db, 'hoco_requests'), C.where('userId', '==', uid), C.where('forecastProduct', '==', 'timing')));
+  const q = await C.getDocs(C.query(C.collection(db, 'hoco_requests'), C.where('userId', '==', uid), C.where('type', '==', 'manual')));
   const dd = day.split('-').reverse().join('/'), runs = q.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => (x.startTime || '').startsWith(dd) && x.region === 'England' && x.type === 'manual').sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
-  const run = runs.find(x => x.status === 'completed'); if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
+  const run = runs.find(x => x.status === 'completed' && x.stormHour); if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
   const rec = (await C.getDoc(C.doc(db, 'users', uid, 'hourcast_runs', run.id))).data(); if (!rec?.windows?.length) throw new Error('That run has no hourly maps.');
   const hc = await Promise.all(rec.windows.map(async w => { const r = await fetch(w.geojsonUrl); if (!r.ok) throw new Error('An hourly map could not be loaded.'); return { a: w.validFrom.toMillis() / 1000, b: w.validTo.toMillis() / 1000, g: pointGrid(await r.json()) }; }));
   return { hc: hc.sort((x, y) => x.a - y.a), info: { start: run.startTime, end: run.endTime, inputs: rec.timingInputs, version: rec.timingVersion } };
