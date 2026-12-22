@@ -63,13 +63,17 @@ select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
     <div class="key" id="key"></div>
     <div class="ticks"><span>5%</span><span>20%</span><span>40%</span><span>60%</span><span>90%</span></div>
     <p class="muted"><span class="dot" style="background:#111;border:2px solid #fff;box-shadow:0 0 0 1px #111"></span>strikes that happened in that 15 minutes · <span class="dot" style="background:#8a98a5"></span>strikes in the 15 minutes before issue · <span class="dot" style="background:#2f6fd6;border-radius:2px"></span>radar cores at issue</p>
-    <div class="row"><label class="ck"><input type="checkbox" id="useR" checked>Radar</label><label class="ck"><input type="checkbox" id="useB" checked>HOCO background</label><label class="ck"><input type="checkbox" id="showR" checked>Show radar cores</label></div>
+    <div class="row"><label class="ck"><input type="checkbox" id="useR" checked>Radar</label><label class="ck"><input type="checkbox" id="useB" checked>HOCO background</label><label class="ck"><input type="checkbox" id="useO" checked>Station obs</label><label class="ck"><input type="checkbox" id="showR" checked>Show radar cores</label></div>
     <div class="row" style="margin-top:6px"><span class="muted">Lifetime</span><select id="tau" aria-label="Storm lifetime"></select><span class="muted">Widening</span><select id="spread" aria-label="Widening"></select><span class="muted">Radar weight</span><select id="rw" aria-label="Radar weight"></select></div>
     <h2>This frame</h2>
     <div id="frame" class="muted">–</div>
     <h2>Whole day, by lead time</h2>
     <p class="muted">Skill: 0 = no better than one flat daily chance everywhere, 1 = perfect. Each column uses its best lifetime, widening and radar weight for the day.</p>
     <div id="scores" class="muted">Run a day to score it.</div>
+    <h2>Do station observations help?</h2>
+    <p class="muted">Three days, one set of settings for all of them (lifetime 240 min, widening 25%, no radar).</p>
+    <button id="cmp">Compare three days</button>
+    <div id="cmpOut" class="muted"></div>
   </aside>
 </main>
 <script>
@@ -203,28 +207,100 @@ async function rasterRun(run) {
   for (let k = 0; k < NCELL; k++) out[k] = d[k * 4 + 3] > 100 ? d[k * 4] / 255 : 0;
   return out;
 }
+const runAt = (T) => D.runs.filter(r => r.ms + 600000 <= T * 1000).at(-1);   // a run is usable 10 min after its start
 function background(T, L) {   // chance in the slot ending T+L from the latest run issued before T
-  const run = D.runs.filter(r => r.ms <= T * 1000).at(-1); if (!run || !D.bg.get(run.id)) return null;
+  const run = runAt(T); if (!run || !D.bg.get(run.id)) return null;
   const P = D.bg.get(run.id), slot = Math.floor((((T + L * 60 - 450) % 86400) + 86400) % 86400 / 900);
   const f = BG_K * DIURNAL[slot], out = new Float32Array(NCELL);
   for (let k = 0; k < NCELL; k++) out[k] = Math.min(0.95, P[k] * f);
   return out;
 }
 
+// ---- station observations (METAR) against the model's own surface forecast
+const thetaE = (t, td) => { const p = 1010, e = 6.112 * Math.exp(17.67 * td / (td + 243.5)), r = 0.622 * e / (p - e), tk = t + 273.15, tdk = td + 273.15;
+  const tl = 1 / (1 / (tdk - 56) + Math.log(tk / tdk) / 800) + 56; return tk * (1000 / p) ** (0.2854 * (1 - 0.28 * r)) * Math.exp((3.376 / tl - 0.00254) * r * 1000 * (1 + 0.81 * r)); };
+const OBS_K = 0.1, OBS_MIN = 0.5, OBS_MAX = 2, OBS_SIG = 50;   // set before scoring: 1 K more theta-e = 10% more background, capped at half/double
+let STN = null;
+async function loadObs(day) {
+  if (!STN) { const j = await (await fetch('https://mesonet.agron.iastate.edu/geojson/network.py?network=GB__ASOS')).json();
+    STN = j.features.map(f => ({ id: f.id, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] })).filter(q => cellOf(q.lat, q.lon) >= 0); }
+  const [y, m, d] = day.split('-').map(Number), nx = new Date(Date.UTC(y, m - 1, d + 1));
+  const u = 'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?' + STN.map(q => 'station=' + q.id).join('&') + `&data=tmpc&data=dwpc&data=sknt&data=drct&year1=${y}&month1=${m}&day1=${d}&year2=${nx.getUTCFullYear()}&month2=${nx.getUTCMonth() + 1}&day2=${nx.getUTCDate()}&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&report_type=3&report_type=4`;
+  const r = await fetch(u); if (!r.ok) throw new Error('METAR archive ' + r.status);
+  const by = new Map(); for (const l of (await r.text()).trim().split('\n').slice(1)) { const [id, v, t, td, kt, dir] = l.split(','); const T = +t, Td = +td; if (t === 'M' || td === 'M' || !isFinite(T) || !isFinite(Td)) continue;
+    if (!by.has(id)) by.set(id, []); by.get(id).push({ s: Date.parse(v.replace(' ', 'T') + 'Z') / 1000, T, Td, kt: kt === 'M' ? NaN : +kt, dir: dir === 'M' ? NaN : +dir }); }
+  const use = STN.filter(q => by.has(q.id)), O = [];
+  for (let i = 0; i < use.length; i += 40) { const part = use.slice(i, i + 40);
+    const q = await fetch(`https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=${part.map(x => x.lat.toFixed(3))}&longitude=${part.map(x => x.lon.toFixed(3))}&start_date=${day}&end_date=${day}&hourly=temperature_2m,dew_point_2m&timezone=UTC`);
+    if (!q.ok) throw new Error('Model archive ' + q.status); const js = [].concat(await q.json());
+    part.forEach((x, k) => O.push({ ...x, obs: by.get(x.id), mt: js[k].hourly.temperature_2m, md: js[k].hourly.dew_point_2m })); }
+  for (const o of O) { const w = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) { const la = latOf(yN - (((k / NC) | 0) + 0.5) * step), lo = W + (k % NC + 0.5) * DLON;
+    const dx = (lo - o.lon) * 111.32 * Math.cos(la * Math.PI / 180), dy = (la - o.lat) * 111.2, q = (dx * dx + dy * dy) / (2 * OBS_SIG * OBS_SIG); w[k] = q < 8 ? Math.exp(-q) : 0; } o.w = w; }
+  return O;
+}
+function obsState(T) {   // latest report per station, 5 to 65 min old at issue time
+  if (!D.obs) return null; const L = [];
+  for (const o of D.obs) { const q = o.obs.filter(x => x.s <= T - 300 && x.s >= T - 3900).at(-1); if (!q) continue;
+    const h = Math.max(0, Math.min(23, (q.s - D.t0) / 3600)), i = Math.min(22, h | 0), f = h - i, mt = o.mt[i] * (1 - f) + o.mt[i + 1] * f, md = o.md[i] * (1 - f) + o.md[i + 1] * f;
+    if (!isFinite(mt) || !isFinite(md)) continue; L.push({ o, d: thetaE(q.T, q.Td) - thetaE(mt, md), kt: q.kt, dir: q.dir }); }
+  if (L.length < 8) return null;
+  const med = L.map(x => x.d).sort((a, b) => a - b)[L.length >> 1], G = L.filter(x => Math.abs(x.d - med) < 15);
+  const num = new Float32Array(NCELL), den = new Float32Array(NCELL), U = new Float32Array(NCELL), V = new Float32Array(NCELL), wd = new Float32Array(NCELL);
+  for (const x of G) { const w = x.o.w, a = x.dir * Math.PI / 180, wind = x.kt === 0 || isFinite(x.kt + x.dir), u = x.kt ? -x.kt * 0.5144 * Math.sin(a) : 0, v = x.kt ? -x.kt * 0.5144 * Math.cos(a) : 0;
+    for (let k = 0; k < NCELL; k++) if (w[k]) { num[k] += w[k] * x.d; den[k] += w[k]; if (wind) { U[k] += w[k] * u; V[k] += w[k] * v; wd[k] += w[k]; } } }
+  const d = new Float32Array(NCELL), conv = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) { d[k] = num[k] / (den[k] + 0.5); if (wd[k] > 0.05) { U[k] /= wd[k]; V[k] /= wd[k]; } }
+  for (let r = 2; r < NR - 2; r++) for (let c = 2; c < NC - 2; c++) { const k = r * NC + c; if (Math.min(wd[k], wd[k - 2], wd[k + 2], wd[k - 2 * NC], wd[k + 2 * NC]) < 0.5) continue;
+    conv[k] = -((U[k + 2] - U[k - 2]) + (V[k - 2 * NC] - V[k + 2 * NC])) / (4 * KM * 1000); }
+  return { d, conv, n: G.length, mean: G.reduce((a, x) => a + x.d, 0) / G.length };
+}
+const obsMult = (x, k = OBS_K) => Math.max(OBS_MIN, Math.min(OBS_MAX, Math.exp(k * x)));
+const convMult = (c) => Math.exp(0.3 * Math.max(-1, Math.min(1, c / 3e-5)));
+
+const CMP_DAYS = ['2026-05-26', '2026-06-26', '2026-08-27'], VN = ['Strikes only', '+ Background', '+ Stations', 'Area average only', '+ Wind convergence', 'Stations + wind', 'Stations, half strength', 'Stations, double'];
+function evalFixed() {   // same settings every day; nothing here is tuned
+  D.lastMot = null; const NV = VN.length, A = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(NV), litM: 0, litN: 0, dryM: 0, dryN: 0, litC: 0, dryC: 0 })); let ages = 0, issues = 0, meanD = 0, nst = 0;
+  for (let b0 = 9; b0 <= 288; b0 += 3) {
+    const T = D.t0 + b0 * 300, S = obsState(T), strike = footprint(D.bins, b0 - 3, b0), mot = motion(D.bins, b0); if (!S) continue;
+    issues++; meanD += S.mean; nst += S.n; const mAll = obsMult(S.mean);
+    LEADS.forEach((L, li) => { if (b0 + L / 5 > D.bins.length) return; const B = background(T, L); if (!B) return;
+      const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.25), fade = Math.exp(-L / 240), a = A[li];
+      for (let k = 0; k < NCELL; k++) { const o = ob[k], e = f[k] * fade, m = obsMult(S.d[k]), c = convMult(S.conv[k]), q = (x) => 1 - (1 - e) * (1 - Math.min(0.95, B[k] * x) * (1 - fade));
+        a.n++; a.o += o; const P = [e, q(1), q(m), q(mAll), q(c), q(m * c), q(obsMult(S.d[k], OBS_K / 2)), q(obsMult(S.d[k], OBS_K * 2))];
+        for (let v = 0; v < NV; v++) a.bs[v] += (P[v] - o) ** 2;
+        if (B[k] > 0 && e < 0.02) { if (o) { a.litM += S.d[k]; a.litC += S.conv[k]; a.litN++; } else { a.dryM += S.d[k]; a.dryC += S.conv[k]; a.dryN++; } } } });
+  }
+  return { day: D.day, issues, stations: nst / issues, meanD: meanD / issues, runs: D.bg.size, rows: A.map((a, i) => { const c = a.o / a.n, cl = c * (1 - c) * a.n;
+    return { L: LEADS[i], skill: [...a.bs].map(b => 1 - b / cl), newLit: a.litN, dLit: a.litM / a.litN, dDry: a.dryM / a.dryN, cLit: a.litC / a.litN * 1e5, cDry: a.dryC / a.dryN * 1e5 }; }) };
+}
+async function loadBase(day, st) {
+  st('Loading strikes for ' + day + '…');
+  const t0 = Date.parse(day + 'T00:00:00Z') / 1000, next = new Date((t0 + 86400) * 1000).toISOString().slice(0, 10);
+  const [a, b] = await Promise.all([getDay(day), getDay(next).catch(() => [])]);
+  const NB = 288 + 36, bins = Array.from({ length: NB }, () => []); let n = 0; const pts = [];
+  for (const p of a.concat(b)) { const bi = Math.floor((p.t - t0) / 300); if (bi < 0 || bi >= NB) continue; const k = cellOf(p.lat, p.lon); if (k < 0) continue; bins[bi].push(k); pts.push([p.t, p.lat, p.lon]); n++; }
+  D = { day, t0, bins, pts, issues: [], n, radar: new Map(), obs: null };
+  st('Loading the HOCO daily runs…');
+  D.runs = await listRuns((t0 - 12 * 3600) * 1000, (t0 + 86400) * 1000); D.bg = new Map();
+  for (const r of D.runs) { try { D.bg.set(r.id, await rasterRun(r)); } catch (e) { } }
+  D.runs = D.runs.filter(r => D.bg.has(r.id));
+  st('Loading station reports…'); try { D.obs = await loadObs(day); } catch (e) { D.obsErr = String(e.message || e); }
+}
+async function compare() {
+  $('go').disabled = $('cmp').disabled = true; const keep = D, out = [], st = (m) => $('cmpOut').textContent = m;
+  try { for (const day of CMP_DAYS) { await loadBase(day, st); if (!D.obs) throw new Error('No station data for ' + day + ': ' + D.obsErr); st('Scoring ' + day + '…'); await new Promise(r => setTimeout(r, 30)); out.push(evalFixed()); }
+    window.CMP = out;
+    $('cmpOut').innerHTML = out.map(d => `<h2>${d.day}</h2><table><thead><tr><th>Lead</th>${VN.slice(0, 4).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr><td>+${r.L}</td>${r.skill.slice(0, 4).map(v => `<td>${v.toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('');
+  } catch (e) { st('Could not finish: ' + (e.message || e)); }
+  D = keep; $('go').disabled = $('cmp').disabled = false; draw();
+}
+
 async function getDay(day) { const r = await fetch(`https://ukwx.duckdns.org/lightning/archive/europe/${day}.json`); if (!r.ok) throw new Error('No strike archive for ' + day); return (await r.json()).points || []; }
 async function run() {
   const day = $('day').value; if (!day) return;
-  $('go').disabled = true; const st = (m) => $('status').textContent = m;
+  $('go').disabled = $('cmp').disabled = true; const st = (m) => $('status').textContent = m;
   try {
-    st('Loading strikes…');
-    const t0 = Date.parse(day + 'T00:00:00Z') / 1000, next = new Date((t0 + 86400) * 1000).toISOString().slice(0, 10);
-    const [a, b] = await Promise.all([getDay(day), getDay(next).catch(() => [])]);
-    const NB = 288 + 36, bins = Array.from({ length: NB }, () => []); let n = 0; const pts = [];
-    for (const p of a.concat(b)) { const bi = Math.floor((p.t - t0) / 300); if (bi < 0 || bi >= NB) continue; const k = cellOf(p.lat, p.lon); if (k < 0) continue; bins[bi].push(k); pts.push([p.t, p.lat, p.lon]); n++; }
-    D = { day, t0, bins, pts, issues: [], n };
-    st('Loading the HOCO daily runs…');
-    D.runs = await listRuns((t0 - 12 * 3600) * 1000, (t0 + 86400) * 1000); D.bg = new Map();
-    for (const r of D.runs) { try { D.bg.set(r.id, await rasterRun(r)); } catch (e) { } }
+    await loadBase(day, st); const { t0, n } = D;
     const frames = []; for (let b0 = 9; b0 <= 288; b0 += 3) frames.push((t0 + b0 * 300 - 300) * 1000);
     frames.unshift((t0 + 6 * 300 - 300) * 1000);
     D.radar = await loadRadar(frames, (i, m) => st(`Loading radar frames ${i} of ${m}…`));
@@ -237,7 +313,7 @@ async function run() {
     st(`${day}: ${n.toLocaleString()} strikes, ${rOk} radar frames, ${D.bg.size} HOCO runs, ${D.issues.length} issue times scored.`);
     draw();
   } catch (e) { st(String(e.message || e)); }
-  $('go').disabled = false;
+  $('go').disabled = $('cmp').disabled = false;
 }
 const radarAt = (b0) => ({ now: D.radar.get((D.t0 + b0 * 300 - 300) * 1000), prev: D.radar.get((D.t0 + (b0 - 3) * 300 - 300) * 1000) });
 // the four set-ups compared: [use radar, use background]
@@ -318,7 +394,8 @@ function draw() {
   $('leadInfo').textContent = `Chance of lightning within 10 km between ${hhmm(T + (L - 15) * 60)} and ${hhmm(T + L * 60)}`;
   const strike = footprint(D.bins, b0 - 3, b0), mot = motion(D.bins, b0), R = radarAt(b0), rW = radarWeight(R.now, R.prev);
   const src = Float32Array.from(strike); if (useR) for (let k = 0; k < NCELL; k++) src[k] = Math.max(src[k], sel.rw * rW[k]);
-  const f = spreadField(src, mot, L, sel.spread), fade = Math.exp(-L / sel.tau), B = useB ? background(T, L) : null;
+  const f = spreadField(src, mot, L, sel.spread), fade = Math.exp(-L / sel.tau), B = useB ? background(T, L) : null, OS = useB && $('useO').checked ? obsState(T) : null;
+  if (B && OS) for (let k = 0; k < NCELL; k++) B[k] = Math.min(0.95, B[k] * obsMult(OS.d[k]));
   const P = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) { const e = f[k] * fade; P[k] = B ? 1 - (1 - e) * (1 - B[k] * (1 - fade)) : e; }
   const g = cv.getContext('2d'), img = g.createImageData(NC, NR);
   for (let k = 0; k < NCELL; k++) { const p = Math.min(100, Math.round(P[k] * 100)); img.data.set(LUT.subarray(p * 4, p * 4 + 4), k * 4); }
@@ -332,15 +409,15 @@ function draw() {
   const obs = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5); let on = 0, hit = 0, fc = 0, ok = 0;
   for (let k = 0; k < NCELL; k++) { const p = P[k]; if (obs[k]) { on++; if (p >= 0.3) hit++; } if (p >= 0.3) { fc++; if (obs[k]) ok++; } }
   const spd = Math.hypot(mot.g[0], mot.g[1]) * KM * 4, dir = (Math.atan2(mot.g[0], -mot.g[1]) * 180 / Math.PI + 360) % 360;
-  const run = D.runs.filter(r => r.ms <= T * 1000).at(-1);
-  $('frame').innerHTML = `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.<br>` +
+  const run = runAt(T);
+  $('frame').innerHTML = `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.${OS ? ` ${OS.n} stations, storm fuel on average ${OS.mean >= 0 ? 'above' : 'below'} forecast.` : ''}<br>` +
     (on ? `${Math.round(hit / on * 100)}% of the lightning area fell inside the ≥30% zone. ` : 'No lightning in this slot. ') + (fc ? `${Math.round(ok / fc * 100)}% of the ≥30% zone got lightning.` : '');
 }
-$('go').onclick = run;
+$('go').onclick = run; $('cmp').onclick = compare;
 $('t').oninput = (e) => { sel.ti = +e.target.value; draw(); };
 $('leads').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sel.lead = +b.dataset.l; for (const x of $('leads').children) x.setAttribute('aria-pressed', x === b); draw(); };
 for (const id of ['tau', 'spread', 'rw']) $(id).onchange = (e) => { sel[id] = +e.target.value; draw(); };
-for (const id of ['useR', 'useB', 'showR']) $(id).onchange = draw;
+for (const id of ['useR', 'useB', 'useO', 'showR']) $(id).onchange = draw;
 }
 </script>
 </body>
