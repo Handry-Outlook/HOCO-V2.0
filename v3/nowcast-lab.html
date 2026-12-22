@@ -76,7 +76,7 @@ select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
     <div id="cmpOut" class="muted"></div>
     <h2>Does Hourcast beat the daily map?</h2>
     <p class="muted">Uses your own private Hourcast run for the chosen day, so you need to be signed in on HOCO in this browser. Once loaded, the map uses it as the background.</p>
-    <button id="hcGo">Test my Hourcast run</button>
+    <button id="hcGo">Test my Hourcast run</button> <select id="hcRun" class="hidden" hidden aria-label="Which run"></select>
     <label class="ck" style="margin-top:6px"><input type="checkbox" id="useH" disabled>Show Hourcast as the background</label>
     <div id="hcOut" class="muted"></div>
   </aside>
@@ -300,7 +300,8 @@ async function loadHourcast(day) {
   if (!auth.currentUser) throw new Error('Sign in on HOCO first, then try again.'); const uid = auth.currentUser.uid;
   const q = await C.getDocs(C.query(C.collection(db, 'hoco_requests'), C.where('userId', '==', uid), C.where('type', '==', 'manual')));
   const dd = day.split('-').reverse().join('/'), runs = q.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => (x.startTime || '').startsWith(dd) && x.region === 'England' && x.type === 'manual').sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
-  const run = runs.find(x => x.status === 'completed' && x.stormHour); if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
+  const ok = runs.filter(x => x.status === 'completed' && x.stormHour).sort((a, b) => a.startTime.localeCompare(b.startTime)), run = ok.find(x => x.id === $('hcRun').value) || ok[0];
+  $('hcRun').replaceChildren(...ok.map(x => new Option(`${x.startTime} UTC`, x.id, false, x === run))); $('hcRun').hidden = ok.length < 2; if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
   const rec = (await C.getDoc(C.doc(db, 'users', uid, 'hourcast_runs', run.id))).data(); if (!rec?.windows?.length) throw new Error('That run has no hourly maps.');
   const hc = await Promise.all(rec.windows.map(async w => { const r = await fetch(w.geojsonUrl); if (!r.ok) throw new Error('An hourly map could not be loaded.'); return { a: w.validFrom.toMillis() / 1000, b: w.validTo.toMillis() / 1000, g: pointGrid(await r.json()) }; }));
   return { hc: hc.sort((x, y) => x.a - y.a), info: { start: run.startTime, end: run.endTime, inputs: rec.timingInputs, version: rec.timingVersion } };
@@ -469,7 +470,7 @@ function draw() {
   $('frame').innerHTML = `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${useB && D.hc && $('useH').checked ? 'your Hourcast run' : run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.${OS ? ` ${OS.n} stations, storm fuel on average ${OS.mean >= 0 ? 'above' : 'below'} forecast.` : ''}<br>` +
     (on ? `${Math.round(hit / on * 100)}% of the lightning area fell inside the ≥30% zone. ` : 'No lightning in this slot. ') + (fc ? `${Math.round(ok / fc * 100)}% of the ≥30% zone got lightning.` : '');
 }
-$('go').onclick = run; $('cmp').onclick = compare; $('hcGo').onclick = testHourcast;
+$('go').onclick = run; $('cmp').onclick = compare; $('hcGo').onclick = testHourcast; $('hcRun').onchange = testHourcast;
 $('t').oninput = (e) => { sel.ti = +e.target.value; draw(); };
 $('leads').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sel.lead = +b.dataset.l; for (const x of $('leads').children) x.setAttribute('aria-pressed', x === b); draw(); };
 for (const id of ['tau', 'spread', 'rw']) $(id).onchange = (e) => { sel[id] = +e.target.value; draw(); };
