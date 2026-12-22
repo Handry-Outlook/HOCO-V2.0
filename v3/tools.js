@@ -96,7 +96,14 @@ export function onRuns() {
   });
   T.myToday = X.S.runs.filter(r => r.userId === me && X.created(r) && dateKey(X.created(r)) === dateKey(new Date())).length;
   if (T.pendingOpen && X.S.role) { T.pendingOpen = false; toggle(true); }
-  if (T.wantOpen) { const r = X.S.runs.find(x => x.id === T.wantOpen); if (r && visible(r) && !isPending(r)) { T.wantOpen = null; X.showCustom(r); } }
+  if (T.wantOpen) {
+    const r = X.S.runs.find(x => x.id === T.wantOpen);
+    if (r && visible(r) && !isPending(r)) { T.wantOpen = null; X.showCustom(r); }
+    else if (!r && T.lookedUp !== T.wantOpen + uid()) {   // older than the recent list: read that one run, if this account may see it
+      const id = T.wantOpen; T.lookedUp = id + uid();
+      getDoc(doc(X.db, 'hoco_requests', id)).then(d => { const o = d.exists() && { ...d.data(), id: d.id }; if (T.wantOpen === id && o && visible(o) && !isPending(o)) { T.wantOpen = null; X.showCustom(o); } }).catch(() => {});
+    }
+  }
   if (T.open && (T.tab === 'runs' || T.tab === 'ensemble')) render();
   renderMyRun();
 }
