@@ -337,13 +337,23 @@ async function testHourcast() {
 // Counts are kept in a 2-D histogram of (e, h) in logit space, which is all a logistic fit and a Brier score need.
 const NBIN = 64, LO = -7, HI = 5, lgt = (p) => Math.log(p / (1 - p)), sg = (x) => 1 / (1 + Math.exp(-x));
 const binOf = (p) => p <= 0.0009 ? 0 : Math.max(0, Math.min(NBIN - 1, Math.round((lgt(Math.min(0.9933, p)) - LO) / (HI - LO) * (NBIN - 1)))), xOf = (i) => LO + (HI - LO) * i / (NBIN - 1);
-const LIVE = [['Strikes, 25% widening', 0.25, 0, 0], ['Strikes, 45% widening', 0.45, 0, 0], ['Strikes + radar', 0.45, 0.2, 0], ['Strikes + radar, Hourcast + winds', 0.45, 0.2, 1]];
-function balHist() {   // [live option][lead] -> {n, o}
-  const H = LIVE.map(() => LEADS.map(() => ({ n: new Float64Array(NBIN * NBIN), o: new Float64Array(NBIN * NBIN) }))); D.lastMot = null; const t0 = D.hc[0].a, t1 = D.hc.at(-1).b;
+const LIVE = [['Hourcast as issued', 0, 0], ['checked across England', 1, 0], ['checked locally', 2, 0], ['checked locally, with station winds', 2, 1]];
+// Live check: lightning seen in the last 2 h against what Hourcast expected for those slots. Above 1 = raise it, below 1 = lower it.
+// The prior (2% of area) keeps quiet areas near 1; limits and distances were set before scoring.
+const TR_PRIOR = 0.02, TR_MIN = 0.25, TR_MAX = 2, TR_KM = 80;
+function hcTrust(b0) {
+  D.slots ??= new Map(); const O = new Float32Array(NCELL), E = new Float32Array(NCELL); let n = 0;
+  for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slots.has(b)) D.slots.set(b, [footprint(D.bins, b - 3, b), hcBg(D.t0 + b * 300 - 900, 15)]); const [o, h] = D.slots.get(b); if (!h) continue; n++; for (let k = 0; k < NCELL; k++) { O[k] += o[k]; E[k] += h[k]; } }
+  if (!n) return null; let so = 0, se = 0; for (let k = 0; k < NCELL; k++) { so += O[k]; se += E[k]; }
+  const lim = (x) => Math.max(TR_MIN, Math.min(TR_MAX, x)), all = lim((so / n / NCELL + TR_PRIOR) / (se / n / NCELL + TR_PRIOR)), bo = gauss(O, TR_KM / KM), be = gauss(E, TR_KM / KM), loc = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) loc[k] = lim((bo[k] / n + TR_PRIOR) / (be[k] / n + TR_PRIOR)); return { all, loc };
+}
+function balHist() {   // [option][lead] -> {n, o}
+  const H = LIVE.map(() => LEADS.map(() => ({ n: new Float64Array(NBIN * NBIN), o: new Float64Array(NBIN * NBIN) }))); D.lastMot = null; D.slots = null; const t0 = D.hc[0].a, t1 = D.hc.at(-1).b; D.trustLog = [];
   for (let b0 = 9; b0 <= 288; b0 += 3) { const T = D.t0 + b0 * 300, mot = motion(D.bins, b0); if (T < t0) continue;
-    const strike = footprint(D.bins, b0 - 3, b0), R = radarAt(b0), rW = radarWeight(R.now, R.prev), S = obsState(T), both = Float32Array.from(strike); for (let k = 0; k < NCELL; k++) both[k] = Math.max(both[k], 0.2 * rW[k]);
-    LEADS.forEach((L, li) => { if (T + L * 60 > t1 || b0 + L / 5 > D.bins.length) return; const hc = hcBg(T, L); if (!hc) return; const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), F = [spreadField(strike, mot, L, 0.25), spreadField(strike, mot, L, 0.45), spreadField(both, mot, L, 0.45)];
-      LIVE.forEach((c, ci) => { const f = F[Math.min(ci, 2)], h = H[ci][li]; for (let k = 0; k < NCELL; k++) { const q = binOf(f[k]) * NBIN + binOf(c[3] && S ? hc[k] * convMult(S.conv[k]) : hc[k]); h.n[q]++; if (ob[k]) h.o[q]++; } }); }); }
+    const strike = footprint(D.bins, b0 - 3, b0), S = obsState(T), tr = hcTrust(b0); D.trustLog.push([hhmm(T), tr ? +tr.all.toFixed(2) : null]);
+    LEADS.forEach((L, li) => { if (T + L * 60 > t1 || b0 + L / 5 > D.bins.length) return; const hc = hcBg(T, L); if (!hc) return; const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.45);
+      LIVE.forEach((c, ci) => { const h = H[ci][li]; for (let k = 0; k < NCELL; k++) { let x = hc[k]; if (tr) x *= c[1] === 1 ? tr.all : c[1] === 2 ? tr.loc[k] : 1; if (c[2] && S) x *= convMult(S.conv[k]); const q = binOf(f[k]) * NBIN + binOf(Math.min(0.95, x)); h.n[q]++; if (ob[k]) h.o[q]++; } }); }); }
   return H;
 }
 function fitLogit(hs, use) {   // use: [e?, h?]; Newton steps with a whisper of ridge; slopes kept at 0 or above
@@ -361,14 +371,14 @@ const pOf = (i) => i ? sg(xOf(i)) : 0, ruleOld = (L) => (i, j) => { const f = Ma
 async function findBalance() {
   const keep = D, st = (m) => $('balOut').textContent = m, all = []; for (const b of ['go', 'cmp', 'hcGo', 'balGo']) $(b).disabled = true;
   try { for (const day of CMP_DAYS) { await loadBase(day, st); st('Loading your Hourcast run for ' + day + '…'); $('hcRun').replaceChildren(); const h = await loadHourcast(day); D.hc = h.hc; D.hcInfo = h.info;
-      const fr = [(D.t0 + 1500) * 1000]; for (let b0 = 9; b0 <= 288; b0 += 3) fr.push((D.t0 + b0 * 300 - 300) * 1000); D.radar = await loadRadar(fr, (i, m) => st(`${day}: radar ${i} of ${m}…`)); st('Counting ' + day + '…'); await new Promise(r => setTimeout(r, 30));
-      all.push({ day, info: h.info, H: balHist() }); }
+      st('Counting ' + day + '…'); await new Promise(r => setTimeout(r, 30));
+      all.push({ day, info: h.info, H: balHist(), trust: D.trustLog }); }
     st('Learning…'); const res = LIVE.map((c, ci) => LEADS.map((L, li) => { const hs = all.map(a => a.H[ci][li]);
       const per = hs.map((h, k) => { const tr = hs.filter((_, i) => i !== k), sk = (pf) => { const b = brier(h, pf), m = b.o / b.n; return 1 - b.s / (m * (1 - m) * b.n); }; return { live: sk(ruleNew(fitLogit(tr, [1, 0]))), hour: sk(ruleNew(fitLogit(tr, [0, 1]))), both: sk(ruleNew(fitLogit(tr, [1, 1]))), old: sk(ruleOld(L)) }; });
       return { L, per, w: fitLogit(hs, [1, 1]) }; }));
-    window.BAL = { days: all.map(a => [a.day, a.info.start]), res, H: all.map(a => a.H) };
+    window.BAL = { days: all.map(a => [a.day, a.info.start]), trust: all.map(a => a.trust), res, H: all.map(a => a.H) };
     const avg = (r, k) => r.per.reduce((s, x) => s + x[k], 0) / r.per.length;
-    $('balOut').innerHTML = `<p>Average of the three left-out days, using ${LIVE[1][0].toLowerCase()}.</p><table><thead><tr><th>Lead</th><th>Live only</th><th>Hourcast only</th><th>Fixed blend</th><th>Learned blend</th></tr></thead><tbody>${res[1].map(r => `<tr><td>+${r.L}</td>${['live', 'hour', 'old', 'both'].map(k => `<td>${avg(r, k).toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('balOut').innerHTML = `<p>Average of the three left-out days, with Hourcast ${LIVE[2][0]} against the last 2 hours of strikes.</p><table><thead><tr><th>Lead</th><th>Live only</th><th>Hourcast only</th><th>Fixed blend</th><th>Learned blend</th></tr></thead><tbody>${res[2].map(r => `<tr><td>+${r.L}</td>${['live', 'hour', 'old', 'both'].map(k => `<td>${avg(r, k).toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   } catch (e) { st('Could not finish: ' + (e.message || e)); }
   D = keep; $('hcRun').replaceChildren(); $('hcRun').hidden = true; for (const b of ['go', 'cmp', 'hcGo', 'balGo']) $(b).disabled = false; draw();
 }
