@@ -60,7 +60,7 @@ select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
     <div class="key" id="key"></div>
     <div class="ticks"><span>5%</span><span>20%</span><span>40%</span><span>60%</span><span>90%</span></div>
     <p class="muted"><span class="dot" style="background:#111;border:2px solid #fff;box-shadow:0 0 0 1px #111"></span>strikes that actually happened in that 15 minutes · <span class="dot" style="background:#8a98a5"></span>strikes in the 15 minutes before issue</p>
-    <div class="row"><span class="muted">Storm lifetime τ</span><select id="tau"></select></div>
+    <div class="row"><span class="muted">Storm lifetime</span><select id="tau" aria-label="Storm lifetime"></select><span class="muted">Widening</span><select id="spread" aria-label="Widening"></select></div>
     <h2>This frame</h2>
     <div id="frame" class="muted">–</div>
     <h2>Whole day, by lead time</h2>
@@ -73,7 +73,8 @@ select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
 mapboxgl.accessToken = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
 const BANDS = [[5,'#9fd8c4'],[10,'#66c2a4'],[15,'#b3e05a'],[20,'#fff200'],[30,'#ffb327'],[40,'#ff7f27'],[50,'#ff4127'],[60,'#e0182d'],[70,'#b0186b'],[80,'#8a2bbd'],[90,'#4b1fd1']];
 const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
-const TAUS = [30, 45, 60, 90, 120, 180, 240];
+const TAUS = [45, 60, 90, 120, 180, 240, 360, 600];
+const SPREADS = [0.1, 0.25, 0.45];   // widening: share of the distance travelled
 // ---- grid: square cells in Mercator, about 5 km
 const W = -6.6, E = 2.3, S = 49.7, N = 56.1, DLON = 0.075;
 const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
@@ -86,7 +87,7 @@ const KM = DLON * 111.32 * Math.cos(53 * Math.PI / 180);   // km per cell (about
 const RAD = 10;   // event: lightning within 10 km
 const DISK = []; { const k = Math.ceil(RAD / KM); for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) if (Math.hypot(i, j) * KM <= RAD + 0.01) DISK.push([i, j]); }
 const $ = (id) => document.getElementById(id);
-let D = null, sel = { ti: 0, lead: 60, tau: 60 };
+let D = null, sel = { ti: 0, lead: 60, tau: 60, spread: 0.25 };
 
 function footprint(bins, from, to) {     // cells within RAD of any strike in 5-min bins [from,to)
   const out = new Uint8Array(NCELL);
@@ -126,12 +127,12 @@ function motion(bins, b0) {
   return { g, tile: (r, c) => V[Math.min(tr - 1, (r / TILE) | 0) * tc + Math.min(tc - 1, (c / TILE) | 0)] };
 }
 // forecast field (before fading) for one issue bin and lead
-function spreadField(src, mot, lead) {
+function spreadField(src, mot, lead, kSpread = sel.spread) {
   const moved = new Float32Array(NCELL), n = lead / 15;
   for (let k = 0; k < NCELL; k++) if (src[k]) { const r = (k / NC) | 0, c = k % NC, v = mot.tile(r, c), rr = Math.round(r + v[1] * n), cc = Math.round(c + v[0] * n);
     if (rr >= 0 && rr < NR && cc >= 0 && cc < NC) moved[rr * NC + cc] = 1; }
   const speedKmMin = Math.hypot(mot.g[0], mot.g[1]) * KM / 15;
-  const sigmaKm = 4 + 0.25 * speedKmMin * lead + 0.04 * lead;    // start spread + 25% of travel + slow growth
+  const sigmaKm = 4 + kSpread * speedKmMin * lead + 0.04 * lead;    // start spread + share of travel + slow growth
   return gauss(moved, sigmaKm / KM);
 }
 
@@ -162,7 +163,8 @@ async function run() {
   $('go').disabled = false;
 }
 function score() {
-  const S = LEADS.map(() => ({ n: 0, o: 0, bsP: 0, bs: TAUS.map(() => 0), hit30: 0, obsN: 0, fc30: 0, ok30: 0, pHit: 0, pN: 0 }));
+  const NT = TAUS.length, NS = SPREADS.length, C = NT * NS;
+  const S = LEADS.map(() => ({ n: 0, o: 0, bsP: 0, bs: new Float64Array(C), hit: new Float64Array(C), fc: new Float64Array(C), ok: new Float64Array(C), obsN: 0, pHit: 0, pN: 0 }));
   for (let b0 = 9; b0 <= 288; b0 += 3) {      // issue every 15 min from 00:45
     const nowN = D.bins.slice(b0 - 3, b0).reduce((s, x) => s + x.length, 0);
     let later = 0; for (let b = b0; b < b0 + 36 && b < D.bins.length; b++) later += D.bins[b].length;
@@ -171,30 +173,32 @@ function score() {
     const src = footprint(D.bins, b0 - 3, b0), mot = nowN ? motion(D.bins, b0) : { g: [0, 0], tile: () => [0, 0] };
     LEADS.forEach((L, li) => {
       if (b0 + L / 5 > D.bins.length) return;
-      const obs = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(src, mot, L), s = S[li];
+      const obs = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), s = S[li];
       const fades = TAUS.map(tau => Math.exp(-L / tau));
-      for (let k = 0; k < NCELL; k++) { const o = obs[k], fk = f[k];
-        s.n++; s.o += o; const pe = src[k] - o; s.bsP += pe * pe;
-        for (let q = 0; q < TAUS.length; q++) { const e = fk * fades[q] - o; s.bs[q] += e * e; }
-        const p60 = fk * Math.exp(-L / 60);
-        if (o) { s.obsN++; if (p60 >= 0.3) s.hit30++; if (src[k]) s.pHit++; }
-        if (p60 >= 0.3) { s.fc30++; if (o) s.ok30++; }
-        if (src[k]) s.pN++; }
+      for (let k = 0; k < NCELL; k++) { const o = obs[k]; s.n++; s.o += o; const pe = src[k] - o; s.bsP += pe * pe; if (o) { s.obsN++; if (src[k]) s.pHit++; } if (src[k]) s.pN++; }
+      SPREADS.forEach((ks, si) => { const f = spreadField(src, mot, L, ks);
+        for (let k = 0; k < NCELL; k++) { const o = obs[k], fk = f[k]; if (!fk && !o) continue;
+          for (let q = 0; q < NT; q++) { const p = fk * fades[q], e = p - o, c = si * NT + q; s.bs[c] += e * e; if (p >= 0.3) { s.fc[c]++; if (o) s.ok[c]++; if (o) s.hit[c]++; } } } });
     });
   }
-  D.scores = S;
-  const rows = S.map((s, li) => { const clim = s.o / s.n, bsC = clim * (1 - clim) * s.n;
-    const sk = s.bs.map(x => 1 - x / bsC), bi = sk.indexOf(Math.max(...sk));
-    return { L: LEADS[li], skill60: sk[TAUS.indexOf(60)], best: sk[bi], bestTau: TAUS[bi], persist: 1 - s.bsP / bsC,
-      hit: s.obsN ? s.hit30 / s.obsN : 0, prec: s.fc30 ? s.ok30 / s.fc30 : 0, pHit: s.obsN ? s.pHit / s.obsN : 0, pPrec: s.pN ? s.pHit / s.pN : 0 }; });
-  D.rows = rows;
-  const bar = (v, cls = '') => `<div class="bar ${cls}" style="width:${Math.max(0, Math.min(1, v)) * 100}%"></div>`;
+  D.S = S;
+  // pick the combo with the best total skill across leads (tuned on this day)
+  const clim = S.map(s => { const c = s.o / s.n; return c * (1 - c) * s.n; });
+  let best = 0, bestV = -1e9; for (let c = 0; c < C; c++) { let v = 0; S.forEach((s, li) => v += 1 - s.bs[c] / clim[li]); if (v > bestV) { bestV = v; best = c; } }
+  D.tuned = { tau: TAUS[best % NT], spread: SPREADS[(best / NT) | 0], c: best };
+  D.def = { c: SPREADS.indexOf(0.25) * NT + TAUS.indexOf(60) };
+  sel.tau = D.tuned.tau; sel.spread = D.tuned.spread; $('tau').value = sel.tau; $('spread').value = sel.spread;
   const pc = (v) => Math.round(v * 100) + '%', f2 = (v) => v.toFixed(2);
-  $('scores').innerHTML = `<table><thead><tr><th>Lead</th><th>Nowcast skill (τ 60)</th><th>Stays put</th></tr></thead><tbody>${rows.map(r =>
-    `<tr><td>+${r.L} min</td><td>${f2(r.skill60)}${bar(r.skill60)}</td><td>${f2(r.persist)}${bar(r.persist, 'p')}</td></tr>`).join('')}</tbody></table>
-    <h2>Caught vs false alarms (nowcast ≥30%)</h2>
-    <table><thead><tr><th>Lead</th><th>Lightning caught</th><th>≥30% areas that got it</th><th>Best τ</th></tr></thead><tbody>${rows.map(r =>
-    `<tr><td>+${r.L}</td><td>${pc(r.hit)} <span class="muted">(stays put ${pc(r.pHit)})</span></td><td>${pc(r.prec)} <span class="muted">(${pc(r.pPrec)})</span></td><td>${r.bestTau} min</td></tr>`).join('')}</tbody></table>`;
+  const bar = (v, cls = '') => `<div class="bar ${cls}" style="width:${Math.max(0, Math.min(1, v)) * 100}%"></div>`;
+  const rows = S.map((s, li) => ({ L: LEADS[li], tuned: 1 - s.bs[best] / clim[li], def: 1 - s.bs[D.def.c] / clim[li], persist: 1 - s.bsP / clim[li],
+    hit: s.obsN ? s.hit[best] / s.obsN : 0, prec: s.fc[best] ? s.ok[best] / s.fc[best] : 0, pHit: s.obsN ? s.pHit / s.obsN : 0, pPrec: s.pN ? s.pHit / s.pN : 0 }));
+  D.rows = rows; window.LAB = D;
+  $('scores').innerHTML = `<p class="muted">Tuned on this day: storm lifetime ${D.tuned.tau} min, widening ${Math.round(D.tuned.spread * 100)}% of distance travelled.</p>
+    <table><thead><tr><th>Lead</th><th>Tuned</th><th>Default (60 min, 25%)</th><th>Stays put</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td>+${r.L} min</td><td>${f2(r.tuned)}${bar(r.tuned)}</td><td>${f2(r.def)}${bar(r.def, 'p')}</td><td>${f2(r.persist)}</td></tr>`).join('')}</tbody></table>
+    <h2>Caught vs false alarms (tuned, ≥30%)</h2>
+    <table><thead><tr><th>Lead</th><th>Lightning caught</th><th>≥30% areas that got it</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td>+${r.L}</td><td>${pc(r.hit)} <span class="muted">(stays put ${pc(r.pHit)})</span></td><td>${pc(r.prec)} <span class="muted">(${pc(r.pPrec)})</span></td></tr>`).join('')}</tbody></table>`;
 }
 
 // ---- map
@@ -204,6 +208,7 @@ const LUT = new Uint8ClampedArray(101 * 4); for (let p = 0; p <= 100; p++) { let
 $('key').innerHTML = BANDS.map(([, f]) => `<span style="background:${f}"></span>`).join('');
 $('leads').innerHTML = LEADS.map(L => `<button data-l="${L}" aria-pressed="${L === sel.lead}">+${L >= 60 && L % 60 === 0 ? L / 60 + ' h' : L + ' min'}</button>`).join('');
 $('tau').innerHTML = TAUS.map(t => `<option value="${t}"${t === 60 ? ' selected' : ''}>${t} min</option>`).join('');
+$('spread').innerHTML = SPREADS.map(k => `<option value="${k}"${k === 0.25 ? ' selected' : ''}>${Math.round(k * 100)}%</option>`).join('');
 map.on('load', () => {
   map.addSource('nc', { type: 'canvas', canvas: cv, coordinates: [[W, NORTH], [EAST, NORTH], [EAST, SOUTH], [W, SOUTH]], animate: false });
   map.addLayer({ id: 'nc', type: 'raster', source: 'nc', paint: { 'raster-opacity': 0.85, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } });
@@ -236,6 +241,7 @@ $('go').onclick = run;
 $('t').oninput = (e) => { sel.ti = +e.target.value; draw(); };
 $('leads').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sel.lead = +b.dataset.l; for (const x of $('leads').children) x.setAttribute('aria-pressed', x === b); draw(); };
 $('tau').onchange = (e) => { sel.tau = +e.target.value; draw(); };
+$('spread').onchange = (e) => { sel.spread = +e.target.value; draw(); };
 }
 </script>
 </body>
