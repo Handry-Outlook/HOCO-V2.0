@@ -332,8 +332,8 @@ async function testHourcast() {
 async function loadBase(day, st) {
   $('useH').checked = false; $('useH').disabled = true;
   st('Loading strikes for ' + day + '…');
-  const t0 = Date.parse(day + 'T00:00:00Z') / 1000, next = new Date((t0 + 86400) * 1000).toISOString().slice(0, 10);
-  const [a, b] = await Promise.all([getDay(day), getDay(next).catch(() => [])]);
+  const t0 = Date.parse(day + 'T00:00:00Z') / 1000, prev = new Date((t0 - 86400) * 1000).toISOString().slice(0, 10);
+  const [a, b] = await Promise.all([getDay(prev), getDay(day)]);   // each archive file runs 06:00 to 06:00 UTC
   const NB = 288 + 36, bins = Array.from({ length: NB }, () => []); let n = 0; const pts = [];
   for (const p of a.concat(b)) { const bi = Math.floor((p.t - t0) / 300); if (bi < 0 || bi >= NB) continue; const k = cellOf(p.lat, p.lon); if (k < 0) continue; bins[bi].push(k); pts.push([p.t, p.lat, p.lon]); n++; }
   D = { day, t0, bins, pts, issues: [], n, radar: new Map(), obs: null };
