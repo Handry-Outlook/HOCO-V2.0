@@ -74,6 +74,11 @@ select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
     <p class="muted">Three days, one set of settings for all of them (lifetime 240 min, widening 25%, no radar).</p>
     <button id="cmp">Compare three days</button>
     <div id="cmpOut" class="muted"></div>
+    <h2>Does Hourcast beat the daily map?</h2>
+    <p class="muted">Uses your own private Hourcast run for the chosen day, so you need to be signed in on HOCO in this browser. Once loaded, the map uses it as the background.</p>
+    <button id="hcGo">Test my Hourcast run</button>
+    <label class="ck" style="margin-top:6px"><input type="checkbox" id="useH" disabled>Show Hourcast as the background</label>
+    <div id="hcOut" class="muted"></div>
   </aside>
 </main>
 <script>
@@ -208,7 +213,8 @@ async function rasterRun(run) {
   return out;
 }
 const runAt = (T) => D.runs.filter(r => r.ms + 600000 <= T * 1000).at(-1);   // a run is usable 10 min after its start
-function background(T, L) {   // chance in the slot ending T+L from the latest run issued before T
+function background(T, L) {
+  if (D.hc && $('useH').checked && !D.scoring) return hcBg(T, L);   // chance in the slot ending T+L from the latest run issued before T
   const run = runAt(T); if (!run || !D.bg.get(run.id)) return null;
   const P = D.bg.get(run.id), slot = Math.floor((((T + L * 60 - 450) % 86400) + 86400) % 86400 / 900);
   const f = BG_K * DIURNAL[slot], out = new Float32Array(NCELL);
@@ -273,7 +279,57 @@ function evalFixed() {   // same settings every day; nothing here is tuned
   return { day: D.day, issues, stations: nst / issues, meanD: meanD / issues, runs: D.bg.size, rows: A.map((a, i) => { const c = a.o / a.n, cl = c * (1 - c) * a.n;
     return { L: LEADS[i], skill: [...a.bs].map(b => 1 - b / cl), newLit: a.litN, dLit: a.litM / a.litN, dDry: a.dryM / a.dryN, cLit: a.litC / a.litN * 1e5, cDry: a.dryC / a.dryN * 1e5 }; }) };
 }
+// ---- Hourcast as the background. An hourly chance (20 km) becomes a 15-min, 10 km chance with the same archive
+// ratios as the daily map: 4.4 lit slots per lit day / 2.1 lit hours per lit day = 2.1 of 4 slots. Not tuned here.
+const HC_K = BG_K / 2.1 / 4;
+function pointGrid(g) {   // bilinear from the run's own point lattice; places with no point are below 1%
+  const P = (g.features || []).filter(f => f.geometry?.type === 'Point' && +f.properties?.risk > 0), out = new Float32Array(NCELL); if (P.length < 3) return out;
+  const x0 = -10.234, y0 = 56.578, dx = (5.471 + 10.234) * 7 / 760, dy = (56.578 - 48.788) * 7 / 620, nx = 110, ny = 90, G = new Float32Array(nx * ny);
+  const med = (v) => { const u = v.map(q => ((q % 1) + 1) % 1), c = u.reduce((a, q) => a + Math.cos(2 * Math.PI * q), 0), t = u.reduce((a, q) => a + Math.sin(2 * Math.PI * q), 0); return Math.atan2(t, c) / 2 / Math.PI; };
+  const ox = med(P.map(f => (f.geometry.coordinates[0] - x0) / dx)), oy = med(P.map(f => (y0 - f.geometry.coordinates[1]) / dy));
+  for (const f of P) { const i = Math.round((f.geometry.coordinates[0] - x0) / dx - ox), j = Math.round((y0 - f.geometry.coordinates[1]) / dy - oy); if (i >= 0 && j >= 0 && i < nx && j < ny) G[j * nx + i] = Math.min(1, f.properties.risk / 100); }
+  for (let k = 0; k < NCELL; k++) { const u = (W + (k % NC + 0.5) * DLON - x0) / dx - ox, v = (y0 - latOf(yN - (((k / NC) | 0) + 0.5) * step)) / dy - oy, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) continue;
+    out[k] = (G[j * nx + i] * (1 - a) + G[j * nx + i + 1] * a) * (1 - b) + (G[(j + 1) * nx + i] * (1 - a) + G[(j + 1) * nx + i + 1] * a) * b; }
+  return out;
+}
+const scaled = (A, f) => { const o = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) o[k] = Math.min(0.95, A[k] * f); return o; };
+function hcBg(T, L) { const m = T + L * 60 - 450, w = D.hc.find(x => m >= x.a && m < x.b); return w ? scaled(w.g, HC_K) : null; }
+async function loadHourcast(day) {
+  const V = 'https://www.gstatic.com/firebasejs/10.8.0/firebase-', [A, B, C] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(V + n + '.js')));
+  const app = A.getApps()[0] || A.initializeApp({ apiKey: "AIzaSyA8IYTApDl8vhZENPJXIw48rR_SUhfFPVQ", authDomain: "hoco-3b23e.firebaseapp.com", projectId: "hoco-3b23e", storageBucket: "hoco-3b23e.firebasestorage.app", messagingSenderId: "409513272369", appId: "1:409513272369:web:a857d9b039d53710f8a110" }), auth = B.getAuth(app), db = C.getFirestore(app); await auth.authStateReady();
+  if (!auth.currentUser) throw new Error('Sign in on HOCO first, then try again.'); const uid = auth.currentUser.uid;
+  const q = await C.getDocs(C.query(C.collection(db, 'hoco_requests'), C.where('userId', '==', uid), C.where('forecastProduct', '==', 'timing')));
+  const dd = day.split('-').reverse().join('/'), runs = q.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => (x.startTime || '').startsWith(dd) && x.region === 'England' && x.type === 'manual').sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  const run = runs.find(x => x.status === 'completed'); if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
+  const rec = (await C.getDoc(C.doc(db, 'users', uid, 'hourcast_runs', run.id))).data(); if (!rec?.windows?.length) throw new Error('That run has no hourly maps.');
+  const hc = await Promise.all(rec.windows.map(async w => { const r = await fetch(w.geojsonUrl); if (!r.ok) throw new Error('An hourly map could not be loaded.'); return { a: w.validFrom.toMillis() / 1000, b: w.validTo.toMillis() / 1000, g: pointGrid(await r.json()) }; }));
+  return { hc: hc.sort((x, y) => x.a - y.a), info: { start: run.startTime, end: run.endTime, inputs: rec.timingInputs, version: rec.timingVersion } };
+}
+const HN = ['Strikes only', 'Daily map, summer curve', 'Daily map, flat', 'Daily map from the 01:05 run, summer curve', 'Hourcast', 'Hourcast with its timing removed', 'Hourcast + station winds'];
+async function testHourcast() {
+  const st = (m) => $('hcOut').textContent = m; if (!D) return; for (const b of ['go', 'cmp', 'hcGo']) $(b).disabled = true;
+  try { st('Loading your Hourcast run…'); const h = await loadHourcast(D.day); D.hc = h.hc; D.hcInfo = h.info;
+    st('Loading the daily maps as points…'); D.pg = new Map(); for (const r of D.runs) D.pg.set(r.id, pointGrid(await (await fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(r.path)}?alt=media`)).json()));
+    st('Scoring…'); await new Promise(r => setTimeout(r, 30));
+    const t0 = D.hc[0].a, t1 = D.hc.at(-1).b, avg = new Float32Array(NCELL); for (const w of D.hc) for (let k = 0; k < NCELL; k++) avg[k] += w.g[k] * (w.b - w.a) / (t1 - t0);
+    const slotOf = (s) => Math.floor((((s % 86400) + 86400) % 86400) / 900), dayEnd = D.t0 + 86400 + 21600, first = D.runs.find(r => r.ms / 1000 >= D.t0);
+    const daily = (run, m, curve) => { let tot = 0, n = 0; const from = run.ms / 1000, to = dayEnd; for (let s = from; s < to; s += 900) { tot += DIURNAL[slotOf(s)]; n++; } return scaled(D.pg.get(run.id), BG_K * (curve ? DIURNAL[slotOf(m)] / tot : 1 / n)); };
+    const NV = HN.length, A = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(NV), b0: new Float64Array(NV), po: new Float64Array(NV), pp: new Float64Array(NV), sp: new Float64Array(NV) })); D.lastMot = null; let iss = 0;
+    for (let b0 = 9; b0 <= 288; b0 += 3) { const T = D.t0 + b0 * 300, mot = motion(D.bins, b0); if (T < t0 || !first || T < first.ms / 1000 + 600) continue; const run = runAt(T), strike = footprint(D.bins, b0 - 3, b0), S = obsState(T); iss++;
+      LEADS.forEach((L, li) => { const m = T + L * 60 - 450; if (T + L * 60 > t1 || b0 + L / 5 > D.bins.length) return; const H = hcBg(T, L); if (!H) return;
+        const B = [null, daily(run, m, 1), daily(run, m, 0), daily(first, m, 1), H, scaled(avg, HC_K), S ? H.map((x, k) => Math.min(0.95, x * convMult(S.conv[k]))) : H];
+        const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.25), fade = Math.exp(-L / 240), a = A[li];
+        for (let k = 0; k < NCELL; k++) { const o = ob[k], e = f[k] * fade; a.n++; a.o += o; for (let v = 0; v < NV; v++) { const q = B[v] ? B[v][k] : 0, p = 1 - (1 - e) * (1 - q * (1 - fade)); a.bs[v] += (p - o) ** 2; a.b0[v] += (q - o) ** 2; a.po[v] += q * o; a.pp[v] += q * q; a.sp[v] += q; } } }); }
+    const rows = A.map((a, i) => { const c = a.o / a.n, cl = c * (1 - c) * a.n; return { L: LEADS[i], skill: [...a.bs].map(b => 1 - b / cl), alone: [...a.b0].map(b => 1 - b / cl), aloneScaled: [...a.pp].map((pp, v) => pp ? 1 - (a.o - a.po[v] ** 2 / pp) / cl : 0), ratio: [...a.sp].map(x => x / a.o) }; });
+    window.HC = { issues: iss, info: D.hcInfo, peaks: D.hc.map(w => [new Date(w.a * 1000).toISOString().slice(11, 16), Math.round(100 * w.g.reduce((m, x) => Math.max(m, x), 0)), Math.round(w.g.reduce((x, y) => x + y, 0))]), lit: D.hc.map(w => { let n = 0; const b = (w.a - D.t0) / 300; for (let i = Math.floor(b); i < b + 12; i++) n += (D.bins[i] || []).length; return n; }), firstRun: first?.id, rows };
+    $('hcOut').innerHTML = `<p>Your run from ${new Date(t0 * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${D.hc.length} hourly maps, ${iss} issue times.</p><table><thead><tr><th>Lead</th>${[0, 1, 4, 5].map(i => `<th>${HN[i]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>+${r.L}</td>${[0, 1, 4, 5].map(i => `<td>${r.skill[i].toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('useH').disabled = false; $('useH').checked = true; draw();
+  } catch (e) { st(String(e.message || e)); }
+  for (const b of ['go', 'cmp', 'hcGo']) $(b).disabled = false;
+}
+
 async function loadBase(day, st) {
+  $('useH').checked = false; $('useH').disabled = true;
   st('Loading strikes for ' + day + '…');
   const t0 = Date.parse(day + 'T00:00:00Z') / 1000, next = new Date((t0 + 86400) * 1000).toISOString().slice(0, 10);
   const [a, b] = await Promise.all([getDay(day), getDay(next).catch(() => [])]);
@@ -410,14 +466,14 @@ function draw() {
   for (let k = 0; k < NCELL; k++) { const p = P[k]; if (obs[k]) { on++; if (p >= 0.3) hit++; } if (p >= 0.3) { fc++; if (obs[k]) ok++; } }
   const spd = Math.hypot(mot.g[0], mot.g[1]) * KM * 4, dir = (Math.atan2(mot.g[0], -mot.g[1]) * 180 / Math.PI + 360) % 360;
   const run = runAt(T);
-  $('frame').innerHTML = `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.${OS ? ` ${OS.n} stations, storm fuel on average ${OS.mean >= 0 ? 'above' : 'below'} forecast.` : ''}<br>` +
+  $('frame').innerHTML = `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${useB && D.hc && $('useH').checked ? 'your Hourcast run' : run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.${OS ? ` ${OS.n} stations, storm fuel on average ${OS.mean >= 0 ? 'above' : 'below'} forecast.` : ''}<br>` +
     (on ? `${Math.round(hit / on * 100)}% of the lightning area fell inside the ≥30% zone. ` : 'No lightning in this slot. ') + (fc ? `${Math.round(ok / fc * 100)}% of the ≥30% zone got lightning.` : '');
 }
-$('go').onclick = run; $('cmp').onclick = compare;
+$('go').onclick = run; $('cmp').onclick = compare; $('hcGo').onclick = testHourcast;
 $('t').oninput = (e) => { sel.ti = +e.target.value; draw(); };
 $('leads').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sel.lead = +b.dataset.l; for (const x of $('leads').children) x.setAttribute('aria-pressed', x === b); draw(); };
 for (const id of ['tau', 'spread', 'rw']) $(id).onchange = (e) => { sel[id] = +e.target.value; draw(); };
-for (const id of ['useR', 'useB', 'useO', 'showR']) $(id).onchange = draw;
+for (const id of ['useR', 'useB', 'useO', 'showR', 'useH']) $(id).onchange = draw;
 }
 </script>
 </body>
