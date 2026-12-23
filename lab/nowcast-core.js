@@ -5,6 +5,8 @@ export const REGIONS = {
   England: { W: -6.6, E: 2.3, S: 49.7, N: 56.1, x0: -10.234, y0: 56.578, dx: 15.705 * 7 / 760, dy: 7.79 * 7 / 620, nx: 112, ny: 92 },
   Scotland: { W: -9.2, E: 0.1, S: 55.4, N: 60.4, x0: -9.4481, y0: 60, dx: 6.5267 / 75, dy: 4.0575 / 88, nx: 112, ny: 92 },
 };
+// regions without Hourcast's fixed layout work it out from the points. src: whose HOCO runs to use.
+Object.assign(REGIONS, { Ireland: { ...REGIONS.England, W: -11.1, E: -5.2, S: 51.1, N: 55.6, src: 'England' }, France: { W: -5.4, E: 9.8, S: 41.2, N: 51.3 }, Germany: { W: 5.4, E: 15.5, S: 47, N: 55.2 }, Poland: { W: 13.8, E: 24.6, S: 48.8, N: 55.1 }, Baltics: { W: 20.2, E: 28.6, S: 53.7, N: 59.9 } });
 export const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
 export const NF = 15;   // inputs: strikes upstream -> [1, live, Hourcast, core, growth, trend, rate, past, top, hold, born]; none -> [1, Hourcast, core, wet, growth, far, past, core x Hourcast, top, hold, born]; then both: satellite flashes, how many, cloud top cooling, cloud top cold
 export const R2D = 180 / Math.PI; const BASE = 0.075, RAD = 10;
@@ -12,11 +14,11 @@ const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat / R2D / 2)), latOf = (y)
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, pad = (n) => String(n).padStart(2, '0');
 export const lgt = (p) => { p = clip(p, 0.0009, 0.9933); return Math.log(p / (1 - p)); }, sg = (x) => 1 / (1 + Math.exp(-x));
 
-export function makeGrid(region, fine = 1) {   // fine: 1 = ~5 km cells, 2 = ~2.5 km
+export function makeGrid(region, fine = 1, rad = RAD) {   // fine: 1 = ~5 km cells, 2 = ~2.5 km
   const DLON = BASE / fine, STEP = DLON / R2D;
-  const R = REGIONS[region], { W, E, S, N } = R, yN = my(N), NC = fine * Math.ceil((E - W) / BASE), NR = fine * Math.ceil((yN - my(S)) / (BASE / R2D)), n = NC * NR;
-  const mid = (S + N) / 2, KM = DLON * 111.32 * Math.cos(mid / R2D), DISK = [], q = Math.ceil(RAD / KM);
-  for (let i = -q; i <= q; i++) for (let j = -q; j <= q; j++) if (Math.hypot(i, j) * KM <= RAD + 0.01) DISK.push([i, j]);
+  const R = typeof region === 'string' ? REGIONS[region] : region, { W, E, S, N } = R, yN = my(N), NC = fine * Math.ceil((E - W) / BASE), NR = fine * Math.ceil((yN - my(S)) / (BASE / R2D)), n = NC * NR;
+  const mid = (S + N) / 2, KM = DLON * 111.32 * Math.cos(mid / R2D), DISK = [], q = Math.ceil(rad / KM);
+  for (let i = -q; i <= q; i++) for (let j = -q; j <= q; j++) if (Math.hypot(i, j) * KM <= rad + 0.01) DISK.push([i, j]);
   const G = { region, R, W, yN, DLON, STEP, fine, NC, NR, n, KM, north: latOf(yN), south: latOf(yN - NR * STEP), east: W + NC * DLON };
   G.cell = (lat, lon) => { const c = Math.floor((lon - W) / DLON), r = Math.floor((yN - my(lat)) / STEP); return c < 0 || c >= NC || r < 0 || r >= NR ? -1 : r * NC + c; };
   G.lat = (r) => latOf(yN - (r + 0.5) * STEP); G.lon = (c) => W + (c + 0.5) * DLON;
@@ -83,7 +85,8 @@ export function carry(G, F, mot, min) { const { NC, NR, n } = G, o = new Float32
 // ---- Hourcast on this grid. 20 km hourly chance -> 10 km, 15-minute chance (same archive ratio as before)
 export const HC_K = 4.4 / 2.1 / 4;
 export function hourGrid(G, pts) {   // pts: [lon, lat, risk %]
-  const { x0, y0, dx, dy, nx, ny } = G.R, o = new Float32Array(G.n); if (pts.length < 3) return o; const L = new Float32Array(nx * ny);
+  const o = new Float32Array(G.n); if (pts.length < 3) return o; let { x0, y0, dx, dy, nx, ny } = G.R;
+  if (!dx) { const gap = (i) => { const v = [...new Set(pts.map(p => +p[i].toFixed(3)))].sort((a, b) => a - b), d = v.slice(1).map((x, j) => x - v[j]).filter(x => x > 0.02).sort((a, b) => a - b); return d[d.length >> 1] || 0.15; }; dx = gap(0); dy = gap(1); x0 = Math.min(...pts.map(p => p[0])) - 2 * dx; y0 = Math.max(...pts.map(p => p[1])) + 2 * dy; nx = Math.round((Math.max(...pts.map(p => p[0])) - x0) / dx) + 4; ny = Math.round((y0 - Math.min(...pts.map(p => p[1]))) / dy) + 4; } const L = new Float32Array(nx * ny);
   const ph = (v) => { let a = 0, b = 0; for (const q of v) { a += Math.cos(2 * Math.PI * q); b += Math.sin(2 * Math.PI * q); } return Math.atan2(b, a) / 2 / Math.PI; }, ox = ph(pts.map(p => (p[0] - x0) / dx)), oy = ph(pts.map(p => (y0 - p[1]) / dy));
   for (const p of pts) { const i = Math.round((p[0] - x0) / dx - ox), j = Math.round((y0 - p[1]) / dy - oy); if (i >= 0 && j >= 0 && i < nx && j < ny) L[j * nx + i] = Math.min(1, p[2] / 100); }
   for (let k = 0; k < G.n; k++) { const u = (G.lon(k % G.NC) - x0) / dx - ox, v = (y0 - G.lat((k / G.NC) | 0)) / dy - oy, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) continue; const q = j * nx + i;
