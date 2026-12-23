@@ -1267,6 +1267,7 @@ body.nowcast-on .nowinfo{display:block;font-size:13px;line-height:1.45;color:var
   .topbar .type{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}.topbar .type::-webkit-scrollbar{display:none}.topbar .type button{flex:none}
   .topbar #nowcastMode{font-size:12px;padding:0 6px}
   body.timing-active.nowcast-on #dock,body.timing-active.nowcast-on.obs-on #dock{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"now date" "timing timing"}
+  body.nowcast-on.obs-on .dock .nowlabel{display:flex}.nc-sv{width:22px;height:22px}.nc-sv svg{width:14px;height:14px}
   .nowrow{grid-area:now}#nowPeriods{grid-area:timing;min-height:34px;gap:7px;padding:3px 4px}
   .nowrow .daytab{height:36px;padding:0 11px}.nowlabel{min-width:50px}#nowPeriods label{display:none}
 }
