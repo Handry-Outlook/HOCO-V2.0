@@ -2,11 +2,20 @@
 // Hourcast says where storms are plausible; live strikes and radar say what is happening. Everything is a chance
 // of lightning within 10 km in one 15-minute slot, on square ~5 km cells.
 export const REGIONS = {
-  England: { W: -6.6, E: 2.3, S: 49.7, N: 56.1, x0: -10.234, y0: 56.578, dx: 15.705 * 7 / 760, dy: 7.79 * 7 / 620, nx: 112, ny: 92 },
-  Scotland: { W: -9.2, E: 0.1, S: 55.4, N: 60.4, x0: -9.4481, y0: 60, dx: 6.5267 / 75, dy: 4.0575 / 88, nx: 112, ny: 92 },
+  England: { W: -10.234, E: 5.471, S: 48.788, N: 56.578, x0: -10.234, y0: 56.578, dx: 15.705 * 7 / 760, dy: 7.79 * 7 / 620, nx: 112, ny: 92 },
+  Scotland: { W: -9.4482, E: 0, S: 55.9161, N: 60, x0: -9.4481, y0: 60, dx: 6.5267 / 75, dy: 4.0575 / 88, nx: 112, ny: 92 },
 };
-// regions without Hourcast's fixed layout work it out from the points. src: whose HOCO runs to use.
-Object.assign(REGIONS, { Ireland: { ...REGIONS.England, W: -11.1, E: -5.2, S: 51.1, N: 55.6, src: 'England' }, France: { W: -5.4, E: 9.8, S: 41.2, N: 51.3 }, Germany: { W: 5.4, E: 15.5, S: 47, N: 55.2 }, Poland: { W: 13.8, E: 24.6, S: 48.8, N: 55.1 }, Baltics: { W: 20.2, E: 28.6, S: 53.7, N: 59.9 } });
+// Previous tighter England box used by legacy clutter.json and demo .bin archive grids (remapped by lat/lon).
+export const LEGACY_ENGLAND = { W: -6.6, E: 2.3, S: 49.7, N: 56.1 };
+// All HOCO region boxes match index.html so contours never cut off inside the dotted region boundary.
+// Ireland is kept for backwards compatibility with nowcast-lab.html (England now covers Ireland natively).
+Object.assign(REGIONS, {
+  Ireland: { ...REGIONS.England, W: -11.1, E: -5.2, S: 51.1, N: 55.6, src: 'England' },
+  France: { W: -7.0322, E: 13.0095, S: 39.9218, N: 52.0203 },
+  Germany: { W: 0.9558, E: 16.9409, S: 46.9809, N: 55.8567 },
+  Poland: { W: 11.7142, E: 27.1252, S: 47.9787, N: 55.4243 },
+  Baltics: { W: 11.6949, E: 36.4801, S: 52.7695, N: 63.4481 },
+});
 export const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
 export const NF = 17;   // inputs: strikes upstream -> [1, live, Hourcast, core, growth, trend, rate, past, top, hold, born]; none -> [1, Hourcast, core, wet, growth, far, past, core x Hourcast, top, hold, born]; then both: satellite flashes, how many, cloud top cooling, cloud top cold, flashes over a strong core, fast cooling over a strong core
 export const R2D = 180 / Math.PI; const BASE = 0.075, RAD = 10;
@@ -164,3 +173,84 @@ export function hourRadar(D, S) { const { G } = D, n = G.n, fr = (m) => echo(D, 
 export function hourInputs(G, any, hc, R, S, s) { const near = G.blur(any, 8), wide = G.blur(any, 22), a = new Float32Array(G.n), b = new Float32Array(G.n), c = new Float32Array(G.n), lone = new Float32Array(G.n), sg = 5 + 0.12 * (s + 30), mv = (F) => carry(G, G.blur(F, sg), S.mot, s + 30 + S.lag - 7.5); const top = mv(R.top); for (let k = 0; k < G.n; k++) { a[k] = lo4(near[k]); b[k] = lo4(wide[k]); c[k] = lo4(hc[k]); lone[k] = Math.sqrt(top[k]) * clip((-2 - a[k]) / 3, 0, 1); } const sv = (F, age) => carry(G, G.blur(G.dilate(F), sg), S.mot, s + 30 + age - 7.5); const fl = sv(S.flash, S.liAge), co = sv(S.cool, S.irAge), both = new Float32Array(G.n); for (let k = 0; k < G.n; k++) both[k] = Math.sqrt(top[k] * Math.max(fl[k], co[k])) * clip((-2 - a[k]) / 3, 0, 1); return [a, b, c, top, lone, mv(R.grow), fl, both]; }
 // lone: a strong core with no lightning near it yet. h: [base, near, wide, Hourcast, top, lone, growth, satellite flashes, a lone core with flashes or fast cooling above it, self-check]
 export function hourMap(G, X, r, h) { const o = new Float32Array(G.n), z0 = h[0] + h[9] * r; for (let k = 0; k < G.n; k++) { let z = z0; for (let j = 0; j < 8; j++) z += h[j + 1] * X[j][k]; o[k] = sg(z); } return o; }
+
+// ---- calibrated 15-minute slots aligned to the hourly (20 km) maps, plus multi-duration frame builder (15/30/60/120/180 min)
+// Each 15-min slot uses hazard λ = -ln(1 - p), scaled smoothly so every 4-slot sum reproduces the calibrated hourly map.
+export const DURATIONS = [15, 30, 60, 120, 180];
+const hazOf = (p) => -Math.log(Math.max(1e-6, 1 - clip(p, 0, 0.999)));
+export function calibrateSlots15(G, raw15, hourly250) {
+  const n = G.n, M = 12, raw = new Array(M);
+  for (let i = 0; i < M; i++) {
+    const src = raw15[i];
+    if (!src) return null;
+    raw[i] = Float32Array.from(src, hazOf);
+  }
+  // Upsample/resample if hourly250 is on a finer grid (G2 = 2x).
+  const isFiner = hourly250[0] && hourly250[0].length === n * 4;
+  const hAt = (hi, k) => {
+    const arr = hourly250[hi];
+    if (!arr) return 0;
+    if (!isFiner) return arr[k] / 250;
+    const NC = G.NC, r = (k / NC) | 0, c = k % NC, nc2 = NC * 2, q = r * 2 * nc2 + c * 2;
+    return (arr[q] + arr[q + 1] + arr[q + nc2] + arr[q + nc2 + 1]) / (4 * 250);
+  };
+  // Compute scale factor at each hourly anchor (starts 0..8 -> slot i..i+3), then average across covering anchors per slot.
+  const acc = new Float32Array(M * n), cnt = new Uint8Array(M);
+  const slotHaz = Array.from({ length: M }, () => new Float32Array(n));
+  const slotCnt = new Uint8Array(M);
+  for (let hi = 0; hi < 9; hi++) {
+    if (!hourly250[hi]) continue;
+    for (let k = 0; k < n; k++) {
+      let sum = 0;
+      for (let j = 0; j < 4; j++) sum += raw[hi + j][k];
+      const target = hazOf(hAt(hi, k));
+      for (let j = 0; j < 4; j++) {
+        const s = hi + j;
+        const share = sum > 1e-6 ? raw[s][k] / sum : 0.25;
+        slotHaz[s][k] += target * share;
+      }
+    }
+    for (let j = 0; j < 4; j++) slotCnt[hi + j]++;
+  }
+  for (let s = 0; s < M; s++) {
+    const c = slotCnt[s] || 1, out = slotHaz[s];
+    for (let k = 0; k < n; k++) out[k] /= c;
+  }
+  // Return Uint8Array (0..250) probabilities for each 15-min slot on grid G.
+  void acc; void cnt;
+  return slotHaz.map(h => {
+    const o = new Uint8Array(n);
+    for (let k = 0; k < n; k++) o[k] = Math.round(250 * clip(1 - Math.exp(-h[k]), 0, 1));
+    return o;
+  });
+}
+
+// Build duration-specific probability grids (0..250) from hourly (for 60 min) or slots15 (for 15/30/120/180 min).
+export function durationGrids(hourly, slots15, durMin = 60) {
+  const dur = DURATIONS.includes(durMin) ? durMin : 60;
+  if (dur === 60 || !slots15?.length) {
+    const frames = hourly || [];
+    return { dur: 60, starts: frames.map((_, i) => i * 15), grids: frames };
+  }
+  const k = dur / 15, n = slots15[0].length, count = Math.max(1, slots15.length - k + 1);
+  // Damp hazard accumulation slightly for longer multi-hour windows so persistence doesn't over-saturate.
+  const dampExp = k > 4 ? (k / 4) ** -0.18 : 1;
+  const starts = [], grids = [];
+  for (let i = 0; i < count; i++) {
+    // For 120m use 30-min stride if matching slots exist, else 15-min stride keeps slider smooth (180m has 1 frame).
+    starts.push(i * 15);
+    const o = new Uint8Array(n);
+    if (k === 1) {
+      o.set(slots15[i]);
+    } else {
+      for (let idx = 0; idx < n; idx++) {
+        let sumH = 0;
+        for (let j = 0; j < k; j++) sumH += hazOf(slots15[i + j][idx] / 250);
+        const effH = k > 4 ? sumH * dampExp : sumH;
+        o[idx] = Math.round(250 * clip(1 - Math.exp(-effH), 0, 1));
+      }
+    }
+    grids.push(o);
+  }
+  return { dur, starts, grids };
+}

@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=19';
-import { severe } from './nowcast-severe.js?v=19';
-import { flashes } from './nowcast-sat.js?v=19';
+import * as N from './nowcast-core.js?v=20';
+import { severe } from './nowcast-severe.js?v=20';
+import { flashes } from './nowcast-sat.js?v=20';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -12,10 +12,10 @@ const again = async (u, o) => { for (let i = 0; ; i++) try { return await fetch(
 // UK and Ireland days up to 21 Dec 2026 are kept here as small files; anything else comes from the full European file
 let small = null; async function dayUK(d) { small ??= fetch('data/nowcast/strikes/index.json').then(r => r.json()).then(j => j.days).catch(() => ({})); const n = (await small)[d]; if (n == null) return null; if (!n) return []; const r = await again(`data/nowcast/strikes/${d}.bin`); if (!r.ok) return null; const b = new DataView(await r.arrayBuffer()), t0 = Date.parse(d + 'T06:00Z') / 1000, u = (i) => b.getUint16(i * 2, true); return Array.from({ length: n }, (_, i) => ({ t: t0 + 2 * u(i), lon: u(n + i) / 65535 * 18 - 11.5, lat: u(2 * n + i) / 65535 * 13 + 48 })); }
 let uk = true; async function dayStrikes(d, live) {
-  if (!live && uk) { const k = 'uk' + d; if (!strikes.has(k)) { const p = await dayUK(d).catch(() => null); if (p) keep(strikes, k, { p }, 6); } if (strikes.has(k)) return strikes.get(k); }   // archive files run 06:00 to 06:00 UTC; only the UK part is kept
+  if (!live && uk) { const k = 'uk' + d; if (!strikes.has(k)) { const p = await dayUK(d).catch(() => null); if (p) keep(strikes, k, { p, src: 'UK archive' }, 6); } if (strikes.has(k)) return strikes.get(k); }   // archive files run 06:00 to 06:00 UTC; only the UK part is kept
   const c = strikes.get(d); if (c && (!live || Date.now() - c.at < 45000)) return c;
   const r = await again(live ? UKWX + '/europe' : `${UKWX}/archive/europe/${d}.json`, live ? { cache: 'no-cache' } : {}); if (!r.ok) throw Error('No lightning data for this time.');
-  const j = await r.json(), p = []; for (const q of j.points || []) if (q.lon > -12 && q.lon < 29.5 && q.lat > 40.5 && q.lat < 61.5) p.push(q); return keep(strikes, d, { p, at: Date.now(), to: Date.parse(j.fetched_at) / 1000 }, 3); }
+  const j = await r.json(), p = []; for (const q of j.points || []) if (q.lon > -12 && q.lon < 29.5 && q.lat > 40.5 && q.lat < 61.5) p.push(q); return keep(strikes, d, { p, at: Date.now(), to: Date.parse(j.fetched_at) / 1000, src: live ? 'UKWX Europe (live)' : 'UKWX Europe (archive)' }, 3); }
 async function frame(region, fine, ms, live) { const k = region + fine + ms; if (frames.has(k)) return frames.get(k); const G = grid(region, fine); let z = await N.radarFrame(G, ms, live); if (!z && live) z = await N.radarFrame(G, ms, false); return z ? keep(frames, k, z, 40) : null; }
 
 // ---- Hourcast: stored maps for the demo storms, else the automatic runs issued by then, else the daily map with a typical daily cycle
@@ -32,29 +32,48 @@ const outlines = new Map(); async function outline(hc, T) { const m = hc.find(w 
   const inR = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; }; return (la, lo) => P.some(p => inR(p[0], lo, la) && !p.slice(1).some(h => inR(h, lo, la))); }
 // the hours of one Hourcast run, from its public list
 const runs = new Map(); async function runHours(id) { if (!runs.has(id)) { const d = await (await again(`${FS}/system_stats/storm_timing_run_${encodeURIComponent(id)}`)).json(), f = d.fields; keep(runs, id, f && { id, region: val(f.region), issued: Date.parse(val(f.issuedAt)) / 1000 || null, windows: (f.windows?.arrayValue?.values || []).map(x => x.mapValue.fields).map(x => ({ a: Date.parse(val(x.validFrom)) / 1000, b: Date.parse(val(x.validTo)) / 1000, u: val(x.geojsonUrl), sv: val(x.severity?.mapValue?.fields?.geojsonUrl) })).filter(x => x.b > x.a && x.u).sort((x, y) => x.a - y.a) }, 8); } return runs.get(id); }
-// the Hourcast that was open on the map when Nowcast was chosen, if it covers this time
-async function opened(base, region, G, T) { if (!base || base.region !== region || !base.windows.some(x => T + 1800 >= x.a && T + 1800 < x.b)) return null; const hc = (await Promise.all(base.windows.filter(x => x.b > T - 7200 && x.a < T + 10800).map(async x => { const p = await pts(x.u).catch(() => null), hrs = (x.b - x.a) / 3600, k = hrs > 1 ? hrs ** -0.8 : 1; if (!p) return null; const g = N.hourGrid(G, p); return { a: x.a, b: x.b, i: 0, sv: x.sv, g: k < 1 ? g.map(v => v * k) : g }; }))).filter(Boolean);
-  return hc.some(x => T + 1800 >= x.a && T + 1800 < x.b) ? { hc, src: 'Hourcast', note: `the run you had open${base.issued ? `, issued ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(base.issued * 1000)}` : ''}` } : null; }
+// the Hourcast that was open on the map (or chosen by the user) when Nowcast was opened, if it covers this time
+async function opened(base, region, G, T) { if (!base || !base.windows?.length || base.region !== region || !base.windows.some(x => T + 1800 >= x.a && T + 1800 < x.b)) return null; const hc = (await Promise.all(base.windows.filter(x => x.b > T - 7200 && x.a < T + 10800).map(async x => { const p = await pts(x.u).catch(() => null), hrs = (x.b - x.a) / 3600, k = hrs > 1 ? hrs ** -0.8 : 1; if (!p) return null; const g = N.hourGrid(G, p); return { a: x.a, b: x.b, i: 0, sv: x.sv, g: k < 1 ? g.map(v => v * k) : g }; }))).filter(Boolean);
+  const when = base.issued ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(base.issued * 1000) : null;
+  const kind = base.manual ? 'Manual Hourcast' : 'Hourcast';
+  return hc.some(x => T + 1800 >= x.a && T + 1800 < x.b) ? { hc, src: kind, note: `${base.label || (base.manual ? 'your linked manual Hourcast run' : 'the run you had open')}${when ? `, issued ${when}` : ''}`, id: base.id || null, issued: base.issued || null, manual: !!base.manual } : null; }
+// Resample a legacy England demo .bin frame (nc x nr on LEGACY_ENGLAND) onto the unified HOCO England grid G.
+function resampleLegacy(src, d, G, fillVal) {
+  const L = N.LEGACY_ENGLAND, my = (l) => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
+  const yN = my(L.N), yS = my(L.S), dx = (L.E - L.W) / d.nc, dy = (yN - yS) / d.nr, out = new Float32Array(G.n);
+  for (let r = 0; r < G.NR; r++) {
+    const la = G.lat(r), y = my(la), fr = (yN - y) / dy - 0.5;
+    for (let c = 0; c < G.NC; c++) {
+      const lo = G.lon(c), fc = (lo - L.W) / dx - 0.5, k = r * G.NC + c;
+      if (fr < 0 || fc < 0 || fr >= d.nr - 1 || fc >= d.nc - 1) { out[k] = fillVal; continue; }
+      const r0 = fr | 0, c0 = fc | 0, a = fr - r0, b = fc - c0, q = r0 * d.nc + c0;
+      out[k] = (src[q] * (1 - b) + src[q + 1] * b) * (1 - a) + (src[q + d.nc] * (1 - b) + src[q + d.nc + 1] * b) * a;
+    }
+  }
+  return out;
+}
 async function hourcast(region, G, T, base) {
   const own = region; region = N.REGIONS[region].src || region; const mine = await opened(base, region, G, T).catch(() => null); if (mine) return mine;
+  // Check Firestore automatic Hourcast runs first (or fall back to demo archive for the 7 showcase days).
   demos ??= await (await fetch('data/nowcast/index.json')).json(); const d = own === region && demos.find(x => x.region === region && T >= x.a + 7200 && T <= x.b - 1800);
-  if (d) { const k = 'demo' + d.id; if (!hours.has(k)) { const b = new Uint8Array(await new Response((await fetch(`data/nowcast/${d.id}.bin`)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), nw = b.length / (d.nc * d.nr), hc = []; const half = { NC: d.nc, NR: d.nr }; for (let i = 0; i < nw; i++) { const p = new Float32Array(d.nc * d.nr); for (let q = 0; q < p.length; q++) p[q] = b[i * p.length + q] / 250; hc.push({ a: d.a + i * 3600, b: d.a + (i + 1) * 3600, i: 0, g: N.upsample(p, half, { ...G, fine: 2 }) }); } keep(hours, k, hc, 60); }
-    return { hc: hours.get(k), src: 'Hourcast', note: 'made from data before the storm' }; }
+  if (d) { const k = 'demo2-' + d.id + '-' + G.NC + 'x' + G.NR; if (!hours.has(k)) { const b = new Uint8Array(await new Response((await fetch(`data/nowcast/${d.id}.bin`)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), nw = b.length / (d.nc * d.nr), hc = [];
+      for (let i = 0; i < nw; i++) { const p = new Float32Array(d.nc * d.nr); for (let q = 0; q < p.length; q++) p[q] = b[i * p.length + q] / 250; const a = d.a + i * 3600; const flr = 0.02 * 24 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()]; hc.push({ a, b: a + 3600, i: 0, g: resampleLegacy(p, d, G, flr) }); } keep(hours, k, hc, 60); }
+    return { hc: hours.get(k), src: 'Hourcast', note: 'saved archive demo (England core; diurnal outside legacy box)', id: `demo-${d.id}`, issued: d.a, manual: false }; }
   const R = (await query(Math.round((T - 30 * 3600) * 1000), Math.round(T * 1000))).filter(r => r.region === region && r.i <= T && (!r.st || r.st === 'completed'));
   const H = R.filter(r => r.hour && r.day !== '2').sort((a, b) => b.i - a.i || a.day - b.day), hc = [], need = [T - 7200, T + 3 * 3600], cover = new Set(); let first = null;
   for (const r of H) { if (need[0] >= r.i && first && cover.size >= 5) break; const doc = await (await again(`${FS}/system_stats/storm_timing_run_${r.id}`)).json(), w = (doc.fields?.windows?.arrayValue?.values || []).map(x => x.mapValue.fields).map(f => ({ a: Date.parse(val(f.validFrom)) / 1000, b: Date.parse(val(f.validTo)) / 1000, u: val(f.geojsonUrl), sv: val(f.severity?.mapValue?.fields?.geojsonUrl) })).filter(x => x.b > need[0] && x.a < need[1] && x.b - x.a <= 7200);
     for (const x of w) { const h = Math.floor(x.a / 3600); if (cover.has(h)) continue; const p = await pts(x.u); if (!p) continue; cover.add(h); first ??= r; hc.push({ a: x.a, b: x.b, i: 0, sv: x.sv, g: N.hourGrid(G, p) }); } if (cover.size >= 6) break; }
-  if (hc.some(w => T + 1800 >= w.a && T + 1800 < w.b)) return { hc, src: 'Hourcast', note: `issued ${iso(first.i - 900).slice(11, 16)} UTC` };
+  if (hc.some(w => T + 1800 >= w.a && T + 1800 < w.b)) return { hc, src: 'Hourcast', note: `issued ${iso(first.i - 900).slice(11, 16)} UTC`, id: first?.id || null, issued: first ? first.i - 900 : null, manual: false };
   const D = R.filter(r => r.day === '0').sort((a, b) => b.i - a.i)[0]; if (!D) return flat(G, T);
   const p = await pts(ST + encodeURIComponent(D.path) + '?alt=media'); if (!p) return flat(G, T); const day = N.hourGrid(G, p), t0 = Math.floor(T / 3600) * 3600 - 7200;
-  return { hc: Array.from({ length: 7 }, (_, i) => { const f = 4.4 * DIURNAL[new Date((t0 + i * 3600) * 1000).getUTCHours()] / N.HC_K; return { a: t0 + i * 3600, b: t0 + (i + 1) * 3600, i: 0, g: day.map(x => Math.min(0.95, x * f)) }; }), src: 'Daily map', note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used' }; }
+  return { hc: Array.from({ length: 7 }, (_, i) => { const f = 4.4 * DIURNAL[new Date((t0 + i * 3600) * 1000).getUTCHours()] / N.HC_K; return { a: t0 + i * 3600, b: t0 + (i + 1) * 3600, i: 0, g: day.map(x => Math.min(0.95, x * f)) }; }), src: 'Daily map', note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used', id: D?.id || null, issued: D ? D.i - 900 : null, manual: false }; }
 
 const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
 onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; try {
-  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=19`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
-  let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
-  else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=19`)).json())); for (const g in c) if (N.REGIONS[g]) { const targetG = grid(g), m = new Uint8Array(targetG.n); if (g === 'England') { const oldG = N.makeGrid(N.LEGACY_ENGLAND, 1); for (const k of c[g]) { const nk = targetG.cell(oldG.lat((k / oldG.NC) | 0), oldG.lon(k % oldG.NC)); if (nk >= 0) m[nk] = 1; } } else { for (const k of c[g]) if (k >= 0 && k < m.length) m[k] = 1; } for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
+  let T, P = [], strikeSrcs = new Set(); if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; if (c.src) strikeSrcs.add(c.src); const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) { const c2 = await dayStrikes(iso(st - 86400).slice(0, 10)); P = P.concat(c2.p); if (c2.src) strikeSrcs.add(c2.src); } }
+  else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) { const cs = now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10)); P = P.concat(cs.p); if (cs.src) strikeSrcs.add(cs.src); } }
   if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
   if (live) { for (lag = 5; lag <= 30; lag += 5) if (await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
   const D = { G, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
@@ -68,11 +87,23 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   tm.base = Math.round(performance.now() - c); c = performance.now(); const sure = F.map((f, i) => f && N.certainty(f, G, LE[i])), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(N.hcStep(D, T + L * 60 - 450, T)?.g)), hcHour = N.STARTS.map(s => show(N.hcStep(D, T + s * 60 + 1799, T)?.g));
+  const cal15 = N.calibrateSlots15(G, out, hourly);
+  const slots15 = cal15 ? cal15.map(p => Uint8Array.from(N.upsample(Float32Array.from(p, x => x / 250), G, G2), x => Math.round(250 * x))) : null;
   const known = live ? T : Math.min(Date.now() / 1000, T + 10800), near = (P.length ? P : []).filter(p => p.t >= T - 900 && p.t < (live ? T : T + 10800) && G.cell(p.lat, p.lon) >= 0).map(p => [p.lon, p.lat, p.t]), allBins = live ? null : N.binStrikes(G2, P, t0, NB).bins, hitHour = live ? null : N.STARTS.map(s => T + s * 60 + 3600 <= known ? Uint8Array.from(G2.dilate(N.footprint(G2, allBins, b0 + s / 5, b0 + s / 5 + 12))) : null), hit = live ? null : LE.map(L => T + L * 60 <= known ? Uint8Array.from(N.footprint(G2, allBins, b0 + L / 5 - 3, b0 + L / 5)) : null);
-  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
+  const radarFrames = [...D.radar.keys()].sort((a, b) => b - a);
+  const stTimes = N.satTimes(T);
+  const meta = {
+    radarFrames, radarExpected: rf.length, lag,
+    strikesWindow: [T - 900, T], strikesCount15m: near.filter(s => s[2] < T).length,
+    strikesTrustWindow: [T - 7200, T], strikesSource: [...strikeSrcs].join(' + ') || 'UKWX',
+    hourcast: { src: h.src, note: h.note, id: h.id || null, issued: h.issued || null, manual: !!h.manual, windows: h.hc.length },
+    sat: { liTimes: null, irTimes: stTimes.ir || [] },
+    soundings: { air: null, asked: null },
+  };
+  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
-  flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]) }); });
+  flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
   if (q.severe && S.z0) { const c = performance.now(); outline(h.hc, T + 900).then(o => severe(D, S, o)).then(r => { if (!dead()) postMessage({ id: q.id, slot, severe: r.flags, seen: r.cells, asked: r.asked, air: r.air, ms: Math.round(performance.now() - c) }); }).catch(e => postMessage({ id: q.id, slot, severe: [], failed: String(e.message || e) })); }
   if (!fine || dead() || !S.z0) return;
   // then sharpen the first 45 minutes to 2.5 km beside live storms, on devices with power to spare

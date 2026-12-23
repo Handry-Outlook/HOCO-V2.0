@@ -31,6 +31,8 @@ function toGeo(v, g, bands, round = 8) {
 
 let gen = 0; const rest = () => new Promise(r => setTimeout(r));
 onmessage = async ({ data: q }) => {
-  gen = q.gen; const g = joined(q.a, q.b), at = (r, step) => { const i = Math.floor(step / 3), f = step % 3 / 3, a = r?.hourly?.[i], b = f && r?.hourly?.[i + 1]; if (!a || !b) return a || null; const o = new Float32Array(a.length); for (let k = 0; k < o.length; k++) o[k] = a[k] * (1 - f) + b[k] * f; return o; };
-  for (const step of q.steps) { const a = at(q.a, step), v = a && g.take(a, q.b && at(q.b, step)); postMessage({ gen: q.gen, step, geo: v ? toGeo(v, g, q.bands, q.round) : { type: 'FeatureCollection', properties: { hoco_layout: 'bands_v2' }, features: [] } }); await rest(); if (gen !== q.gen) return; }
+  gen = q.gen; const g = joined(q.a, q.b);
+  const srcOf = (r) => r?.grids || r?.hourly || [];
+  const at = (r, step) => { const arr = srcOf(r); if (!arr.length) return null; const i = Math.floor(step / 3), f = (step % 3) / 3, a = arr[Math.min(i, arr.length - 1)], b = f && arr[i + 1]; if (!a || !b) return a || null; const o = new Float32Array(a.length); for (let k = 0; k < o.length; k++) o[k] = a[k] * (1 - f) + b[k] * f; return o; };
+  for (const step of q.steps) { const a = at(q.a, step), v = a && g.take(a, q.b && at(q.b, step)); postMessage({ gen: q.gen, step, dur: q.dur || 60, geo: v ? toGeo(v, g, q.bands, q.round) : { type: 'FeatureCollection', properties: { hoco_layout: 'bands_v2' }, features: [] } }); await rest(); if (gen !== q.gen) return; }
 };

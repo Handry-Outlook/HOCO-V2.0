@@ -18,6 +18,8 @@ export function getSettings() { try { return { ...DEFAULTS, ...JSON.parse(localS
 function saveSettings(patch) { const s = { ...getSettings(), ...patch, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } X.applySettings(s, patch); return s; }
 function dialog(html, label, wide) {
   const d = $('cookieDlg');
+  d.setAttribute('role', 'presentation');
+  d.dataset.dlg = label;
   d.innerHTML = `<section class="dialog${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${html}</section>`;
   d.classList.remove('hidden');
   d.querySelectorAll('[data-x]').forEach(b => b.onclick = () => d.classList.add('hidden'));
@@ -31,22 +33,22 @@ function forecastProductDetails() {
   const rows = schedules.flatMap(({ regions, interval }) => regions.map(region => {
     const cadence = `Every ${interval}h`;
     const ai = traditionalOnlyRegion(region) ? '<td class="muted">Unavailable</td>' : `<td>${cadence}</td>`;
-    return `<tr><th scope="row">${region}</th><td>${cadence}</td>${ai}<td>${cadence}</td></tr>`;
+    return `<tr><th scope="row">${region}</th><td>${cadence}</td>${ai}<td>${cadence}</td><td>Every 5m</td></tr>`;
   })).join('');
   const starts = schedules.map(({ interval, hours }) => {
     const times = hours.map(hour => `${pad(hour)}:05`).map(time => `<time datetime="${time}">${time}</time>`).join('');
     return `<dt>${interval}-hourly starts (UTC)</dt><dd>${times}</dd>`;
   }).join('');
   return `<div class="forecast-product-details"><table class="forecast-schedule" aria-describedby="forecast-schedule-note">
-      <caption>Scheduled runs for Days 0–2</caption>
-      <thead><tr><th scope="col">Region</th><th scope="col">${PRODUCTS.automated.label}</th><th scope="col">${PRODUCTS.ai.label}</th><th scope="col">${PRODUCTS.timing.label}</th></tr></thead>
+      <caption>Forecast products &amp; schedules</caption>
+      <thead><tr><th scope="col">Region</th><th scope="col">${PRODUCTS.automated.label}</th><th scope="col">${PRODUCTS.ai.label}</th><th scope="col">${PRODUCTS.timing.label}</th><th scope="col">Nowcast</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <dl class="forecast-starts">${starts}</dl>
+    <dl class="forecast-starts">${starts}<dt>Nowcast updates</dt><dd>Every 5 minutes · next 3 hours (live radar, lightning, satellite &amp; Hourcast)</dd></dl>
     <small class="muted" id="forecast-schedule-note">Maps appear after processing finishes. AI HOCO can be skipped for individual runs.</small>
     <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Manual HOCO</b> (England and Scotland) is the forecaster's own outlook, issued by hand on thunderstorm days, mostly in summer. It uses five categories (Low, Slight, Enhanced, Moderate, High), with a black outline where severe weather is possible. Updates are published as new versions, and every version is kept.</p>
     <dl class="forecast-defs">${['automated','ai','timing','nowcast'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}</dd>`).join('')}</dl>
-    <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2.</small></div>`;
+    <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2. In Nowcast, choose 15 min, 30 min, 1 hour, 2 hours, or 3 hours per frame.</small></div>`;
 }
 export function openProductInfo() {
   const d = dialog(`<div class="rowbetween"><h2>Forecast products</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
@@ -1315,6 +1317,7 @@ export function openEurope() {
   };
   showProducts.onclick = () => setProductsVisible(true);
   hideProducts.onclick = () => setProductsVisible(false);
+  if (innerWidth < 1150) setProductsVisible(false);
   m.on('load', () => {
     m.addSource('regions', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
     m.addLayer({ id: 'reg-fill', type: 'fill', source: 'regions', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], 0.35, 0.16] } });
@@ -1350,29 +1353,36 @@ const STEPS = [
   ['#summary', 'The headline', 'The highest chance of lightning within 20 km, where it is, and what changed since the last run.'],
   ['#layersBtn', 'Radar and lightning', 'Turn on rain radar and lightning strikes, then play them back through the forecast period up to now.'],
 ];
+const NOWCAST_STEPS = [
+  ['#nowPeriods', 'Step through the next 3 hours', 'Slide Forecast to move forward in 5-min steps, press Play, or change the duration per frame (15 min to 3 hours) using the droplist.'],
+  ['#nowHistBtn', 'Past start times', 'Click History or the date button to inspect an earlier storm, and link your own manual Hourcast runs inside the summary card.'],
+  ['#summary', 'Summary & data used', 'Expand this card to see storm motion, verification stats, the base Hourcast selector, and exact radar/lightning/satellite data used.'],
+  ['#layersBtn', 'Layers & exports', 'Toggle radar, lightning strikes, severe flags, or satellite flashes here. Use Export in the summary card to save a PNG or 3-hour animated GIF/video.'],
+];
 export function startTutorial(force) {
   if (!force) {
     if (document.querySelector('#cookieDlg:not(.hidden) :is(.forecast-product-info, .eu-dialog)')) return;
     try { if (localStorage.getItem('hocoTutorial')) return; } catch (e) { return; }
   }
+  const activeSteps = X.S.nowcast ? NOWCAST_STEPS : STEPS;
   let i = 0; const ov = $('coach');
   const end = () => { ov.classList.add('hidden'); ov.innerHTML = ''; try { localStorage.setItem('hocoTutorial', '1'); } catch (e) { } X.extras?.().syncCookieBar?.(); };
   const show = () => {
-    const [sel, title, text] = STEPS[i];
+    const [sel, title, text] = activeSteps[i];
     const el = [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0);
-    if (!el) { if (++i < STEPS.length) return show(); return end(); }
+    if (!el) { if (++i < activeSteps.length) return show(); return end(); }
     $('cookieBar')?.classList.add('hidden');
     const r = el.getBoundingClientRect(), pd = 6;
     ov.classList.remove('hidden');
     ov.innerHTML = `<div class="coach-hole" style="left:${r.left - pd}px;top:${r.top - pd}px;width:${r.width + pd * 2}px;height:${r.height + pd * 2}px"></div>
-      <div class="coach-card card" role="dialog" aria-live="polite"><span class="kicker">Quick tutorial · step ${i + 1} of ${STEPS.length}</span><b>${title}</b><p>${text}</p>
-      <div class="rowbetween"><button class="linkbtn" data-skip>Skip</button><button class="btn primary sm" data-next>${i === STEPS.length - 1 ? 'Done' : 'Next'}</button></div></div>`;
+      <div class="coach-card card" role="dialog" aria-live="polite"><span class="kicker">Quick tutorial · step ${i + 1} of ${activeSteps.length}</span><b>${title}</b><p>${text}</p>
+      <div class="rowbetween"><button class="linkbtn" data-skip>Skip</button><button class="btn primary sm" data-next>${i === activeSteps.length - 1 ? 'Done' : 'Next'}</button></div></div>`;
     const card = ov.querySelector('.coach-card'), cw = Math.min(320, innerWidth - 20);
     card.style.width = cw + 'px';
     const below = r.bottom + 12 + 180 < innerHeight;
     card.style.top = (below ? r.bottom + 12 : Math.max(10, r.top - 12 - card.offsetHeight)) + 'px';
     card.style.left = Math.max(10, Math.min(innerWidth - cw - 10, r.left + r.width / 2 - cw / 2)) + 'px';
-    ov.querySelector('[data-next]').onclick = () => { if (++i < STEPS.length) show(); else end(); };
+    ov.querySelector('[data-next]').onclick = () => { if (++i < activeSteps.length) show(); else end(); };
     ov.querySelector('[data-skip]').onclick = end;
   };
   setTimeout(show, 400);
@@ -1381,12 +1391,12 @@ export function startTutorial(force) {
 // ------------------------------------------------------------------ embed code
 export function openEmbed() {
   const base = location.origin + location.pathname;
-  let size = '300x250', prod = X.S.timing ? 'timing' : 'traditional';
+  let size = '300x250', prod = X.S.nowcast ? 'nowcast' : X.S.timing ? 'timing' : 'traditional';
   const source = X.S.timing ? new URL(location.href) : null;
   const d = dialog(`<div class="rowbetween"><h2>Embed HOCO on your site</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
     <div class="embprev"><div class="embbox" id="emBox"><span class="tag live" style="margin:0">Live</span><b id="emTitle">HOCO · ${esc(X.S.region)} · Day 0</b><small>handry-outlook.github.io/HOCO-V2.0</small></div></div>
     <div class="setgrp"><span class="kicker">Size</span>${seg('emsize', size, [['300x250', '300 × 250'], ['600x300', '600 × 300'], ['full', 'Full width']])}</div>
-    <div class="setgrp"><span class="kicker">Show</span>${seg('emprod', prod, [['traditional', 'Traditional'], ['ai', 'AI HOCO'], ['timing', 'Hourcast']])}</div>
+    <div class="setgrp"><span class="kicker">Show</span>${seg('emprod', prod, [['traditional', 'Traditional'], ['ai', 'AI HOCO'], ['timing', 'Hourcast'], ['nowcast', 'Nowcast']])}</div>
     <div class="grid2"><label class="field"><span class="kicker">Region</span><select id="emRegion">${X.REGIONS.filter(r => r.west !== undefined).map(r => `<option value="${r.id}" ${r.id === X.S.region ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
       <label class="field"><span class="kicker">Day</span><select id="emDay"><option value="0">Day 0 (today)</option><option value="1">Day 1</option><option value="2">Day 2</option></select></label>
       <label class="field"><span class="kicker">Theme</span><select id="emTheme"><option value="auto">Follow visitor's device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -1401,6 +1411,7 @@ export function openEmbed() {
     if (region.selectedOptions[0]?.disabled) region.value = 'England';
     const u = new URL(base); u.searchParams.set('embed', '1'); u.searchParams.set('region', $('emRegion').value); u.searchParams.set('day', $('emDay').value);
     if (prod === 'ai') u.searchParams.set('view', 'ai');
+    if (prod === 'nowcast') { u.searchParams.set('view', 'nowcast'); u.searchParams.delete('day'); }
     if (prod === 'timing') {
       u.searchParams.set('view', 'timing');
       if (source && ['region', 'day'].every(key => source.searchParams.get(key) === u.searchParams.get(key))) {

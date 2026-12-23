@@ -1,6 +1,6 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=31';
+import { initExport } from './export.js?v=32';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -259,14 +259,19 @@ export { loadStrikes, frameOf, STRIKE_CLASSES, RADAR_STEP, OPERATIONAL };
 function removeStrikes() { const map = X.map; strikePopup?.remove(); if (map.getLayer('strikes')) map.removeLayer('strikes'); if (map.getSource('strikes')) map.removeSource('strikes'); }
 let strikePopup = null;
 function strikeClick(e) {
+  if (e.originalEvent?.target?.closest?.('.nc-sv, .mapboxgl-marker')) return;
   const f = e.features?.[0]; if (!f || !O.run) return;
   const t = +f.properties.t, st = X.startOf(O.run).getTime(), en = X.endOf(O.run).getTime(), [lon, lat] = f.geometry.coordinates;
-  const mins = Math.round((Date.now() - t) / 60000), ago = mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} days ago`;
+  const isArch = Date.now() - en > 20 * 60000;
+  const refMs = isArch ? Math.max(t, O.t ?? en) : Date.now();
+  const mins = Math.max(0, Math.round((refMs - t) / 60000));
+  const ago = isArch ? (mins < 60 ? `${mins} min earlier` : `${Math.round(mins / 60)} h earlier`) : (mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} days ago`);
   const pct = Math.round((t - st) / Math.max(1, en - st) * 100), here = X.riskAtGeo(X.S.geo, lon, lat), cls = STRIKE_CLASSES[+f.properties.c];
+  document.querySelectorAll('.mapboxgl-popup').forEach(el => { const b = el.querySelector('.mapboxgl-popup-close-button'); if (b) b.click(); else el.remove(); });
   strikePopup?.remove();
   strikePopup = new mapboxgl.Popup({ closeButton: true, maxWidth: '260px', className: 'strikepop' }).setLngLat([lon, lat]).setHTML(
     `<div class="sp-head"><i style="background:${cls[0]}"></i><b>Lightning strike</b></div>
-     <div class="sp-row"><span>Time</span><b>${pad(new Date(t).getHours())}:${pad(new Date(t).getMinutes())} · ${ago}</b></div>
+     <div class="sp-row"><span>Time</span><b>${pad(new Date(t).getHours())}:${pad(new Date(t).getMinutes())}${isArch && mins === 0 ? '' : ` · ${ago}`}</b></div>
      <div class="sp-row"><span>Age</span><b>${cls[1]} · ${pct}% through period</b></div>
      <div class="sp-row"><span>Where</span><b>${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}</b></div>
      <div class="sp-row"><span>Forecast</span><b>${here >= 5 ? Math.round(here) + '% here' : 'under 5% here'}</b></div>`).addTo(X.map);
@@ -309,16 +314,20 @@ function buildObsBar() {
 function renderObsHead() {
   const t = $('obsTitle'); if (!t || O.t == null) return;
   const name = O.radar ? 'Rain radar' : 'Lightning strikes';
-  t.innerHTML = `<span class="o-lg">${name} · </span>${hm(O.t)}`;
-  const atNow = O.tNow != null && O.t >= O.tNow && Date.now() - O.tNow < 20 * 60000;
+  const shortName = O.radar ? 'Radar' : 'Strikes';
+  t.innerHTML = `<span class="o-lg">${name} · </span><span class="o-sh">${shortName} · </span>${hm(O.t)}`;
+  const isLiveRun = O.tNow != null && Date.now() - O.tNow < 20 * 60000;
+  const atNow = isLiveRun && O.t >= O.tNow;
   $('obsLive').classList.toggle('hidden', !atNow);
   const msg = $('obsInfo').dataset.msg;
-  $('obsInfo').textContent = msg || (O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
+  $('obsInfo').textContent = msg || (O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
 }
 function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m || ''; renderObsHead(); } }
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
+  const satOn = !!(X.S.nowcast && X.nowcast?.get?.('flash'));
   k.innerHTML = (O.strikes ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
+    + (satOn ? `<div class="okey"><b>Satellite</b><span><i style="background:#c04df0"></i>Cloud flashes (last 15 min, © EUMETSAT)</span></div>` : '')
     + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
   const sel = $('radarPalette'); if (sel) sel.onchange = (e) => setRadarPalette(e.target.value);
@@ -336,6 +345,12 @@ function syncObs() {
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
   const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || !!X.S.nowcast || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
+  const obsNowBtn = $('obsNow');
+  if (obsNowBtn) {
+    const isArch = Date.now() - O.tNow > 20 * 60000;
+    obsNowBtn.textContent = isArch ? 'End' : 'Now';
+    obsNowBtn.title = isArch ? 'Jump to end of this period' : 'Jump to latest frame';
+  }
   if (fresh || atEnd || O.t < O.t0 || O.t > O.tNow) O.t = O.tNow;
   const sl = $('obsSlider'); sl.min = 0; sl.max = Math.max(1, Math.round((O.t1 - O.t0) / RADAR_STEP));
   const nowPct = Math.min(100, (O.tNow - O.t0) / Math.max(1, O.t1 - O.t0) * 100);
@@ -383,7 +398,7 @@ async function setTime(ms, force) {
 let hocoTok = 0;
 async function followHoco() {
   const lbl = $('obsHoco');
-  if (effMode() !== 'last24' || !(O.radar || O.strikes) || O.t == null) { if (O.hocoId !== undefined) { O.hocoId = undefined; X.showObsGeo(null); } if (lbl) lbl.textContent = ''; return; }
+  if (!O.run || effMode() !== 'last24' || !(O.radar || O.strikes) || O.t == null) { if (O.hocoId !== undefined) { O.hocoId = undefined; X.showObsGeo(null); } if (lbl) lbl.textContent = ''; return; }
   const run = X.runAt(O.t), id = run ? run.id : null;
   if (lbl) lbl.innerHTML = run ? `<span class="o-lg">Forecast issued </span><span class="o-sh">HOCO </span><span class="o-lg">${new Date(X.created(run)).toLocaleDateString('en-GB', { weekday: 'short' })} </span>${hm(X.created(run).getTime())}` : 'No forecast for this time';
   if (id === O.hocoId) return; O.hocoId = id; const tok = ++hocoTok;
@@ -477,8 +492,8 @@ function renderLayersPop() {
     ${[['forecast', 'Forecast areas', 'HOCO thunderstorm risk'], ['radar', 'Rain radar', 'Observed rain through the period'], ['strikes', 'Lightning strikes', 'Newest in gold']].map(([k, l, d]) =>
       `<label class="item layer"><span><b>${l}</b><small>${d}</small></span><input type="checkbox" class="switch" data-layer="${k}" ${O[k] ? 'checked' : ''}></label>`).join('')}
     <div class="ly-sliders">
-      <label><span>Forecast opacity</span><input type="range" id="lyOp" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
-      <label><span>Radar strength</span><input type="range" id="lyROp" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
+      <label><span>Forecast opacity</span><input type="range" id="lyOp" aria-label="Forecast opacity" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
+      <label><span>Radar strength</span><input type="range" id="lyROp" aria-label="Radar strength" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
     </div>
     ${X.S.nowcast ? `<label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Satellite flashes</b><small>Lightning seen from space, last 15 minutes. © EUMETSAT</small></span><input type="checkbox" class="switch" id="lyNowFlash" ${X.nowcast.get('flash') ? 'checked' : ''}></label>` : `<label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
@@ -489,7 +504,7 @@ function renderLayersPop() {
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
-  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => X.nowcast.set(k, e.target.checked);
+  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
   if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();
@@ -517,7 +532,13 @@ export function archiveMode(on) {
 }
 
 // ------------------------------------------------------------------ export: Pivotal-style chart or KML (export.js)
-export function openExport(opts) { return Exp?.openExport(opts); }
+export function openExport(opts) {
+  if (!opts?.run && X.S.nowcast && X.nowcast?.exportRun) {
+    const ncRun = X.nowcast.exportRun();
+    if (ncRun) return Exp?.openExport({ ...opts, run: ncRun });
+  }
+  return Exp?.openExport(opts);
+}
 
 // ------------------------------------------------------------------ places: search, saved places, place card, alerts
 let placeMarker = null, place = null;
@@ -612,8 +633,12 @@ async function search(q) {
     const d = await r.json(), feats = d.features || [];
     list.innerHTML = locRow + (feats.map((f, i) => `<button class="item" data-i="${i}"><span><b>${esc(f.text)}</b><small class="muted" style="display:block;font-weight:500">${esc(f.place_name.replace(f.text + ', ', ''))}</small></span><em class="srisk" data-sr="${i}"></em></button>`).join('') || '<div class="muted" style="padding:10px">No places found</div>');
     wireSearch(feats);
-    const day0 = X.S.timing ? O.run : X.S.byDay[0].at(-1);
-    if (day0) { const g = await X.fetchGeo(day0); feats.forEach((f, i) => { const el = list.querySelector(`[data-sr="${i}"]`); if (el) { const rr = X.riskAtGeo(g, f.center[0], f.center[1]); el.textContent = `${pctTxt(rr)} ${X.S.timing ? 'this window' : X.S.archive ? '' : 'today'}`; } }); }
+    if (X.S.nowcast && X.S.geo) {
+      feats.forEach((f, i) => { const el = list.querySelector(`[data-sr="${i}"]`); if (el) { const rr = X.riskAtGeo(X.S.geo, f.center[0], f.center[1]); el.textContent = `${pctTxt(rr)} nowcast`; } });
+    } else {
+      const day0 = X.S.timing ? O.run : X.S.byDay[0].at(-1);
+      if (day0) { const g = await X.fetchGeo(day0); feats.forEach((f, i) => { const el = list.querySelector(`[data-sr="${i}"]`); if (el) { const rr = X.riskAtGeo(g, f.center[0], f.center[1]); el.textContent = `${pctTxt(rr)} ${X.S.timing ? 'this window' : X.S.archive ? '' : 'today'}`; } }); }
+    }
   } catch (e) { list.innerHTML = locRow + '<div class="muted" style="padding:10px">Search is unavailable right now</div>'; wireSearch([]); }
 }
 function savedRows() { const s = loadPlaces(); return s.length ? `<span class="kicker" style="padding:8px 12px 4px;display:block">Saved places</span>` + s.map((p, i) => `<button class="item" data-saved="${i}"><span><b>${esc(p.name)}</b>${p.alertAt ? `<small class="muted" style="display:block;font-weight:500">Alert at ${p.alertAt}%+</small>` : ''}</span></button>`).join('') : ''; }
@@ -645,14 +670,14 @@ async function renderPlace() {
       <button class="btn icon sm" data-pl-save aria-label="${saved ? 'Remove from saved places' : 'Save place'}" title="${saved ? 'Saved' : 'Save place'}">${saved ? '★' : '☆'}</button>
       <button class="btn icon sm${saved?.alertAt ? ' on' : ''}" data-pl-alert aria-label="Storm alert" title="${saved?.alertAt ? `Alert at ${saved.alertAt}%+` : 'Set an alert'}">🔔</button>
       <button class="btn icon sm" data-pl-x aria-label="Close place">✕</button></div>
-    <div class="pl-days">${X.S.timing ? `<div><small>${esc(O.run?.windowLabel || 'Selected window')}</small><b>${pctTxt(O.run ? X.riskAtGeo(X.S.geo, place.lon, place.lat) : null)}</b></div>` : [0, 1, 2].map(d => { const dt = X.addDays(X.baseDay(), d), r = days?.[d], bb = r != null ? X.bandFor(r) : null;
+    <div class="pl-days">${X.S.nowcast ? `<div><small>${esc(X.nowcast?.durPhrase?.() || 'Nowcast')}</small><b>${pctTxt(X.S.geo ? X.riskAtGeo(X.S.geo, place.lon, place.lat) : null)}</b></div>` : X.S.timing ? `<div><small>${esc(O.run?.windowLabel || 'Selected window')}</small><b>${pctTxt(O.run ? X.riskAtGeo(X.S.geo, place.lon, place.lat) : null)}</b></div>` : [0, 1, 2].map(d => { const dt = X.addDays(X.baseDay(), d), r = days?.[d], bb = r != null ? X.bandFor(r) : null;
       return `<div><small>${d === 0 ? 'Today' : X.dayName(dt)}</small><b><i style="background:${bb ? bb.fill : 'var(--track)'}"></i>${days ? pctTxt(r) : '…'}</b></div>`; }).join('')}</div>${timingHtml(tm)}`;
   const wire = () => els.forEach(el => { el.classList.remove('hidden');
     el.querySelector('[data-pl-x]').onclick = () => setPlace(null);
     el.querySelector('[data-pl-save]').onclick = () => { const s = loadPlaces(); const i = s.findIndex(x => samePlace(x, place)); if (i >= 0) s.splice(i, 1); else s.push({ ...place, alertAt: null }); savePlaces(s); renderPlace(); X.toast(i >= 0 ? 'Removed from saved places' : 'Place saved'); };
     el.querySelector('[data-pl-alert]').onclick = () => openAlerts(place); });
   els.forEach(el => el.innerHTML = html(null)); wire(); X.measureDock();
-  if (X.S.timing) return;
+  if (X.S.timing || X.S.nowcast) return;
   const days = await dayRisk(place); if (tok !== placeTok) return;
   els.forEach(el => el.innerHTML = html(days)); wire(); X.measureDock();
   const tm = await placeTiming(place); if (tok !== placeTok || !tm) return;
@@ -819,7 +844,7 @@ export function openCookies() {
 export function openShortcuts() {
   const d = $('cookieDlg');
   d.innerHTML = `<section class="dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts"><div class="rowbetween"><h2>Keyboard shortcuts</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
-    <div class="keys">${[['← →', 'Previous / next run'], ['1 2 3', 'Day 0, 1, 2'], ['T', 'Traditional or AI HOCO'], ['R', 'Radar on or off'], ['S', 'Strikes on or off'], ['Space', 'Play / pause radar and strikes'], ['/', 'Search for a place'], ['C', 'Compare maps'], ['H', '4-panel hazard breakdown'], ['E', 'Export'], ['?', 'Show this list'], ['Esc', 'Close panels']]
+    <div class="keys">${[['← →', 'Previous / next run or step'], ['1 2 3', 'Day 0, 1, 2'], ['T', 'Traditional or AI HOCO'], ['R', 'Radar on or off'], ['S', 'Strikes on or off'], ['Space', 'Play / pause radar or Nowcast'], ['/', 'Search for a place'], ['C', 'Compare maps'], ['H', '4-panel hazard breakdown'], ['E', 'Export'], ['?', 'Show this list'], ['Esc', 'Close panels & popups']]
       .map(([k, l]) => `<div><kbd>${k}</kbd><span>${l}</span></div>`).join('')}</div></section>`;
   d.classList.remove('hidden'); d.querySelector('[data-x]').onclick = () => d.classList.add('hidden');
 }
@@ -872,35 +897,45 @@ export function initExtras(ctx) {
     e.stopPropagation(); renderLayersPop(); X.openPop($('layersPop'), $('layersBtn'));
     const p = $('layersPop'), r = $('layersBtn').getBoundingClientRect();
     const topMin = $('ctrlsBox').getBoundingClientRect().top;
+    let bottomLimit = innerHeight - 12;
+    for (const id of ['dock', 'obsBar']) {
+      const el = $(id);
+      if (el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none') {
+        bottomLimit = Math.min(bottomLimit, el.getBoundingClientRect().top - 8);
+      }
+    }
+    const maxH = Math.max(180, bottomLimit - topMin);
     p.style.left = '';
+    p.style.bottom = '';
+    p.style.maxHeight = maxH + 'px';
     if (innerWidth > 640) {
-      const dock = $('dock');
-      const dockVis = dock && !dock.classList.contains('hidden') && getComputedStyle(dock).display !== 'none';
-      const bottomLimit = dockVis ? Math.min(innerHeight - 12, dock.getBoundingClientRect().top - 8) : innerHeight - 12;
-      const maxH = Math.max(200, bottomLimit - topMin);
       p.style.right = (innerWidth - r.left + 8) + 'px';
-      p.style.bottom = '';
-      p.style.maxHeight = maxH + 'px';
       const popH = Math.min(p.scrollHeight, maxH);
       p.style.top = Math.max(topMin, Math.min(r.top, bottomLimit - popH)) + 'px';
     } else {
-      p.style.right = '56px'; p.style.bottom = ''; p.style.top = topMin + 'px';
-      p.style.maxHeight = `calc(100dvh - ${topMin}px - var(--dockh,90px) - 24px)`;
+      p.style.right = '56px';
+      p.style.top = topMin + 'px';
     }
   };
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openExport(); });
-  $('searchBtn').onclick = (e) => { e.stopPropagation(); addingAlert = false; X.openPop($('searchPop'), $('searchBtn')); const p = $('searchPop');
-    if (innerWidth <= 640) { p.style.left = '10px'; p.style.right = '10px'; }
-    else {   // keep the list clear of the zoom / layer buttons on the right
-      const edge = Math.min(innerWidth - 10, $('ctrlsBox').getBoundingClientRect().left - 10), w = p.offsetWidth;
-      p.style.right = ''; p.style.left = Math.max(10, Math.min(parseFloat(p.style.left) || 10, edge - w)) + 'px';
+  $('searchBtn').onclick = (e) => {
+    e.stopPropagation(); addingAlert = false;
+    document.querySelectorAll('.mapboxgl-popup').forEach(el => { const b = el.querySelector('.mapboxgl-popup-close-button'); if (b) b.click(); else el.remove(); });
+    X.openPop($('searchPop'), $('searchBtn'));
+    const p = $('searchPop'), r = $('searchBtn').getBoundingClientRect();
+    p.style.left = ''; p.style.right = '';
+    if (innerWidth <= 640) { p.style.left = '10px'; p.style.right = '10px'; p.style.top = ($('ctrlsBox').getBoundingClientRect().top) + 'px'; }
+    else {
+      p.style.top = (r.bottom + 8) + 'px';
+      p.style.right = Math.max(10, innerWidth - r.right) + 'px';
     }
-    $('searchIn').value = ''; search(''); setTimeout(() => $('searchIn').focus(), 30); };
+    $('searchIn').value = ''; search(''); setTimeout(() => $('searchIn').focus(), 30);
+  };
   let st = null; $('searchIn').oninput = (e) => { clearTimeout(st); st = setTimeout(() => search(e.target.value), 250); };
   $('searchIn').onkeydown = (e) => { if (e.key === 'Enter') { const b = $('searchList').querySelector('[data-i]'); b && b.click(); } };
   $('obsSlider').oninput = (e) => { stop(); const t = O.t0 + +e.target.value * RADAR_STEP; Snd?.setTime(t, true); if (t > O.tNow) { e.target.value = Math.round((O.tNow - O.t0) / RADAR_STEP); } setTime(Math.min(t, O.tNow)); };
   $('obsPlay').onclick = () => { if (O.playing) return stop(); O.playing = true; Snd?.follow(); $('obsPlay').innerHTML = PAUSE; $('obsPlay').setAttribute('aria-label', 'Pause'); if (O.t >= O.tNow) O.t = O.t0 - RADAR_STEP; step(); };
-  $('obsNow').onclick = () => { stop(); O.strikeData = null; syncObs(); };
+  $('obsNow').onclick = () => { stop(); if (O.tNow != null) setTime(O.tNow, true); else { O.strikeData = null; syncObs(); } };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
   watchLive();
@@ -924,8 +959,9 @@ export function initExtras(ctx) {
     const k = e.key.toLowerCase();
     if (k === 'r') setLayer('radar', !O.radar); else if (k === 's' || k === 'l') setLayer('strikes', !O.strikes);
     else if (e.key === ' ' && (O.radar || O.strikes)) { e.preventDefault(); $('obsPlay').click(); }
+    else if (e.key === ' ' && X.S.nowcast) { e.preventDefault(); X.nowcast?.play?.(); }
     else if (e.key === '/') { e.preventDefault(); $('searchBtn').click(); } else if (k === 'e') openExport();
-    else if (e.key === '?') openShortcuts(); else if (e.key === 'Escape') { $('cookieDlg').classList.add('hidden'); stop(); }
+    else if (e.key === '?') openShortcuts(); else if (e.key === 'Escape') { $('cookieDlg').classList.add('hidden'); document.querySelectorAll('.mapboxgl-popup').forEach(el => { const b = el.querySelector('.mapboxgl-popup-close-button'); if (b) b.click(); else el.remove(); }); stop(); }
   });
   try { const p = JSON.parse(localStorage.getItem('hocoPlace') || 'null'); if (p) place = p; } catch (e) { }
   if (!X.embed) soundings().catch(() => {});   // right-click / long-press soundings

@@ -273,10 +273,15 @@ export function initExport(deps) {
       const entries = [{ region: ukRegion(), run }];
       return { entries, isTiming: false, manualUK: true, resolveTiming: async () => entries };
     }
+    if (run.type === 'nowcast') {
+      const entries = [{ region: curReg, run }];
+      return { entries, isTiming: false, isNowcast: true, resolveTiming: async () => entries };
+    }
     return { entries: [{ region: curReg, run }], isTiming: false, resolveTiming: async () => [{ region: curReg, run }] };
   }
 
   async function getGeoForRun(run, useLiveObs = false) {
+    if (run?.type === 'nowcast' && run.geo) return run.geo;
     if (useLiveObs && O.run?.id === run.id && (X.S.obsGeo || X.S.geo)) return X.S.obsGeo || X.S.geo;
     if (X.S.current?.id === run.id && X.S.geo) return X.S.geo;
     if (X.S.custom?.id === run.id && X.S.geo) return X.S.geo;
@@ -1142,24 +1147,30 @@ export function initExport(deps) {
       ? 'HOCO Model Spread · Standard Deviation Across Fields (pp)'
       : hazards4
         ? '4-Panel Severe Hazard Breakdown · Lightning within 20 km (%)'
-        : run.type === 'timing'
-          ? 'Hourcast Short-Window Lightning Risk within 20 km (%)'
-          : run.type === 'ai'
-            ? 'AI HOCO Thunderstorm Outlook · Lightning within 20 km (%)'
-            : 'HOCO Thunderstorm Outlook · Lightning within 20 km (%)';
+        : run.type === 'nowcast'
+          ? 'HOCO Nowcast · Lightning within 20 km (%)'
+          : run.type === 'timing'
+            ? 'Hourcast Short-Window Lightning Risk within 20 km (%)'
+            : run.type === 'ai'
+              ? 'AI HOCO Thunderstorm Outlook · Lightning within 20 km (%)'
+              : 'HOCO Thunderstorm Outlook · Lightning within 20 km (%)';
 
-    const typeTag = manualRun ? `MANUAL HOCO v${run.manual?.version || 1}${run.manual?.forecaster ? ` · ${run.manual.forecaster}` : ''}` : run.type === 'timing' && run.ownerId
+    const typeTag = run.type === 'nowcast'
+      ? `NOWCAST (BETA)${run.live ? ' · LIVE' : ' · ARCHIVE'}`
+      : manualRun ? `MANUAL HOCO v${run.manual?.version || 1}${run.manual?.forecaster ? ` · ${run.manual.forecaster}` : ''}` : run.type === 'timing' && run.ownerId
       ? 'MANUAL HOURCAST HOCO'
       : (X.runLabel ? X.runLabel(run) : (X.TYPE_LABEL?.[run.type] || 'HOCO'));
-    const dayPrefix = run.type === 'timing'
+    const dayPrefix = run.type === 'nowcast'
+      ? `Nowcast (${run.frameDurMin || 60}m frame)`
+      : run.type === 'timing'
       ? (run.ownerId ? 'Manual Hourcast HOCO' : `Day ${X.S.day} Hourcast`)
       : X.S.custom
         ? typeTag
         : `Day ${X.S.day}`;
-    const validStr = run.type === 'timing' && run.windowValidity
-      ? `${dayPrefix}  Valid: ${fmtUtc(st)} – ${fmtUtc(en)} (${run.windowValidity})`
+    const validStr = (run.type === 'timing' || run.type === 'nowcast') && run.windowValidity
+      ? `${dayPrefix}  Valid: ${run.windowValidity}`
       : `${dayPrefix}  Valid: ${st && en ? `${fmtUtc(st)} – ${fmtUtc(en)}` : '–'}`;
-    const initStr = `${manualRun ? 'Issued' : 'Init'}: ${cr ? fmtUtc(cr) : '–'}  ${typeTag}${X.S.archive ? '  ARCHIVE' : ''}`;
+    const initStr = `${manualRun ? 'Issued' : 'Init'}: ${cr ? fmtUtc(cr) : '–'}  ${typeTag}${X.S.archive && run.type !== 'nowcast' ? '  ARCHIVE' : ''}`;
 
     const peakParts = items
       .map((it) => `${it.region.name}: ${it.peak?.risk >= 5 ? Math.round(it.peak.risk) + '%' : '<5%'}`)
@@ -1167,6 +1178,8 @@ export function initExport(deps) {
 
     // Never mention external radar/strike data providers on exported media
     const microParts = [manualRun ? `Top category: ${mCat ? mCat.title : '–'}${mSev ? ' · severe weather possible (black outline)' : ''}` : `Peak: ${peakParts}`];
+    if (run.type === 'nowcast' && run.src) microParts.push(`Base: ${run.src}`);
+    if (run.type === 'nowcast' && run.severe?.length) microParts.push(`Severe flags: ${run.severe.length}`);
     if (!spreadActive && includeSeverity && sevLevels.length) {
       const maxSev = Math.max(...sevLevels);
       const hzLabels = formatHazards([...new Set(items.flatMap((it) => runHazards(it.run)))], maxSev);
@@ -1197,7 +1210,7 @@ export function initExport(deps) {
       W, H, u, F, isStory, topPad, mapX, mapY, mapW, mapH, tickBandH, legendH,
       spreadActive, multiRegion, domainTag, titleText, validStr, initStr, microLeft, microRight, metaWrapped,
       manual: manualRun ? { severe: mSev } : null,
-      lowBand: run.type === 'timing',   // Hourcast maps carry a light 1-5% band
+      lowBand: run.type === 'timing' || run.type === 'nowcast',   // Hourcast & Nowcast maps carry a light 1-5% band
     };
   }
 
@@ -1618,6 +1631,18 @@ export function initExport(deps) {
 
   function animationWindow(run, format = 'gif') {
     if (!run) return { available: false, reason: 'No forecast selected.' };
+    if (run.type === 'nowcast') {
+      const dur = run.frameDurMin || 60;
+      const startMs = run.runStart?.toMillis?.() ?? X.startOf(run)?.getTime();
+      const endMs = run.runEnd?.toMillis?.() ?? (startMs + 10800000);
+      const stepBy = format === 'video' ? 1 : 3;
+      const maxStep = Math.max(0, Math.round((180 - dur) / 5));
+      if (maxStep === 0) return { available: false, reason: 'Switch frame duration below 3 hours to animate the next 3 hours.' };
+      const frames = [];
+      for (let s = 0; s <= maxStep; s += stepBy) frames.push(startMs + s * 300000);
+      if (frames.at(-1) !== startMs + maxStep * 300000) frames.push(startMs + maxStep * 300000);
+      return { available: true, isNowcast: true, startMs, endMs, stepMs: stepBy * 300000, stepBy, frames };
+    }
     const st = X.startOf(run)?.getTime();
     let en = X.endOf(run)?.getTime();
     if (!Number.isFinite(st) || !Number.isFinite(en)) return { available: false, reason: 'Forecast period is unavailable.' };
@@ -1771,6 +1796,71 @@ export function initExport(deps) {
     return out.map(([r, g, b]) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''));
   }
 
+  // Draw filled Nowcast polygons cleanly on 2D canvas (for fast 3-hour GIF/video animation without re-creating WebGL contexts)
+  function drawNowcastPolys(ctx, geo, project, mapX, mapY, u, isDark) {
+    if (!geo?.features?.length) return;
+    const drawRings = (rings) => {
+      if (!rings?.length) return;
+      ctx.beginPath();
+      for (const ring of rings) {
+        if (!ring?.length) continue;
+        for (let i = 0; i < ring.length; i++) {
+          const [px, py] = project(ring[i][0], ring[i][1]);
+          if (i === 0) ctx.moveTo(mapX + px, mapY + py);
+          else ctx.lineTo(mapX + px, mapY + py);
+        }
+        ctx.closePath();
+      }
+    };
+    const polys = geo.features.filter((f) => f.properties?.feature_type === 'polygon' && f.geometry);
+    polys.sort((a, b) => (X.riskOf?.(a.properties) || 0) - (X.riskOf?.(b.properties) || 0));
+    ctx.save();
+    for (const f of polys) {
+      const col = f.properties.fill || X.bandFor?.(X.riskOf?.(f.properties))?.fill || '#9fd8c4';
+      ctx.fillStyle = col;
+      ctx.globalAlpha = f.properties.low_band ? 0.55 : 0.68;
+      if (f.geometry.type === 'Polygon') { drawRings(f.geometry.coordinates); ctx.fill('evenodd'); }
+      else if (f.geometry.type === 'MultiPolygon') { for (const p of f.geometry.coordinates) { drawRings(p); ctx.fill('evenodd'); } }
+    }
+    ctx.globalAlpha = 0.78;
+    ctx.strokeStyle = isDark ? 'rgba(8,16,28,0.75)' : 'rgba(16,34,56,0.55)';
+    ctx.lineWidth = Math.max(0.8, 1.0 * u);
+    ctx.lineJoin = 'round';
+    for (const f of polys) {
+      if (f.geometry.type === 'Polygon') { drawRings(f.geometry.coordinates); ctx.stroke(); }
+      else if (f.geometry.type === 'MultiPolygon') { for (const p of f.geometry.coordinates) { drawRings(p); ctx.stroke(); } }
+    }
+    ctx.restore();
+  }
+
+  function drawNowcastMarks(ctx, marks, project, mapX, mapY, u) {
+    if (!marks?.length) return;
+    const COL = { spin: '#b00020', hail: '#6b2fb3', gust: '#9a4d00', flood: '#1d5fbd' };
+    const LBL = { spin: 'T', hail: 'H', gust: 'G', flood: 'F' };
+    ctx.save();
+    for (const m of marks) {
+      if (m.ahead?.length) {
+        ctx.strokeStyle = '#1a2a44'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.setLineDash([4 * u, 3 * u]);
+        ctx.beginPath();
+        const pts = [[m.la, m.lo], ...m.ahead];
+        pts.forEach(([la, lo], i) => { const [px, py] = project(lo, la); if (i === 0) ctx.moveTo(mapX + px, mapY + py); else ctx.lineTo(mapX + px, mapY + py); });
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      const [px, py] = project(m.lon, m.lat), s = Math.max(14, Math.round(16 * u)), gap = Math.max(2, Math.round(2 * u));
+      const tw = m.ks.length * s + (m.ks.length - 1) * gap, sx = mapX + px - tw / 2, sy = mapY + py - s / 2;
+      m.ks.forEach((k, idx) => {
+        const bx = sx + idx * (s + gap);
+        ctx.fillStyle = COL[k] || '#6b2fb3'; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.2, 1.6 * u);
+        roundRectPath(ctx, bx, sy, s, s, 4 * u); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.max(8, Math.round(9.5 * u))}px Inter, system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(LBL[k] || '!', bx + s / 2, sy + s / 2 + 0.5);
+      });
+    }
+    ctx.restore();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  }
+
   async function renderAnimation(format = 'gif', opts = {}) {
     const run = opts.run || O.run;
     if (!run) throw new Error('No active run to export');
@@ -1780,8 +1870,8 @@ export function initExport(deps) {
     const withKey = opts.key !== undefined ? !!opts.key : EX.key;
     const withBbox = opts.bbox !== undefined ? !!opts.bbox : EX.bbox;
     const withGraticule = opts.graticule !== undefined ? !!opts.graticule : (withBbox && EX.graticule);
-    const animRadar = opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar;
-    const animStrikes = opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes;
+    const animRadar = run.type === 'nowcast' ? false : (opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar);
+    const animStrikes = run.type === 'nowcast' ? false : (opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes);
     const includeSeverity = opts.severity !== undefined ? !!opts.severity : !!(EX.severity && (severityOn ? severityOn() : true));
     const wantHazards4 = (opts.layout || EX.layout) === 'hazards4' && includeSeverity && !X.spreadActive?.();
     const onProgress = opts.onProgress;
@@ -1795,7 +1885,8 @@ export function initExport(deps) {
     const info = opts.regionInfo || findAvailableRegionRuns(run);
     const [data, logoImg] = await Promise.all([loadExportData(run, info, extent, includeSeverity), loadBrandLogo()]);
     const { items, mergedGeo, spreadGeo, mergedSevGeo, sevGeos } = data;
-    const hazards4 = wantHazards4 && sevGeos.length > 0;
+    const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy) : null;
+    const hazards4 = !win.isNowcast && wantHazards4 && sevGeos.length > 0;
     const panelSevGeos = hazards4 ? HAZARD_PANELS.map((p) => mergeHazardSevGeos(sevGeos, p.key)) : null;
     const sevLevels = includeSeverity
       ? (hazards4
@@ -1812,11 +1903,13 @@ export function initExport(deps) {
     const frameW = hazards4 ? baseQuad.subW : baseLayout.mapW;
     const frameH = hazards4 ? baseQuad.subH : baseLayout.mapH;
 
-    onProgress?.({ phase: 'Preparing map & strikes…', index: 0, total: win.frames.length, t: win.startMs });
+    onProgress?.({ phase: win.isNowcast ? 'Preparing Nowcast base map…' : 'Preparing map & strikes…', index: 0, total: win.frames.length, t: win.startMs });
 
-    // Capture static base map (without radar/strikes/severity) ONCE, then release WebGL context immediately
+    // Capture static base map ONCE (empty forecast overlay for Nowcast so each frame's polygons draw cleanly on 2D canvas)
     const capture = await captureMapFrame({
-      mapW: frameW, mapH: frameH, extent, items, mergedGeo, spreadGeo,
+      mapW: frameW, mapH: frameH, extent, items,
+      mergedGeo: win.isNowcast ? { type: 'FeatureCollection', features: [] } : mergedGeo,
+      spreadGeo: win.isNowcast ? null : spreadGeo,
       includeStrikes: false, includeRadar: false, includeSeverity: false,
     });
 
@@ -1878,6 +1971,14 @@ export function initExport(deps) {
 
       const paintFrameContent = (ctx, mx, my, mw, mh, sevOverlay, sevScale) => {
         ctx.drawImage(baseCanvas, mx, my, mw, mh);
+        if (win.isNowcast && ncFrames) {
+          const nf = ncFrames[Math.min(frameIdx, ncFrames.length - 1)];
+          if (nf) {
+            drawNowcastPolys(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
+            if (nf.marks?.length) drawNowcastMarks(ctx, nf.marks, proj.project, mx, my, sevScale);
+          }
+          return;
+        }
         if (animRadar && radarBuf.width > 0) {
           ctx.save();
           ctx.globalAlpha = radarAlpha;
@@ -1893,6 +1994,11 @@ export function initExport(deps) {
         }
       };
 
+      const nfForStamp = win.isNowcast && ncFrames ? ncFrames[Math.min(frameIdx, ncFrames.length - 1)] : null;
+      const stampText = nfForStamp
+        ? `${fmtLocal(new Date(nfForStamp.a))}–${fmtLocal(new Date(nfForStamp.b))} (+${nfForStamp.offsetMin}m)`
+        : `${fmtUtcShort(d)} · ${fmtLocal(d)} loc`;
+
       const commonArgs = {
         project: proj.project,
         unproject: proj.unproject,
@@ -1906,7 +2012,7 @@ export function initExport(deps) {
         includeStrikes: animStrikes,
         includeRadar: animRadar,
         sevLevels,
-        stampText: `${fmtUtcShort(d)} · ${fmtLocal(d)} loc`,
+        stampText,
         progressFrac: totalFrames > 1 ? frameIdx / (totalFrames - 1) : 1,
       };
 
@@ -2028,7 +2134,7 @@ export function initExport(deps) {
 
     const regTitle = items.length > 1 ? `All Regions (${items.map((i) => i.region.name).join(', ')})` : items[0].region.name;
     const validDesc = run.windowValidity || (st && en ? `${X.dayName(st)} ${fmtLocal(st)} – ${X.dayName(en)} ${fmtLocal(en)}` : '');
-    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${run.type === 'timing' ? 'Hourcast' : isOutlook(run) ? 'Manual HOCO' : 'HOCO'} ${xe(isOutlook(run) ? 'Great Britain' : regTitle)} ${st ? X.dayDate(st) : ''}</name><description>${isOutlook(run) ? `Forecaster thunderstorm outlook (v${run.manual?.version || 1}): Low, Slight, Enhanced, Moderate, High; black outline = severe weather possible.` : 'Chance of lightning within 20 km.'} Valid ${xe(validDesc)}. Handry Outlook HOCO.</description>${styles}${body}${sevFolder}${hazardFolders}${bboxFolder}</Document></kml>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${run.type === 'nowcast' ? 'HOCO Nowcast' : run.type === 'timing' ? 'Hourcast' : isOutlook(run) ? 'Manual HOCO' : 'HOCO'} ${xe(isOutlook(run) ? 'Great Britain' : regTitle)} ${st ? X.dayDate(st) : ''}</name><description>${isOutlook(run) ? `Forecaster thunderstorm outlook (v${run.manual?.version || 1}): Low, Slight, Enhanced, Moderate, High; black outline = severe weather possible.` : 'Chance of lightning within 20 km.'} Valid ${xe(validDesc)}. Handry Outlook HOCO.</description>${styles}${body}${sevFolder}${hazardFolders}${bboxFolder}</Document></kml>`;
   }
 
   async function download(blob, name) {
@@ -2050,6 +2156,9 @@ export function initExport(deps) {
     const scope = extent === 'all' && isOutlook(run) ? 'UK' : extent === 'all' && entries.length > 1
       ? 'AllRegions'
       : `${canonicalRegion(run).id}${extent === 'region' ? '-full' : ''}`;
+    if (run.type === 'nowcast') {
+      return `Nowcast-${scope}-${st ? st.toISOString().slice(0, 16).replace(':', '') : 'run'}-${run.frameDurMin || 60}m`;
+    }
     if (run.type === 'timing') {
       return `Hourcast-${scope}-${st ? st.toISOString().slice(0, 16).replace(':', '') : 'run'}`;
     }
@@ -2215,7 +2324,7 @@ export function initExport(deps) {
       d.innerHTML = `<section class="dialog exdlg" role="dialog" aria-modal="true" aria-label="Export chart">
         <div class="rowbetween"><h2>Export chart</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
         <div class="expreview">
-          <div class="rowbetween"><b>${run.type === 'timing' ? 'Hourcast' : run.type === 'ai' ? 'AI HOCO Outlook' : isOutlook(run) ? `Manual HOCO · v${run.manual?.version || 1}` : 'HOCO Thunderstorm Outlook'}</b><span class="exscope">${esc(extentLabel)}</span></div>
+          <div class="rowbetween"><b>${run.type === 'nowcast' ? 'HOCO Nowcast (Beta)' : run.type === 'timing' ? 'Hourcast' : run.type === 'ai' ? 'AI HOCO Outlook' : isOutlook(run) ? `Manual HOCO · v${run.manual?.version || 1}` : 'HOCO Thunderstorm Outlook'}</b><span class="exscope">${esc(extentLabel)}</span></div>
           <span>${esc(run.windowValidity || (st && en ? `${X.dayName(st)} ${X.hhmm(st)} – ${X.dayName(en)} ${X.hhmm(en)}` : ''))}</span>
           ${regionChips}
         </div>
@@ -2244,14 +2353,16 @@ export function initExport(deps) {
           </div>
         </div>
         <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small>${activeLayout === 'hazards4' ? 'Per-hazard Level 1–3 contours &amp; legend' : 'Hatched Level 1–3 contours &amp; legend'}</small></span><input type="checkbox" class="switch" id="exSeverity" ${EX.severity ? 'checked' : ''}></label>` : ''}
-        ${!isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : `
+        ${!isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : run.type === 'nowcast' ? `
+          <div class="note slim" style="margin:2px 0"><span>Animates the <b>next 3 hours</b> of Nowcast forecasts (${run.frameDurMin || 60} min per frame) using ${EX.file === 'video' ? '5-minute' : '15-minute'} steps.</span></div>
+        ` : `
           <label class="item layer"><span><b>Animate rain radar</b><small>Observed radar frames through the HOCO period</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
           <label class="item layer"><span><b>Accumulate lightning strikes</b><small>Strikes persist and decay in colour as storms evolve</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
         `}
         ${isMedia ? `<label class="item layer"><span><b>Show colour key</b><small>${manualRun ? 'Category key' : 'Probability scale'} &amp; legend below the map</small></span><input type="checkbox" class="switch" id="exKey" ${EX.key ? 'checked' : ''}></label>` : ''}
         <div class="setgrp"><span class="kicker">Format</span>
           <div class="seg wide filegrid" role="group">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-          ${isAnim ? `<small class="muted" id="exAnimNote">${animWin.available ? `${animWin.frames.length} frames (${Math.round(animWin.stepMs / 60000)} min steps) · ${fmtUtcShort(new Date(animWin.startMs))} → ${fmtUtcShort(new Date(animWin.endMs))}` : esc(animWin.reason)}</small>` : ''}
+          ${isAnim ? `<small class="muted" id="exAnimNote">${animWin.available ? `${animWin.frames.length} frames (${Math.round(animWin.stepMs / 60000)} min steps) · ${fmtUtcShort(new Date(animWin.startMs))} → ${fmtUtcShort(new Date(animWin.endMs))}${animWin.isNowcast ? ' · 3-hour forecast' : ''}` : esc(animWin.reason)}</small>` : ''}
         </div>
         ${isMedia ? `<div class="setgrp"><span class="kicker">Size</span>
           <div class="seg wide stack" role="group">${sizePresets.map(([k, w, h, l]) => `<button data-size="${k}" aria-pressed="${EX.size === k}"><span>${l}</span><small>${w}×${h}</small></button>`).join('')}</div>
@@ -2390,7 +2501,8 @@ export function initExport(deps) {
         const base = new URL('./', location.href);
         let link = location.href;
         try {
-          if (manualRun && run.docId) link = new URL(`archive.html?outlook=${encodeURIComponent(run.docId)}`, base).href;
+          if (run.type === 'nowcast') { link = location.href; }
+          else if (manualRun && run.docId) link = new URL(`archive.html?outlook=${encodeURIComponent(run.docId)}`, base).href;
           else if (run.id && !run.preview) {
             const u = new URL('map.html', base), timing = run.type === 'timing';
             u.searchParams.set('region', curReg.id); u.searchParams.set('run', timing ? (run.sourceRunId || run.id) : run.id);

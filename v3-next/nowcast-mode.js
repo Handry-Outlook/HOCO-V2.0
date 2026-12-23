@@ -1,103 +1,552 @@
-// Nowcast in the full map: the next 3 hours from live radar and lightning, drawn exactly like an Hourcast hour.
+// Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=20';
+
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
+const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
 export const ukLocal = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: UK, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
 export const fromUK = (v) => { let t = Date.parse(v + ':00Z') / 1000; for (let i = 0; i < 2; i++) t += (Date.parse(v + ':00Z') - Date.parse(ukLocal(t * 1000) + ':00Z')) / 1000; return t; };
 const my = (l) => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360)), latOf = (y) => Math.atan(Math.exp(y)) * 360 / Math.PI - 90;
-const ICON = { hail: '<circle cx="8" cy="15" r="3"/><circle cx="16" cy="17" r="3"/><circle cx="12" cy="7" r="3.4"/>', flood: '<path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 16c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>', gust: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3"/>', spin: '<path d="M4 5h16M6 10h12M9 15h7M11 20h3"/>' }, NAME = { hail: 'Large hail possible', flood: 'Flash flooding possible', gust: 'Damaging gusts possible', spin: 'Possible rotation' }, SHORT = { hail: 'Hail', flood: 'Flooding', gust: 'Gusts', spin: 'Rotation' }, RANK = ['spin', 'hail', 'gust', 'flood'];
+const ICON = {
+  hail: '<circle cx="8" cy="15" r="3"/><circle cx="16" cy="17" r="3"/><circle cx="12" cy="7" r="3.4"/>',
+  flood: '<path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 16c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  gust: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3"/>',
+  spin: '<path d="M4 5h16M6 10h12M9 15h7M11 20h3"/>'
+};
+const NAME = { hail: 'Large hail possible', flood: 'Flash flooding possible', gust: 'Damaging gusts possible', spin: 'Possible rotation' };
+const SHORT = { hail: 'Hail', flood: 'Flooding', gust: 'Gusts', spin: 'Rotation' };
+const RANK = ['spin', 'hail', 'gust', 'flood'];
+const DUR_PHRASE = { 15: 'this 15 min', 30: 'this 30 min', 60: 'this hour', 120: 'these 2 hours', 180: 'next 3 hours' };
+const DUR_LABEL = { 15: '15 min', 30: '30 min', 60: '1 hour', 120: '2 hours', 180: '3 hours' };
+const SPEEDS = [0.5, 1, 2];
 const FC = (features = []) => ({ type: 'FeatureCollection', features });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function closeAllPopups(exceptEl = null) {
+  document.querySelectorAll('.mapboxgl-popup').forEach((el) => {
+    if (exceptEl && el === exceptEl) return;
+    const btn = el.querySelector('.mapboxgl-popup-close-button');
+    if (btn) btn.click(); else el.remove();
+  });
+}
 
 export function createNowcast(X) {
   const { S, $ } = X, smooth = !matchMedia('(pointer:coarse)').matches && (navigator.hardwareConcurrency || 4) > 4, STEP = 900;
-  const st = { live: true, day: null, t: 0, step: 0, base: null, run: null, id: 0, r: null, b: null, timer: null, play: null, tick: null, marks: [], severe: true, flash: false }, keep = new Map(); let worker = null, shapes = null, gen = 0, last = null;
-  const now = () => Date.now() / 1000, today = () => ukLocal(Date.now()).slice(0, 10), dayStart = () => fromUK((st.day || today()) + 'T00:00'), slots = () => Math.round((fromUK(nextDay(st.day || today()) + 'T00:00') - dayStart()) / STEP), nextDay = (d) => new Date(Date.parse(d + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
-  const lastSlot = () => Math.min(slots() - 1, Math.floor((now() - 300 - dayStart()) / STEP)), bands = () => [{ min: 1, max: 5, fill: '#cdeee1', label: '1-5%', low: true }, ...X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }))];
+  const st = {
+    live: true, day: null, t: 0, step: 0, dur: 60, speed: 1, histOpen: false,
+    base: null, run: null, baseId: 'auto', baseChoices: [], baseKey: '',
+    id: 0, r: null, timer: null, play: null, tick: null, marks: [],
+    severe: true, flash: false, loading: false, geo: new Map(), geoDur: 60, fresh: false,
+  };
+  let worker = null, shapes = null, gen = 0, last = null, waiters = new Map();
+  const now = () => Date.now() / 1000, today = () => ukLocal(Date.now()).slice(0, 10);
+  const dayStart = () => fromUK((st.day || today()) + 'T00:00');
+  const nextDay = (d) => new Date(Date.parse(d + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
+  const slots = () => Math.round((fromUK(nextDay(st.day || today()) + 'T00:00') - dayStart()) / STEP);
+  const lastSlot = () => Math.min(slots() - 1, Math.floor((now() - 300 - dayStart()) / STEP));
+  const maxStep = () => Math.max(0, Math.round((180 - st.dur) / 5));
+  const durPhrase = () => DUR_PHRASE[st.dur] || 'this hour';
+  const lowColor = () => X.setting?.('palette') === 'colourblind' ? '#f2f7fc' : '#cdeee1';
+  const bands = () => [{ min: 1, max: 5, fill: lowColor(), label: '1–5%', low: true }, ...X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }))];
+  const activeGrids = () => st.r ? durationGrids(st.r.hourly, st.r.slots15, st.dur).grids : [];
+
+  function syncHistToggle() {
+    const showRow = !st.live || st.histOpen;
+    document.body.classList.toggle('nowcast-hist-open', showRow);
+    const hb = $('nowHistBtn');
+    if (hb) {
+      hb.setAttribute('aria-expanded', String(showRow));
+      hb.textContent = showRow ? 'Hide start' : 'History';
+    }
+  }
 
   function start() {
-    if (worker) return; worker = new Worker('nowcast-worker.js?v=19', { type: 'module' });
-    worker.onerror = () => status('This browser is too old for the Nowcast. Try updating it.', true);
+    if (worker) return;
+    worker = new Worker('nowcast-worker.js?v=20', { type: 'module' });
+    worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
-      if (!S.nowcast || m.id !== st.id) return; const second = m.slot === 'b';
+      if (!S.nowcast || m.id !== st.id) return;
       if (m.base) return;
-      if (m.step) { if (!second && !st.r) { status(m.step); } return; }
-      if (m.error) { if (!second) { status(m.error, true); $('sumPeak').textContent = '–'; $('sumWhere').textContent = 'No Nowcast for this time'; } return; }
-      if ('flash' in m) { const r = second ? st.b : st.r; if (r) r.flash = m.flash; return extrasDraw(); }
-      if ('severe' in m) { const r = second ? st.b : st.r; if (r) r.severe = m.severe; return extrasDraw(); }
+      if (m.step) { if (!st.r) status(m.step); return; }
+      if (m.error) { st.loading = false; $('summary').classList.remove('nc-loading'); status(m.error, true); $('sumPeak').textContent = '–'; $('sumWhere').textContent = 'No Nowcast for this time'; return; }
+      if ('flash' in m) {
+        if (st.r) {
+          st.r.flash = m.flash;
+          if (st.r.meta?.sat) st.r.meta.sat.liTimes = m.flashTimes || [];
+        }
+        info();
+        return extrasDraw();
+      }
+      if ('severe' in m) {
+        if (st.r) {
+          st.r.severe = m.severe;
+          if (st.r.meta?.soundings) {
+            st.r.meta.soundings.air = m.air ?? 0;
+            st.r.meta.soundings.asked = m.asked ?? 0;
+          }
+        }
+        info();
+        return extrasDraw();
+      }
       if (m.sharp) return;
-      if (second) st.b = m; else { st.r = m; st.b = null; if (S.region === 'England') ask('b', 'Ireland'); }
-      if (!second) { if (st.live) st.t = m.T; dock(); } shape();
+      st.r = m;
+      if (st.live) st.t = m.T;
+      dock();
+      shape();
     };
   }
-  const ask = (slot, region) => worker.postMessage({ id: st.id, slot, region, t: st.live ? null : st.t, fine: false, severe: true, base: st.base, run: st.run });
+
+  const ask = (region) => worker.postMessage({ id: st.id, slot: 'a', region, t: st.live ? null : st.t, fine: false, severe: true, base: st.base, run: st.run });
   function status(text, bad) { $('timingStatus').textContent = text || ''; $('nowPeriods').classList.toggle('loading', !!text && !bad); X.measureDock(); }
+
   function load(wait = 0) {
-    clearTimeout(st.timer); stop(); st.id++; dock(); address(); notice(); $('nowPeriods').classList.add('loading');
-    st.timer = setTimeout(() => { start(); status(st.r ? '' : 'Loading lightning…'); $('nowPeriods').classList.add('loading'); ask('a', S.region); }, wait);
-    clearInterval(st.tick); if (st.live) st.tick = setInterval(() => { if (S.nowcast && st.live && !document.hidden && !st.play && now() - st.t > 420) load(); }, 60000);
+    clearTimeout(st.timer); stop(); st.id++; st.loading = true;
+    $('summary').classList.add('nc-loading');
+    dock(); address(); notice(); syncHistToggle(); refreshBaseChoices();
+    $('nowPeriods').classList.add('loading');
+    st.timer = setTimeout(() => { start(); status(st.r ? 'Updating…' : 'Loading lightning…'); ask(S.region); }, wait);
+    clearInterval(st.tick);
+    if (st.live) st.tick = setInterval(() => { if (S.nowcast && st.live && !document.hidden && !st.play && now() - st.t > 420) load(); }, 60000);
   }
-  function address() { const u = new URL(location.href); u.search = ''; u.searchParams.set('view', 'nowcast'); u.searchParams.set('region', S.region); if (!st.live) { u.searchParams.set('t', ukLocal(st.t * 1000)); if (st.run) u.searchParams.set('run', st.run); } history.replaceState(null, '', u); }
+
+  function address() {
+    const u = new URL(location.href); u.search = '';
+    u.searchParams.set('view', 'nowcast');
+    u.searchParams.set('region', S.region);
+    if (st.dur !== 60) u.searchParams.set('dur', String(st.dur));
+    if (!st.live) {
+      u.searchParams.set('t', ukLocal(st.t * 1000));
+      if (st.run) u.searchParams.set('run', st.run);
+    }
+    history.replaceState(null, '', u);
+  }
+
   function notice() { X.setNotice(st.live ? null : `Archive · ${fmt(st.t, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`, 'Back to live', 'arch'); }
 
-  // ---- the bottom bar: start time on top, forecast hour under it
+  // ---- link a manually-run or saved Hourcast run for the active day
+  async function refreshBaseChoices() {
+    const activeDay = st.day || today();
+    const key = `${S.region}|${activeDay}`;
+    if (key === st.baseKey || !X.listHourcasts) { renderBaseSelect(); return; }
+    st.baseKey = key;
+    try {
+      const list = await X.listHourcasts(S.region, activeDay);
+      if (st.baseKey !== key) return;
+      st.baseChoices = list || [];
+      if (st.base?.id && st.baseChoices.some(r => r.id === st.base.id)) st.baseId = st.base.id;
+      else if (!st.base) st.baseId = 'auto';
+    } catch {
+      st.baseChoices = [];
+    }
+    renderBaseSelect();
+  }
+
+  function renderBaseSelect() {
+    const box = $('nowBaseBox'), sel = $('nowBaseSel');
+    if (!box || !sel) return;
+    if (!st.baseChoices.length && !st.base) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const opts = ['<option value="auto">Auto (best available)</option>'];
+    const seen = new Set();
+    if (st.base?.id && !st.baseChoices.some(r => r.id === st.base.id)) {
+      seen.add(st.base.id);
+      opts.push(`<option value="${esc(st.base.id)}" selected>${esc(st.base.manual ? 'Manual Hourcast' : 'Linked Hourcast')}${st.base.issued ? ` · ${fmt(st.base.issued)}` : ''}</option>`);
+    }
+    for (const r of st.baseChoices) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      const issuedMs = r.createdAt?.toMillis?.() || (r.createdAt ? new Date(r.createdAt).getTime() : 0);
+      const timeStr = issuedMs ? fmt(issuedMs / 1000) : '–';
+      const mine = r.type === 'manual';
+      const lbl = `${mine ? 'Manual Hourcast' : 'Auto Hourcast'} · ${timeStr}${mine ? ' (yours)' : ''}`;
+      opts.push(`<option value="${esc(r.id)}"${st.baseId === r.id ? ' selected' : ''}>${esc(lbl)}</option>`);
+    }
+    sel.innerHTML = opts.join('');
+    sel.value = st.baseId;
+  }
+
+  // ---- the bottom bar: compact Live/History toggle + collapsible Start time + Forecast slider with Duration droplist
   const from = () => st.r.T + st.step * 300;
   function dock() {
+    const mx = maxStep();
+    if (st.step > mx) st.step = mx;
     const sl = $('nowStart'), n = st.live ? lastSlot() + 1 : st.day === today() ? lastSlot() + 1 : slots() - 1, v = st.live ? n : Math.round((st.t - dayStart()) / STEP);
     sl.max = Math.max(1, n); sl.value = v; sl.style.setProperty('--pct', Math.min(100, v / Math.max(1, n) * 100) + '%');
-    $('nowLive').setAttribute('aria-selected', st.live); $('nowTime').textContent = st.live && !st.r ? 'Live' : fmt(st.live ? st.r.T : st.t); $('nowNote').textContent = st.live ? 'Live' : 'Start time'; $('nowNote').className = st.live ? '' : 'old';
-    $('nowEarlier').disabled = !st.live && v <= 0 && st.day <= '2025-09-01'; $('nowLater').disabled = st.live;
-    $('dateLabel').textContent = st.day && st.day !== today() ? fmt(dayStart() + 43200, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today'; $('dateBtn').classList.toggle('arch', !st.live);
-    const h = $('nowSlider'); h.value = st.step; h.style.setProperty('--pct', st.step / 24 * 100 + '%'); $('nowPrev').disabled = st.step <= 0; $('nowNext').disabled = st.step >= 24;
-    const a = st.r && st.r.T === st.t ? from() : (st.t || Math.floor(now() / 300) * 300) + st.step * 300; $('nowPreview').innerHTML = `${fmt(a)}–${fmt(a + 3600)}<span class="tz"> ${fmt(a, { timeZoneName: 'short' }).split(' ').pop()}</span>`; X.measureDock();
+    sl.setAttribute('aria-valuetext', st.live ? 'Live' : fmt(st.t));
+    $('nowLive').setAttribute('aria-selected', st.live);
+    const liveStr = st.live && !st.r ? 'Live' : fmt(st.live ? st.r.T : st.t);
+    $('nowTime').textContent = liveStr;
+    $('nowNote').textContent = st.live ? 'Live' : 'Start time';
+    $('nowNote').className = st.live ? '' : 'old';
+    const compactLbl = $('nowLiveState');
+    if (compactLbl) compactLbl.textContent = st.live ? `Live · ${liveStr}` : `Start · ${liveStr}`;
+    $('nowEarlier').disabled = !st.live && v <= 0 && st.day <= '2025-09-01';
+    $('nowLater').disabled = st.live;
+    $('dateLabel').textContent = st.day && st.day !== today() ? fmt(dayStart() + 43200, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today';
+    $('dateBtn').classList.toggle('arch', !st.live);
+
+    const h = $('nowSlider');
+    h.max = mx;
+    h.value = st.step;
+    h.disabled = mx === 0;
+    h.style.setProperty('--pct', mx > 0 ? st.step / mx * 100 + '%' : '100%');
+    $('nowPrev').disabled = st.step <= 0 || mx === 0;
+    $('nowNext').disabled = st.step >= mx || mx === 0;
+    $('nowPlay').disabled = mx === 0;
+    const durSel = $('nowDur');
+    if (durSel && +durSel.value !== st.dur) durSel.value = String(st.dur);
+    const spBtn = $('nowSpeed');
+    if (spBtn) spBtn.textContent = `${st.speed}×`;
+
+    const a = st.r && st.r.T === st.t ? from() : (st.t || Math.floor(now() / 300) * 300) + st.step * 300;
+    const b = a + st.dur * 60;
+    $('nowPreview').innerHTML = `${fmt(a)}–${fmt(b)}<span class="tz"> ${tzName(a)}</span>`;
+    h.setAttribute('aria-valuetext', `${fmt(a)} to ${fmt(b)} ${tzName(a)} (${DUR_LABEL[st.dur]})`);
+    syncHistToggle();
+    X.measureDock();
   }
-  const setStep = (n, still) => { st.step = Math.max(0, Math.min(24, n)); dock(); draw(still); };
-  function setStart(v) { const n = +$('nowStart').max; if ((st.day || today()) === today() && v >= n) return live(); const t = dayStart() + v * STEP; if (v < 0 || v > n) { st.day = ukLocal(t * 1000).slice(0, 10); } st.day ||= today(); st.live = false; st.t = Math.min(t, now() - 300); load(260); }
-  function live() { st.live = true; st.day = null; st.t = 0; st.base = st.run = null; load(); }
+
+  const setStep = (n, still) => { st.step = Math.max(0, Math.min(maxStep(), n)); dock(); draw(still); };
+  function setDuration(durMin) {
+    const d = DURATIONS.includes(+durMin) ? +durMin : 60;
+    if (d === st.dur) return;
+    stop();
+    st.dur = d;
+    st.step = Math.min(st.step, maxStep());
+    address();
+    dock();
+    if (st.r) shape();
+  }
+  function setStart(v) {
+    const n = +$('nowStart').max;
+    if ((st.day || today()) === today() && v >= n) return live();
+    const t = dayStart() + v * STEP;
+    if (v < 0 || v > n) st.day = ukLocal(t * 1000).slice(0, 10);
+    st.day ||= today(); st.live = false; st.t = Math.min(t, now() - 300); load(260);
+  }
+  function live() { st.live = true; st.histOpen = false; st.day = null; st.t = 0; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; load(); }
   const nudge = (d) => { const v = st.live ? +$('nowStart').max : (st.t - dayStart()) / STEP; setStart(d < 0 ? Math.ceil(v) - 1 : Math.floor(v) + 1); };
-  function stop() { clearInterval(st.play); st.play = null; $('nowPlay').setAttribute('aria-pressed', 'false'); }
-  function play() { if (st.play) { stop(); draw(); return; } if (!st.r) return; $('nowPlay').setAttribute('aria-pressed', 'true'); const by = smooth ? 1 : 3; st.play = setInterval(() => setStep(st.step >= 24 ? 0 : Math.floor(st.step / by) * by + by, true), smooth ? 260 : 800); }
+  function stop() {
+    clearInterval(st.play); st.play = null;
+    const btn = $('nowPlay');
+    if (btn) { btn.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-label', 'Play the next 3 hours'); }
+  }
+  function play() {
+    if (st.play) { stop(); draw(); return; }
+    if (!st.r || maxStep() === 0) return;
+    const btn = $('nowPlay');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.setAttribute('aria-label', 'Pause playback');
+    const by = smooth ? 1 : 3, mx = maxStep();
+    const interval = Math.round((smooth ? 260 : 800) / st.speed);
+    st.play = setInterval(() => setStep(st.step >= mx ? 0 : Math.min(mx, Math.floor(st.step / by) * by + by), true), interval);
+  }
+  function cycleSpeed() {
+    const i = SPEEDS.indexOf(st.speed);
+    st.speed = SPEEDS[(i + 1) % SPEEDS.length];
+    dock();
+    if (st.play) { stop(); play(); }
+  }
 
   // ---- the map and the card
-  // the shapes for every step, the one on screen first, then the quarter hours, then the 5-minute ones in between
-  function shape() {
-    if (!shapes) { shapes = new Worker('nowcast-geo.js?v=3', { type: 'module' }); shapes.onmessage = ({ data: m }) => { if (m.gen !== gen || !S.nowcast) return; if (st.fresh) { st.geo = new Map(); st.fresh = false; } st.geo.set(m.step, m.geo); if (m.step === st.step) draw(!!st.play); }; }
-    const pick = (r) => r && { dim: r.dim, box: r.box, hourly: r.hourly }, all = [st.step, ...[0, 3, 6, 9, 12, 15, 18, 21, 24], ...(smooth ? Array.from({ length: 25 }, (_, i) => i) : [])]; st.fresh = true;
-    shapes.postMessage({ gen: ++gen, a: pick(st.r), b: pick(st.b), bands: bands(), round: S.region === 'England' ? 56 : 8, steps: [...new Set(all)] });
+  function ensureShapes() {
+    if (shapes) return;
+    shapes = new Worker('nowcast-geo.js?v=4', { type: 'module' });
+    shapes.onmessage = ({ data: m }) => {
+      if (m.gen !== gen || !S.nowcast) return;
+      if (st.fresh) { st.geo = new Map(); st.geoDur = m.dur || st.dur; st.fresh = false; }
+      st.geo.set(m.step, m.geo);
+      const wKey = `${m.gen}:${m.step}`;
+      if (waiters.has(wKey)) { waiters.get(wKey)(m.geo); waiters.delete(wKey); }
+      if (m.step === st.step && (m.dur || st.dur) === st.dur) draw(!!st.play);
+    };
   }
-  function draw(quick) {
-    const r = st.r, g = st.geo?.get(st.step); if (!r || !g || st.fresh || !S.nowcast) return; const a = from(), b = a + 3600; S.current = null; X.setGeo(g); $('summary').classList.remove('hidden'); $('summary').classList.add('has-timed-map');
-    X.renderSummaryPeak(g); $('sumKicker').textContent = r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`; $('sumTitle').textContent = `Lightning in the next 3 hours, ${S.region}`;
-    $('sumValid').textContent = `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)}`; $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`; if (!quick) { info(); obs(); } extrasDraw(quick); if (r.T === st.t) { $('nowPeriods').classList.remove('loading'); if ($('timingStatus').textContent) status(''); }
-  }
-  function info() {
-    const r = st.r, i = Math.round(st.step / 3), n = r.strikes.filter(s => s[2] < r.T).length, dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(r.dir / 45) % 8], L = [];
-    L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${n && r.check > .15 ? ' Storms are holding up better than expected half an hour ago, so chances are raised.' : n && r.check < -.15 ? ' Storms are fading faster than expected half an hour ago, so chances are lowered.' : ''}`);
-    L.push(`<b>Starts from:</b> ${r.src}, ${r.note}.${r.src === 'Hourcast' && Math.abs(r.trust - 1) > .08 ? ` The last 2 hours were ${r.trust > 1 ? 'busier than it expected, so it is raised' : 'quieter than it expected, so it is lowered'}.` : ''}${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${i > 4 ? ' This far ahead is less certain.' : ''}`);
-    const H = r.hitHour?.[i], P = r.hourly?.[i]; if (H && P) { let o = 0, h = 0, f = 0, g = 0; for (let k = 0; k < H.length; k++) { const p = P[k] >= 50; if (H[k]) { o++; if (p) h++; } if (p) { f++; if (H[k]) g++; } } L.push(o ? `<b>How it did:</b> ${Math.round(100 * h / o)}% of the places that got lightning were in the 20%+ area.${f ? ` Lightning came within 20 km of ${Math.round(100 * g / f)}% of that area.` : ''}` : '<b>How it did:</b> no lightning in this hour.'); }
-    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('');
-  }
-  // the radar and lightning bar: an hour that has begun shows what then happened, like Hourcast; otherwise the hour before now
-  function obs() { const r = st.r, a = r.T + Math.round(st.step / 3) * 900, past = !r.live && a + 600 < now(), s = past ? a : r.T - 3600, e = past ? a + 3600 : r.T, k = `nowcast-${s}-${e}`; if (k === last) return; last = k; const at = (t) => ({ toDate: () => new Date(t * 1000), toMillis: () => t * 1000 }); X.extras().onShownOutlook({ id: k, type: 'nowcast', region: S.region, validFrom: at(s), validTo: at(e), createdAt: at(r.T) }); }
-  // severe flags ride with their storm for 45 minutes; satellite flashes are off unless asked for
-  function layers() { const map = X.map(); if (!map.isStyleLoaded() && !map.getSource('hoco')) return false; if (!map.getSource('nc-trk')) { const under = map.getLayer('strikes') ? 'strikes' : undefined; map.addSource('nc-trk', { type: 'geojson', data: FC() }); map.addSource('nc-flash', { type: 'geojson', data: FC() });
-    map.addLayer({ id: 'nc-flash', type: 'circle', source: 'nc-flash', paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 5, 2.2, 10, 70], 'circle-color': '#c04df0', 'circle-blur': 0.8, 'circle-opacity': 0.35 } }, under); map.addLayer({ id: 'nc-trk', type: 'line', source: 'nc-trk', paint: { 'line-color': X.dark() ? '#fff' : '#1a2a44', 'line-width': 1.8, 'line-dasharray': [2, 1.6] } }, under); } return true; }
-  function extrasDraw(quick) {
-    st.marks.forEach(m => m.remove()); st.marks = []; const map = X.map(), on = S.nowcast && st.r && layers(); if (!on) return; const all = [...(st.r.severe || []), ...(st.b?.severe || [])], show = st.severe && st.step <= 9 ? all : [], L = [], s = st.step / 3, yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
-    for (const f of show) { const ks = RANK.filter(k => f.h[k]), el = document.createElement('button'); if (!ks.length) continue; el.className = 'nc-sv ' + ks[0]; el.setAttribute('aria-label', ks.map(k => NAME[k]).join(', ')); el.innerHTML = `<svg viewBox="0 0 24 24">${ICON[ks[0]]}</svg>${ks.length > 1 ? `<b>${ks.length}</b>` : ''}`; el.style.zIndex = 10 - RANK.indexOf(ks[0]);
-      const pop = new mapboxgl.Popup({ maxWidth: '280px', offset: 15, className: 'strikepop' }).setHTML(`${ks.map(k => `<div class="sp-head"><b>${NAME[k]}</b></div><ul class="nc-why">${f.h[k].why.map(w => `<li>${w[0].toUpperCase() + w.slice(1)}</li>`).join('')}</ul>`).join('')}<div class="nc-foot">Moving at about ${Math.round(f.sp / 5) * 5} km/h.${f.rate >= 1 ? ` ${Math.round(f.rate)} flashes a minute.` : ''} Experimental, not an official warning.</div>`);
-      st.marks.push(new mapboxgl.Marker({ element: el }).setLngLat([f.lo + f.v[0] * s, latOf(my(f.la) - f.v[1] * s * yS * 2)]).setPopup(pop).addTo(map)); L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } }); }
-    map.getSource('nc-trk').setData(FC(L)); if (quick) return;
-    map.getSource('nc-flash').setData(FC(st.flash ? [...(st.r.flash || []), ...(st.b?.flash || [])].map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) : []));
-    const box = $('sumHazards'), c = {}; for (const f of all) for (const k in f.h) (c[k] ||= []).push(f); const ks = RANK.filter(k => c[k]); box.innerHTML = ks.map(k => `<span class="sev-chip">${SHORT[k]} possible near ${X.nearestPlace(c[k][0].la, c[k][0].lo)}${c[k].length > 1 ? ` +${c[k].length - 1}` : ''}</span>`).join(''); box.classList.toggle('hidden', !ks.length); X.measureDock();
+  function shape(extraSteps = []) {
+    ensureShapes();
+    const mx = maxStep();
+    const grids = activeGrids();
+    const pick = { dim: st.r.dim, box: st.r.box, grids };
+    const qtr = [];
+    for (let s = 0; s <= mx; s += 3) qtr.push(s);
+    if (qtr.at(-1) !== mx) qtr.push(mx);
+    const fine = smooth ? Array.from({ length: mx + 1 }, (_, i) => i) : [];
+    const all = [...new Set([st.step, ...extraSteps, ...qtr, ...fine])].filter(s => s >= 0 && s <= mx);
+    st.fresh = true;
+    waiters.clear();
+    shapes.postMessage({ gen: ++gen, a: pick, b: null, dur: st.dur, bands: bands(), round: 8, steps: all });
   }
 
-  $('nowSlider').oninput = (e) => { stop(); setStep(smooth ? +e.target.value : Math.round(e.target.value / 3) * 3); }; $('nowPlay').onclick = play; $('nowPrev').onclick = () => step(-1); $('nowNext').onclick = () => step(1);
+  function draw(quick) {
+    const r = st.r, g = st.geo?.get(st.step);
+    if (!r || !g || st.fresh || !S.nowcast) return;
+    const a = from(), b = a + st.dur * 60;
+    S.current = null; X.setGeo(g);
+    $('summary').classList.remove('hidden');
+    $('summary').classList.add('has-timed-map');
+    X.renderSummaryPeak(g);
+    $('sumKicker').textContent = r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`;
+    $('sumTitle').textContent = `Lightning in the next ${DUR_LABEL[st.dur]}, ${S.region}`;
+    $('sumValid').textContent = `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)} ${tzName(a)}`;
+    $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`;
+    if (!quick) { info(); obs(); }
+    extrasDraw(quick);
+    if (r.T === st.t) {
+      st.loading = false;
+      $('summary').classList.remove('nc-loading');
+      $('nowPeriods').classList.remove('loading');
+      if ($('timingStatus').textContent) status('');
+    }
+  }
+
+  function info() {
+    const r = st.r; if (!r) return;
+    const i = Math.round(st.step / 3), n = r.strikes.filter(s => s[2] < r.T).length;
+    const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(r.dir / 45) % 8];
+    const L = [];
+    L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${n && r.check > .15 ? ' Storms are holding up better than expected half an hour ago, so chances are raised.' : n && r.check < -.15 ? ' Storms are fading faster than expected half an hour ago, so chances are lowered.' : ''}`);
+    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.src === 'Hourcast' && Math.abs(r.trust - 1) > .08 ? ` The last 2 hours were ${r.trust > 1 ? 'busier than it expected, so it is raised' : 'quieter than it expected, so it is lowered'}.` : ''}${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
+    if (st.dur === 60) {
+      const H = r.hitHour?.[i], P = r.hourly?.[i];
+      if (H && P) {
+        let o = 0, h = 0, f = 0, g = 0;
+        for (let k = 0; k < H.length; k++) { const p = P[k] >= 50; if (H[k]) { o++; if (p) h++; } if (p) { f++; if (H[k]) g++; } }
+        L.push(o ? `<b>How it did:</b> ${Math.round(100 * h / o)}% of the places that got lightning were in the 20%+ area.${f ? ` Lightning came within 20 km of ${Math.round(100 * g / f)}% of that area.` : ''}` : '<b>How it did:</b> no lightning in this hour.');
+      }
+    } else if (!r.live && r.hitHour?.length) {
+      L.push(`<b>How it did:</b> switch frame duration to 1 hour for verification stats.`);
+    }
+
+    // Data provenance summary for this exact Nowcast run
+    const m = r.meta;
+    let prov = '';
+    if (m) {
+      const rf = m.radarFrames || [], rfTxt = rf.length ? rf.map(ms => fmt(ms / 1000)).join(', ') : 'None loaded';
+      const satT = m.sat?.liTimes, satTxt = satT == null ? 'Checking…' : satT.length ? satT.map(ms => fmt(ms / 1000)).join(', ') : 'None for this time';
+      const snd = m.soundings, sndTxt = snd?.asked == null ? (r.radarT ? 'Checking…' : 'Skipped (no radar)') : `${snd.air} of ${snd.asked} active storm cells`;
+      const hcTxt = `${esc(m.hourcast?.src || r.src)}${m.hourcast?.issued ? ` · issued ${fmt(m.hourcast.issued)}` : ''}${m.hourcast?.windows ? ` (${m.hourcast.windows} windows)` : ''}${m.hourcast?.id ? ` · <code>${esc(m.hourcast.id)}</code>` : ''}`;
+      const sumParts = [`${rf.length} radar`, `${m.strikesCount15m} strikes`, esc(m.hourcast?.src || r.src)];
+      if (satT?.length) sumParts.push(`${satT.length} sat`);
+      prov = `<details class="nc-data">
+        <summary>Data used · ${sumParts.join(' · ')}</summary>
+        <dl>
+          <dt>Radar (${rf.length}/${m.radarExpected ?? 6})</dt><dd>${rfTxt}${m.lag ? ` · ${m.lag} min lag` : ''}</dd>
+          <dt>Lightning</dt><dd>${fmt(m.strikesWindow[0])}–${fmt(m.strikesWindow[1])} (${m.strikesCount15m.toLocaleString('en-GB')} live) · bias check ${fmt(m.strikesTrustWindow[0])}–${fmt(m.strikesTrustWindow[1])} · ${esc(m.strikesSource)}</dd>
+          <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
+          <dt>Base forecast</dt><dd>${hcTxt}</dd>
+          <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
+        </dl>
+      </details>`;
+    }
+    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + prov;
+  }
+
+  // the radar and lightning bar: an hour that has begun shows what then happened, like Hourcast; otherwise the hour before now
+  function obs() {
+    const r = st.r, a = r.T + Math.round(st.step / 3) * 900, past = !r.live && a + 600 < now(), s = past ? a : r.T - 3600, e = past ? a + 3600 : r.T, k = `nowcast-${s}-${e}`;
+    if (k === last) return; last = k;
+    const at = (t) => ({ toDate: () => new Date(t * 1000), toMillis: () => t * 1000 });
+    X.extras().onShownOutlook({ id: k, type: 'nowcast', region: S.region, validFrom: at(s), validTo: at(e), createdAt: at(r.T) });
+  }
+
+  function layers() {
+    const map = X.map();
+    if (!map.isStyleLoaded() && !map.getSource('hoco')) return false;
+    if (!map.getSource('nc-trk')) {
+      const under = map.getLayer('strikes') ? 'strikes' : undefined;
+      map.addSource('nc-trk', { type: 'geojson', data: FC() });
+      map.addSource('nc-flash', { type: 'geojson', data: FC() });
+      map.addLayer({ id: 'nc-flash', type: 'circle', source: 'nc-flash', paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 5, 2.2, 10, 70], 'circle-color': '#c04df0', 'circle-blur': 0.8, 'circle-opacity': 0.35 } }, under);
+      map.addLayer({ id: 'nc-trk', type: 'line', source: 'nc-trk', paint: { 'line-color': X.dark() ? '#fff' : '#1a2a44', 'line-width': 1.8, 'line-dasharray': [2, 1.6] } }, under);
+    } else if (map.getLayer('nc-trk')) {
+      map.setPaintProperty('nc-trk', 'line-color', X.dark() ? '#fff' : '#1a2a44');
+    }
+    return true;
+  }
+
+  // Severe markers: display ALL co-occurring hazard symbols inside each marker, avoid global `.spin` animation collision,
+  // stop click propagation so Mapbox doesn't open a second popup underneath, and keep summary badges honest across forecast hours.
+  function extrasDraw(quick) {
+    st.marks.forEach(m => m.remove()); st.marks = [];
+    const map = X.map(), on = S.nowcast && st.r && layers();
+    if (!on) return;
+    const all = st.r.severe || [], show = st.severe && st.step <= 9 ? all : [], L = [], s = st.step / 3, yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
+    for (const f of show) {
+      const ks = RANK.filter(k => f.h[k]);
+      if (!ks.length) continue;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `nc-sv nc-sv-${ks[0]}${ks.length > 1 ? ' nc-sv-multi' : ''}`;
+      el.setAttribute('aria-label', ks.map(k => NAME[k]).join(', '));
+      el.innerHTML = ks.map(k => `<span class="nc-sv-chip nc-sv-${k}" title="${NAME[k]}"><svg viewBox="0 0 24 24">${ICON[k]}</svg></span>`).join('');
+      el.style.zIndex = String(10 - RANK.indexOf(ks[0]));
+      const pop = new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(
+        `${ks.map(k => `<div class="sp-head"><span class="nc-pop-dot nc-sv-${k}"></span><b>${NAME[k]}</b></div><ul class="nc-why">${f.h[k].why.map(w => `<li>${w[0].toUpperCase() + w.slice(1)}</li>`).join('')}</ul>`).join('')}<div class="nc-foot">Moving at about ${Math.round(f.sp / 5) * 5} km/h.${f.rate >= 1 ? ` ${Math.round(f.rate)} flashes a minute.` : ''} Experimental, not an official warning.</div>`
+      );
+      const stopEv = (e) => { e.stopPropagation(); };
+      el.addEventListener('mousedown', stopEv);
+      el.addEventListener('pointerdown', stopEv);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeAllPopups(pop.isOpen() ? pop.getElement() : null);
+      });
+      st.marks.push(new mapboxgl.Marker({ element: el }).setLngLat([f.lo + f.v[0] * s, latOf(my(f.la) - f.v[1] * s * yS * 2)]).setPopup(pop).addTo(map));
+      L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
+    }
+    map.getSource('nc-trk').setData(FC(L));
+    if (quick) return;
+    map.getSource('nc-flash').setData(FC(st.flash ? (st.r.flash || []).map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) : []));
+
+    const box = $('sumHazards'), c = {};
+    for (const f of all) for (const k in f.h) (c[k] ||= []).push(f);
+    const ks = RANK.filter(k => c[k]);
+    if (!ks.length) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+    } else if (st.step <= 9) {
+      box.innerHTML = ks.map(k => `<span class="sev-chip"><i class="nc-chip-dot nc-sv-${k}"></i>${SHORT[k]} possible near ${X.nearestPlace(c[k][0].la, c[k][0].lo)}${c[k].length > 1 ? ` +${c[k].length - 1}` : ''}</span>`).join('');
+      box.classList.remove('hidden');
+    } else {
+      box.innerHTML = `<span class="sev-chip sev-chip-past" title="Severe storm flags track existing radar cores over the first 45 minutes of the run">Run start (${fmt(st.r.T)}): ${ks.map(k => `${SHORT[k]} (${c[k].length})`).join(' · ')}</span>`;
+      box.classList.remove('hidden');
+    }
+    X.measureDock();
+  }
+
+  // ---- Export bridge: lets export.js render Nowcast PNGs, KML, and 3-hour animated GIFs/videos
+  function exportRun() {
+    if (!st.r) return null;
+    const a = from(), b = a + st.dur * 60;
+    const at = (s) => ({ toDate: () => new Date(s * 1000), toMillis: () => s * 1000 });
+    return {
+      id: `nowcast-${S.region}-${st.r.T}-${st.dur}m`,
+      type: 'nowcast',
+      region: S.region,
+      validFrom: at(a),
+      validTo: at(b),
+      runStart: at(st.r.T),
+      runEnd: at(st.r.T + 10800),
+      createdAt: at(st.r.T),
+      windowValidity: `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)} ${tzName(a)} (${DUR_LABEL[st.dur]})`,
+      frameDurMin: st.dur,
+      live: !!st.r.live,
+      src: st.r.src,
+      note: st.r.note,
+      severe: st.r.severe || [],
+      meta: st.r.meta || null,
+      geo: st.geo?.get(st.step) || null,
+      step: st.step,
+    };
+  }
+
+  async function exportFrames(stepBy = 3) {
+    if (!st.r) return [];
+    ensureShapes();
+    const mx = maxStep(), steps = [];
+    for (let s = 0; s <= mx; s += stepBy) steps.push(s);
+    if (steps.at(-1) !== mx) steps.push(mx);
+    const missing = steps.filter(s => !st.geo.has(s) || st.geoDur !== st.dur);
+    if (missing.length) {
+      const want = missing.map(s => new Promise((res) => waiters.set(`${gen}:${s}`, res)));
+      if (st.geoDur !== st.dur) st.fresh = true;
+      shapes.postMessage({ gen, a: { dim: st.r.dim, box: st.r.box, grids: activeGrids() }, b: null, dur: st.dur, bands: bands(), round: 8, steps: missing });
+      await Promise.race([Promise.all(want), new Promise(r => setTimeout(r, 8000))]);
+    }
+    const yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
+    return steps.map((step) => {
+      const a = st.r.T + step * 300, b = a + st.dur * 60, frac = step / 3;
+      const marks = st.severe && step <= 9 ? (st.r.severe || []).map(f => ({
+        ks: RANK.filter(k => f.h[k]),
+        lon: f.lo + f.v[0] * frac,
+        lat: latOf(my(f.la) - f.v[1] * frac * yS * 2),
+        ahead: f.ahead || [],
+        la: f.la, lo: f.lo,
+      })).filter(m => m.ks.length) : [];
+      return { step, offsetMin: step * 5, a: a * 1000, b: b * 1000, geo: st.geo.get(step) || FC(), marks };
+    });
+  }
+
+  // ---- wire controls
+  $('nowSlider').oninput = (e) => { stop(); setStep(smooth ? +e.target.value : Math.round(e.target.value / 3) * 3); };
+  $('nowPlay').onclick = play;
+  $('nowPrev').onclick = () => step(-1);
+  $('nowNext').onclick = () => step(1);
   const step = (d) => { stop(); setStep((d > 0 ? Math.floor(st.step / 3) : Math.ceil(st.step / 3)) * 3 + d * 3); };
-  $('nowStart').oninput = (e) => setStart(+e.target.value); $('nowEarlier').onclick = () => nudge(-1); $('nowLater').onclick = () => nudge(1); $('nowLive').onclick = () => { if (!st.live) live(); };
+  $('nowStart').oninput = (e) => setStart(+e.target.value);
+  $('nowEarlier').onclick = () => nudge(-1);
+  $('nowLater').onclick = () => nudge(1);
+  $('nowLive').onclick = () => { if (!st.live) live(); };
+  $('nowDur') && ($('nowDur').onchange = (e) => setDuration(+e.target.value));
+  $('nowSpeed') && ($('nowSpeed').onclick = cycleSpeed);
+  $('nowHistBtn') && ($('nowHistBtn').onclick = () => { st.histOpen = !st.histOpen; syncHistToggle(); X.measureDock(); });
+  $('nowHintClose') && ($('nowHintClose').onclick = () => { try { localStorage.setItem('hocoNowcastHint', '1'); } catch {} $('nowHint')?.classList.add('hidden'); X.measureDock(); });
+  $('nowBaseSel') && ($('nowBaseSel').onchange = async (e) => {
+    const id = e.target.value;
+    st.baseId = id;
+    if (id === 'auto') { st.base = st.run = null; load(); return; }
+    const picked = st.baseChoices.find(r => r.id === id);
+    if (!picked || !X.loadHourcastBase) return;
+    status('Linking Hourcast…');
+    try {
+      const base = await X.loadHourcastBase(picked);
+      if (!base) { X.toast?.('That Hourcast has no saved hourly windows'); st.baseId = 'auto'; renderBaseSelect(); status(''); return; }
+      st.base = base;
+      st.run = base.own ? null : base.id;
+      load();
+    } catch {
+      X.toast?.('Could not link that Hourcast run');
+      st.baseId = 'auto'; renderBaseSelect(); status('');
+    }
+  });
+  addEventListener('keydown', (e) => { if (S.nowcast && e.key === 'Escape') closeAllPopups(); });
+
   return {
-    open({ t = null, run = null, base = null } = {}) { S.nowcast = true; last = null; st.r = st.b = null; st.step = 0; st.base = base; st.run = run; st.live = !t; st.t = t ? Math.min(Math.round(fromUK(t) / 300) * 300, Math.floor(now() / 300) * 300 - 300) : 0; st.day = t ? ukLocal(st.t * 1000).slice(0, 10) : null;
-      $('summary').classList.remove('hidden'); $('empty').classList.add('hidden'); $('skel').classList.add('hidden'); $('dock').classList.remove('hidden'); $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('sumKicker').textContent = 'Nowcast'; $('sumSev').classList.add('hidden'); $('sumSevDesc').classList.add('hidden'); $('sumHazards').classList.add('hidden'); $('nowInfo').innerHTML = ''; load(); },
-    close() { stop(); clearTimeout(st.timer); clearInterval(st.tick); st.id++; st.marks.forEach(m => m.remove()); st.marks = []; const map = X.map(); for (const i of ['nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); } $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map'); st.r = st.b = null; },
-    day(key) { if (!key || key === today()) return live(); const h = st.t ? ukLocal(st.t * 1000).slice(11) : '15:00'; st.day = key; st.live = false; st.base = st.run = null; st.t = fromUK(`${key}T${st.r && !st.r.live ? h : '15:00'}`); load(); },
-    region() { st.r = st.b = null; st.base = st.run = null; last = null; $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('nowInfo').innerHTML = ''; load(); }, live, step,
-    restyle() { if (S.nowcast) extrasDraw(); }, recolour() { if (st.r) shape(); }, extras() { last = null; if (st.r) obs(); }, set(k, on) { st[k] = on; extrasDraw(); }, get: (k) => st[k], at: () => ({ live: st.live, t: st.live ? now() : st.t, day: st.day }), state: st };
+    open({ t = null, run = null, base = null, dur = null } = {}) {
+      S.nowcast = true; last = null; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
+      st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
+      st.base = base; st.run = run; st.baseId = base?.id || 'auto';
+      st.live = !t; st.histOpen = !st.live;
+      st.t = t ? Math.min(Math.round(fromUK(t) / 300) * 300, Math.floor(now() / 300) * 300 - 300) : 0;
+      st.day = t ? ukLocal(st.t * 1000).slice(0, 10) : null;
+      $('summary').classList.remove('hidden'); $('empty').classList.add('hidden'); $('skel').classList.add('hidden'); $('dock').classList.remove('hidden');
+      $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('sumKicker').textContent = 'Nowcast';
+      $('sumSev').classList.add('hidden'); $('sumSevDesc').classList.add('hidden'); $('sumHazards').classList.add('hidden'); $('nowInfo').innerHTML = '';
+      const hint = $('nowHint');
+      if (hint) { let seen = false; try { seen = localStorage.getItem('hocoNowcastHint') === '1'; } catch {} hint.classList.toggle('hidden', seen); }
+      load();
+    },
+    close() {
+      stop(); clearTimeout(st.timer); clearInterval(st.tick); st.id++; st.loading = false;
+      $('summary').classList.remove('nc-loading');
+      st.marks.forEach(m => m.remove()); st.marks = [];
+      const map = X.map();
+      for (const i of ['nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
+      $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map');
+      document.body.classList.remove('nowcast-hist-open');
+      $('nowHint')?.classList.add('hidden');
+      $('nowBaseBox')?.classList.add('hidden');
+      st.r = null;
+    },
+    day(key) {
+      if (!key || key === today()) return live();
+      const h = st.t ? ukLocal(st.t * 1000).slice(11) : '15:00';
+      st.day = key; st.live = false; st.histOpen = true; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = '';
+      st.t = fromUK(`${key}T${st.r && !st.r.live ? h : '15:00'}`); load();
+    },
+    region() {
+      st.r = null; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; last = null;
+      $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('nowInfo').innerHTML = ''; load();
+    },
+    live, step, play, stop, setDuration, durPhrase, exportRun, exportFrames,
+    getDuration: () => st.dur,
+    restyle() { if (S.nowcast) extrasDraw(); },
+    recolour() { if (st.r) shape(); },
+    extras() { last = null; if (st.r) obs(); },
+    set(k, on) { st[k] = on; extrasDraw(); },
+    get: (k) => st[k],
+    at: () => ({ live: st.live, t: st.live ? now() : st.t, day: st.day }),
+    state: st,
+  };
 }
