@@ -96,6 +96,11 @@ export function carry(G, F, mot, min) { const { NC, NR, n } = G, o = new Float32
   for (let k = 0; k < n; k++) { const y = ((k / NC) | 0) - mot.v[k] * s, x = k % NC - mot.u[k] * s, r = Math.floor(y), c = Math.floor(x); if (r < 0 || c < 0 || r >= NR - 1 || c >= NC - 1) continue; const a = y - r, b = x - c, q = r * NC + c;
     o[k] = (F[q] * (1 - b) + F[q + 1] * b) * (1 - a) + (F[q + NC] * (1 - b) + F[q + NC + 1] * b) * a; } return o; }
 
+// the same as carry, for moving many fields by the same amount
+export function mover(G, mot, min) { const { NC, NR, n } = G, s = min / 15, Q = new Int32Array(n).fill(-1), A = new Float32Array(n), B = new Float32Array(n);
+  for (let k = 0; k < n; k++) { const y = ((k / NC) | 0) - mot.v[k] * s, x = k % NC - mot.u[k] * s, r = Math.floor(y), c = Math.floor(x); if (r < 0 || c < 0 || r >= NR - 1 || c >= NC - 1) continue; Q[k] = r * NC + c; A[k] = y - r; B[k] = x - c; }
+  return (F) => { const o = new Float32Array(n); for (let k = 0; k < n; k++) { const q = Q[k]; if (q < 0) continue; const f0 = F[q], f1 = F[q + 1], f2 = F[q + NC], f3 = F[q + NC + 1]; if (f0 || f1 || f2 || f3) { const a = A[k], b = B[k]; o[k] = (f0 * (1 - b) + f1 * b) * (1 - a) + (f2 * (1 - b) + f3 * b) * a; } } return o; }; }
+
 // ---- Hourcast on this grid. 20 km hourly chance -> 10 km, 15-minute chance (same archive ratio as before)
 export const HC_K = 4.4 / 2.1 / 4;
 export function hourGrid(G, pts) {   // pts: [lon, lat, risk %]
@@ -228,19 +233,28 @@ export function state(D, b0, given, tr) {   // given: motion worked out on the 5
   const trustField = localTrust(D, b0);
   return { T, b0, lag, mot, z0, still, past, live, liAge, irAge, sat: !!(sL[0] || sL[1] || sL[2]), flash: G.dilate(flash), many: G.dilate(many), cool: G.dilate(cool), cold: G.dilate(cold), core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), top: G.dilate(top), hold: G.dilate(hold), born: G.dilate(born), trend, rate, far: G.blur(live, 35), trust: tr ?? trust(D, b0), trustField, grow15, trend1h, passed, capBroken, speed };
 }
-// ---- new storms. Small showers growing on radar, with no lightning near them yet, were forecast about 40% too low. Learned from 7 storm days
-// (tested on days left out); it changes nothing where radar shows no developing shower or where storms already are.
-// Rows: hours starting now, +30, +60, +120 min. Columns: a growing shower, extra when the forecast is low, extra when satellites see unstable air.
-const EARLY = [[0, 0.28, 1.23, 0.53], [30, 0.19, 0.66, 0.66], [60, 0.10, 0.39, 0.81], [120, 0, 0, 0]];
-export function earlySigns(D, S, z0, z10, z30, li = null) { if (!z0) return null;
-  const { G } = D, n = G.n, f0 = Float32Array.from(z0), b = z10 && carry(G, G.dilate(Float32Array.from(z10)), S.mot, 10), c = z30 && carry(G, G.dilate(Float32Array.from(z30)), S.mot, 30), bg = G.blur(f0, 18), cell = new Float32Array(n), grow = new Float32Array(n), born = new Float32Array(n), m = G.clutter, f = G.fine, nc = G.NC / f;
-  for (let k = 0; k < n; k++) { const v = f0[k]; if (v < 25 || S.still?.[k] || m?.[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)]) continue; if (v >= 28) cell[k] = clip((v - bg[k] - 10) / 18, 0, 1); if (b) grow[k] = clip((v - Math.max(12, b[k])) / 15, 0, 1); if (c && v >= 30 && c[k] < 22) born[k] = clip((v - 25) / 15, 0, 1); }
-  const sm = (F) => G.blur(G.dilate(F), 8), A = [cell, grow, born].map(sm), sig = Float32Array.from(A[0], (x, k) => clip(Math.max(x, A[1][k], A[2][k]) / 0.5, 0, 1));
-  const near = G.blur(G.dilate(G.dilate(G.dilate(footprint(G, D.bins, S.b0 - 12, S.b0)))), 8), live = G.blur(footprint(G, D.bins, S.b0 - 6, S.b0), 8);
-  return { sig, near, live, li }; }
-export function earlyBoost(D, S, E, p, s) { if (!E || !p || s >= 120) return p; const { G } = D, i = EARLY.findIndex((r, j) => s < EARLY[j + 1][0]), a = EARLY[i], b = EARLY[i + 1], t = (s - a[0]) / (b[0] - a[0]), w = [1, 2, 3].map(j => a[j] * (1 - t) + b[j] * t), r = carry(G, E.sig, S.mot, s + 35), lv = carry(G, E.live, S.mot, s + 30), o = Float32Array.from(p);
-  for (let k = 0; k < G.n; k++) { if (!(r[k] > 0)) continue; const g = (1 - clip(E.near[k] * 1.5, 0, 1)) * (1 - clip(lv[k] / 0.06, 0, 1)); if (g <= 0) continue; const q = clip(p[k], 0.002, 0.995), z = Math.log(q / (1 - q)), u = E.li && Number.isFinite(E.li[k]) ? clip(-E.li[k] / 6.4, 0, 1) : 0; o[k] = Math.max(p[k], sg(z + g * r[k] * (w[0] + w[1] * clip((-1.4 - z) / 2.5, 0, 1) + w[2] * u))); }
-  return o; }
+// ---- new storms: places with no lightning near them in the last half hour. Radar growth and Hourcast count together here: a growing shower where
+// Hourcast expects storms is worth far more than either alone, and Hourcast with nothing on radar is worth little. How little lightning has been seen so far is left out on purpose: it held back the first storms of a day. Decision trees (data/nowcast/
+// new-storms.json) learned from 30 days; the demo storm days use trees that never saw them. The order of NEW is the order the trees use.
+export const NEW = ['s', 'p', 'h', 'hmax', 'gmax', 'gpath', 'lpath', 'cpath', 'g5', 'g10', 'g15', 'born', 'cell', 'lvl', 'gw', 'w20', 'z30', 'z40', 'far', 'mm', 'tf', 'li', 'hour', 'near'], NODES = [0, 30, 60, 120];
+export function newSigns(D, S, Z, li = null) { const [z0, z5, z10, z15, z30] = Z; if (!z0) return null;   // radar now and 5, 10, 15 and 30 minutes before
+  const { G } = D, n = G.n, m = G.clutter, f = G.fine, nc = G.NC / f, v0 = Float32Array.from(z0); for (let k = 0; k < n; k++) if (v0[k] && (S.still?.[k] || m?.[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)])) v0[k] = 0;
+  const was = (z, a) => z && carry(G, G.dilate(Float32Array.from(z)), S.mot, a), p5 = was(z5, 5), p10 = was(z10, 10), p15 = was(z15, 15), p30 = was(z30, 30), bg = G.blur(v0, 18), mk = (fn) => { const o = new Float32Array(n); for (let k = 0; k < n; k++) if (v0[k] >= 22) o[k] = clip(fn(k, v0[k]), 0, 1); return o; }, sm = (F) => G.blur(G.dilate(F), 8);
+  const g5 = mk((k, v) => p5 ? (v - Math.max(12, p5[k])) / 12 : 0), g10 = mk((k, v) => p10 ? (v - Math.max(12, p10[k])) / 15 : 0), g15 = mk((k, v) => p15 ? (v - Math.max(12, p15[k])) / 18 : 0), born = mk((k, v) => p30 && p30[k] < 22 && v >= 26 ? (v - 22) / 14 : 0), gm = Float32Array.from(g5, (x, k) => Math.max(x, g10[k], g15[k], born[k])), has = (t) => sm(Float32Array.from(v0, v => v >= t ? 1 : 0));
+  const b0 = S.b0, fl = footprint(G, D.bins, b0 - 6, b0);
+  return { F: { gmax: sm(gm), g5: sm(g5), g10: sm(g10), g15: sm(g15), born: sm(born), cell: sm(mk((k, v) => v >= 28 ? (v - bg[k] - 10) / 18 : 0)), lvl: G.blur(G.dilate(mk((k, v) => (v - 22) / 33)), 6), gw: G.blur(gm, 30), w20: G.blur(Float32Array.from(v0, v => v >= 18 ? 1 : 0), 40), z30: has(30), z40: has(40), far: S.far }, near: G.blur(G.dilate(G.dilate(G.dilate(footprint(G, D.bins, b0 - 12, b0)))), 8), beside: G.blur(G.dilate(G.dilate(G.dilate(fl))), 8), live: G.blur(fl, 8), li }; }
+export function newInputs(D, S, E, s, h) { const { G } = D, n = G.n, mv = (F, m) => (S.movers ??= new Map(), S.movers.has(m) || S.movers.set(m, mover(G, S.mot, m)), S.movers.get(m)(F)), top = (F) => { const a = mv(F, s + 10), b = mv(F, s + 35), c = mv(F, s + 60); return Float32Array.from(a, (x, k) => Math.max(x, b[k], c[k])); }, wide = G.blur(h, 40), F = {}, hr = ((S.T / 3600 + s / 60) % 24); for (const k in E.F) F[k] = mv(E.F[k], s + 35);
+  F.s = new Float32Array(n).fill(s); F.h = Float32Array.from(h, lo4); F.hmax = Float32Array.from(h, (x, k) => lo4(Math.max(x, wide[k]))); F.gpath = top(E.F.gmax); F.lpath = top(E.F.lvl); F.cpath = top(E.F.cell); F.far = Float32Array.from(F.far, x => Math.log1p(50 * x)); F.li = Float32Array.from({ length: n }, (_, k) => E.li && Number.isFinite(E.li[k]) ? clip(E.li[k], -10, 12) : 5); F.hour = new Float32Array(n).fill(hr); F.near = E.near; F.beside = E.beside; F.lv = mv(E.live, s + 30); return F; }
+// how far this step applies at each place: fully away from storms, not at all beside them
+export const newWeight = (F, k) => (1 - clip((F.beside[k] - 0.1) / 0.25, 0, 1)) * (1 - clip(F.lv[k] / 0.06, 0, 1));
+export function newTrees(G, F, M, J, W) {   // three yes/no questions a tree; only where W says the step applies
+  const X = NEW.map(k => F[k]), b = (M.bytes ??= Uint8Array.from(atob(M.data), c => c.charCodeAt(0))), zero = (G.none ??= new Float32Array(G.n)), ix = []; for (let k = 0; k < G.n; k++) if (W[k] > 0 && (!G.pad || G.isIn(k))) ix.push(k);
+  const I = Int32Array.from(ix), m = I.length, z = new Float32Array(m).fill(M.z0), lf = new Float32Array(8);
+  for (let t = 0; t < M.n; t++) { const o = t * 22, x = [], e = []; for (let j = 0; j < 7; j++) { const f = b[o + 2 * j]; x.push(f === 255 ? zero : X[f]); e.push(f === 255 ? 1 : J.edges[f][b[o + 2 * j + 1]]); } for (let j = 0; j < 8; j++) { const v = b[o + 14 + j]; lf[j] = (v > 127 ? v - 256 : v) * J.q; }
+    const [a0, a1, a2, a3, a4, a5, a6] = x, [e0, e1, e2, e3, e4, e5, e6] = e; for (let i = 0; i < m; i++) { const k = I[i]; z[i] += a0[k] < e0 ? (a1[k] < e1 ? (a3[k] < e3 ? lf[0] : lf[1]) : (a4[k] < e4 ? lf[2] : lf[3])) : (a2[k] < e2 ? (a5[k] < e5 ? lf[4] : lf[5]) : (a6[k] < e6 ? lf[6] : lf[7])); } }
+  const v = new Float32Array(G.n), c = new Float32Array(G.n); for (let i = 0; i < m; i++) { v[I[i]] = sg(z[i]); c[I[i]] = 1; } const vb = G.blur(v, 5), cb = G.blur(c, 5); return Float32Array.from(vb, (x, k) => { if (cb[k] <= 0.05) return M.z0; const p = clip(x / cb[k], 1e-4, 0.9999); return Math.log(p / (1 - p)); }); }   // smoothed as chances, so peaks and totals are kept
+export function newStorms(D, S, E, P, H, J, set = 'all') { const M = J?.[set]; if (!E || !M) return P; const { G } = D, at = NODES.map(s => { const i = s / 15; if (!P[i] || !H[i]) return null; const F = newInputs(D, S, E, s, H[i]), w = Float32Array.from(F.near, (_, k) => newWeight(F, k)); return { s, z: newTrees(G, F, M, J, w), w }; });
+  return P.map((p, i) => { if (!p) return p; const s = 15 * i, b = at.find(a => a && a.s >= s), a = at.filter(q => q && q.s <= s).at(-1); if (!a || !b) return p; const t = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0; return Float32Array.from(p, (x, k) => { const w = a.w[k] * (1 - t) + b.w[k] * t; if (w <= 0) return x; const q = clip(x, 1e-4, 0.9999), z = Math.log(q / (1 - q)); return sg(z + w * (a.z[k] * (1 - t) + b.z[k] * t - z)); }); }); }
 
 // ---- lightning feed gaps. No strikes at all for 15 minutes or more, just after a busy spell, with strong storms still on radar, is a
 // missing feed and not dying storms. Returns the gap in 5-minute bins (0: none).
