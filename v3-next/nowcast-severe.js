@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=35';
+import * as N from './nowcast-core.js?v=36';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -17,6 +17,8 @@ export function flashes(D, S, c) { const { G } = D, R = 12 / G.KM, v = c.m || ((
   const now = (o[0] + o[1]) / 2, ds = []; for (let i = 1; i < 7; i++) ds.push(((o[i] + o[i + 1]) - (o[i + 1] + o[i + 2])) / 2); const m = ds.reduce((a, b) => a + b, 0) / ds.length, sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) ** 2, 0) / ds.length), step = now - (o[1] + o[2]) / 2, before = (o[2] + o[3] + o[4]) / 3; return { rate: now, jump: now >= 4 && (step > Math.max(2, 2 * sd) || now > 2.5 * before + 2), series: o }; }
 
 // ---- soundings: at most a dozen points on a half-degree grid, one request, kept in memory + IndexedDB (with ±1h reuse, dedup, spacing, 429 & daily-limit backoff)
+// Each request brings the whole day for a place, for the same cost as a few hours. Every start time that day, and places half a degree away, then
+// reuse it, so moving the time slider asks for nothing new. Days still to come or under way are refreshed after 3 hours.
 const LV = [925, 850, 700, 500], VARS = [...LV.flatMap(p => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`]), 'cape', 'convective_inhibition', 'lifted_index', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'], air = new Map(), inflight = new Map();
 const MIN_GAP_MS = 1200;
 let lastReqAt = 0, backoffUntil = 0, dailyLimitUntil = 0, lastStatus = 'ok';
@@ -58,6 +60,13 @@ export function soundingStatus() {
   if (now < backoffUntil) return { status: 'rate_limited', until: backoffUntil };
   return { status: lastStatus, until: 0 };
 }
+const days = new Map(), dayKey = (la, lo, T) => `d|${(+la).toFixed(1)}|${(+lo).toFixed(1)}|${Math.floor(Math.round(T / 3600) / 24)}`;
+const goodDay = (b, T) => b && b.h && (Date.now() - b.at < 3 * 3600e3 || (Math.floor(T / 86400) + 1.25) * 864e5 < b.at);
+async function dayOf(la, lo, T) {   // the day already held for this place, else for a neighbour half a degree away
+  for (const [i, j] of [[0, 0], [0, .5], [0, -.5], [.5, 0], [-.5, 0]]) { const k = dayKey(+la + i, +lo + j, T); let b = days.get(k); if (!b) { b = await idbGet(k); if (b) days.set(k, b); } if (goodDay(b, T)) return b; }
+  return null;
+}
+const cut = (b, T) => { const i = Math.round(T / 3600) - Math.floor(Math.round(T / 3600) / 24) * 24; return Object.fromEntries(Object.entries(b.h).map(([k, v]) => [k, v.slice(i, i + 10)])); };   // a day starts 6 hours early, so this is 6 hours before to 3 after
 export const airKey = (la, lo, T) => `${(Math.round(la * 2) / 2).toFixed(1)}|${(Math.round(lo * 2) / 2).toFixed(1)}|${Math.round(T / 3600)}`;
 function cachedAir(la, lo, T) {
   const lat = (Math.round(la * 2) / 2).toFixed(1), lon = (Math.round(lo * 2) / 2).toFixed(1), h = Math.round(T / 3600);
@@ -79,7 +88,8 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     if (cachedAir(p[0], p[1], T) !== undefined) continue;
     const k = airKey(p[0], p[1], T);
     const saved = await idbGet(k);
-    if (saved && saved.val) air.set(k, saved.val);
+    if (saved && saved.val) { air.set(k, saved.val); continue; }
+    const [la, lo] = k.split('|'), b = await dayOf(la, lo, T); if (b) { const v = parseSounding(cut(b, T)); if (v) air.set(k, v); }
   }
   const misses = [], waitInflight = [];
   for (const p of pts) {
@@ -97,11 +107,11 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
       if (wait > 0) await new Promise(r => setTimeout(r, wait));
       if (Date.now() < Math.max(backoffUntil, dailyLimitUntil)) return;
       lastReqAt = Date.now();
-      const P = need.map(k => k.split('|')), h = Math.round(T / 3600) * 3600, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
+      const P = need.map(k => k.split('|')), h = Math.floor(Math.round(T / 3600) / 24) * 86400, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
       try {
-        const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(3) })}`, ac ? { signal: ac.signal } : undefined);
+        const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(27) })}`, ac ? { signal: ac.signal } : undefined);
         if (r.status === 429) {
           const txt = await r.text().catch(() => '');
           if (/daily|day/i.test(txt)) {
@@ -124,7 +134,8 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
         const j = await r.json();
         lastStatus = 'ok';
         (Array.isArray(j) ? j : [j]).forEach((x, i) => {
-          const parsed = parseSounding(x.hourly);
+          const b = { at: Date.now(), h: Object.fromEntries(VARS.map(v => [v, x.hourly?.[v] || []])) }, dk = dayKey(P[i][0], P[i][1], T); if (b.h.cape.length) { days.set(dk, b); idbPut(dk, b); while (days.size > 80) days.delete(days.keys().next().value); }
+          const parsed = parseSounding(cut(b, T));
           air.set(need[i], parsed);
           if (parsed) idbPut(need[i], { at: Date.now(), val: parsed });
         });

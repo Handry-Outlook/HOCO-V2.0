@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=35';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=36';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=35', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=36', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -88,6 +88,7 @@ export function createNowcast(X) {
         return extrasDraw();
       }
       if (m.sharp) return;
+      if (m.redo) { if (st.r) { st.r.hourly = m.hourly; st.r.slots15 = m.slots15; if (st.r.meta) st.r.meta.early = m.early; X.syncVerify?.(); dock(); shape(); } return; }
       st.r = m;
       if (st.live) st.t = m.T;
       X.syncVerify?.();

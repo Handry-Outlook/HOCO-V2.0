@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=35';
-import { severe, soundings, soundingStatus } from './nowcast-severe.js?v=35';
-import { flashes, stability } from './nowcast-sat.js?v=35';
+import * as N from './nowcast-core.js?v=36';
+import { severe, soundings, soundingStatus } from './nowcast-severe.js?v=36';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=36';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -164,12 +164,13 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(GW, P, t0, NB); let lag = 0;
   if (live) { for (lag = 5; lag <= 30; lag += 5) if (await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
   const D = { G: GW, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
-  const early = Promise.all([...[lag, lag + 5, lag + 10, lag + 15, lag + 30].map(m => frame(region, 1, (T - m * 60) * 1000, live)), stability(GW, T).catch(() => null)]);
+  const early = Promise.all([...[lag, lag + 5, lag + 10, lag + 15, lag + 30].map(m => frame(region, 1, (T - m * 60) * 1000, live)), stability(GW, T).catch(() => null), W.fresh?.terrain ? terrain(GW) : null]);
   const [h] = await Promise.all([hourcast(region, GW, T, base, q.dayFallback || null), ...rf.map(async ms => { const z = await frame(region, 1, ms, live); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
   const b0Init = (T - t0) / 300; let S = N.state(D, b0Init);
   // a lightning feed that has stopped would look like every storm dying at once
   let europe = null; if (live) { let last = 0, before = 0; for (const p of P) if (p.t <= T && p.t > last) last = p.t; for (const p of P) if (p.t <= last && p.t > last - 3600) before++; europe = { gap: T - last, before }; }
   const gap = N.feedGap(D, b0Init, europe); if (gap) { D.bins = N.holdStrikes(D, b0Init, gap, S.mot); D.slot = null; S = N.state(D, b0Init); }
+  const cuSoon = W.fresh?.cumulus ? cumulus(G, GW, T, S.mot).catch(() => null) : Promise.resolve(null);   // only when the trees in use know about cumulus
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
@@ -231,14 +232,17 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f, env)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
   const check = N.selfCheck(D, b0, w), at = (s) => { const i = s / 30, a = hw[Math.floor(i)], b = hw[Math.ceil(i)], f = i % 1; return a.map((x, j) => x * (1 - f) + b[j] * f); };
-  const E5 = await early; if (dead()) return; const li = E5.pop(), EA = N.newSigns(D, S, E5, li);
-  const RR = N.hourRadar(D, S), HH = N.STARTS.map(s => N.hcAligned(D, T + s * 60 + 1800, T)), first = N.STARTS.map((s, i) => { const u = N.unionOf(GW, out, i), h = HH[i]; return u && h ? N.hourMap(GW, N.hourInputs(GW, u, h, RR, S, s), check, at(s)) : null; });
-  const hourly = N.newStorms(D, S, EA, first, HH, W.fresh, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all').map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
+  const E5 = await early; if (dead()) return; const land = E5.pop(), li = E5.pop(), RR = N.hourRadar(D, S), HH = N.STARTS.map(s => N.hcAligned(D, T + s * 60 + 1800, T)), first = N.STARTS.map((s, i) => { const u = N.unionOf(GW, out, i), h = HH[i]; return u && h ? N.hourMap(GW, N.hourInputs(GW, u, h, RR, S, s), check, at(s)) : null; });
+  // new storms, from radar, Hourcast, satellite instability and building cumulus
+  const withNew = (cu) => { const E = N.newSigns(D, S, E5, li, cu, land), hourly = N.newStorms(D, S, E, first, HH, W.fresh, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all').map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
+    let early = null; if (E) { let c = 0, u = 0, t = 0, r = 0; for (let k = 0; k < GW.n; k++) if (GW.isIn(k)) { if (E.F.gmax[k] > .5 && E.near[k] < .3) { c++; if (li && li[k] < -3) u++; } if (E.beside[k] < .1 && HH[0]?.[k] >= .05) { if (E.F.cuTow[k] > .3 && E.F.cuGrow[k] > .08 && !(li && li[k] > 0)) t++; if (E.F.areaUp[k] > .7 && E.F.area[k] > .015) r++; } } early = { cells: c, unstable: u, li: !!li, towers: t, spreading: r, cu: cu ? cu.at : null }; } return { hourly, early, E }; };
+  const slots = (hourly) => { const c = N.calibrateSlots15(G, out, hourly); return c ? c.map(p => Uint8Array.from(N.upsample(Float32Array.from(p, x => x / 250), G, G2), x => Math.round(250 * x))) : null; };
+  // pictures of the cumulus can take a few seconds: the forecast is shown without them first and then redrawn
+  const cu = await Promise.race([cuSoon, new Promise(r => setTimeout(() => r(undefined), 1500))]); if (dead()) return; const { hourly, early: earlyInfo, E: EA } = withNew(cu);
   tm.base = Math.round(performance.now() - c); c = performance.now(); for (let i = 0; i < out.length; i++) out[i] = GW.crop(out[i]); const sure = F.map((f, i) => f && GW.crop(N.certainty(f, GW, LE[i]))), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(GW.crop(N.hcStep(D, T + L * 60 - 450, T)?.g))), hcHour = N.STARTS.map(s => show(GW.crop(N.hcStep(D, T + s * 60 + 1799, T)?.g)));
-  const cal15 = N.calibrateSlots15(G, out, hourly);
-  const slots15 = cal15 ? cal15.map(p => Uint8Array.from(N.upsample(Float32Array.from(p, x => x / 250), G, G2), x => Math.round(250 * x))) : null;
+  const slots15 = slots(hourly);
   const known = live ? T : Math.min(Date.now() / 1000, T + 10800), near = (P.length ? P : []).filter(p => p.t >= T - 900 && p.t < (live ? T : T + 10800) && G.cell(p.lat, p.lon) >= 0).map(p => [p.lon, p.lat, p.t]), allBins = live ? null : N.binStrikes(G2, P, t0, NB).bins, hitHour = live ? null : N.STARTS.map(s => T + s * 60 + 3600 <= known ? Uint8Array.from(G2.dilate(N.footprint(G2, allBins, b0 + s / 5, b0 + s / 5 + 12))) : null), hit = live ? null : LE.map(L => T + L * 60 <= known ? Uint8Array.from(N.footprint(G2, allBins, b0 + L / 5 - 3, b0 + L / 5)) : null);
   const radarFrames = [...D.radar.keys()].sort((a, b) => b - a);
   const stTimes = N.satTimes(T);
@@ -250,12 +254,13 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
     align: alignInfo,
     initiation: init,
-    early: EA ? (() => { let c = 0, u = 0; for (let k = 0; k < GW.n; k++) if (GW.isIn(k) && EA.F.gmax[k] > .5 && EA.near[k] < .3) { c++; if (li && li[k] < -3) u++; } return { cells: c, unstable: u, li: !!li }; })() : null,
+    early: earlyInfo,
     feedGap: gap * 5, late: live && Date.now() / 1000 - T > 1200 ? Math.round((Date.now() / 1000 - T) / 60) : 0,
     soundings: { air: null, asked: null },
   };
   const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
+  if (cu === undefined) cuSoon.then(c => { if (!c || dead()) return; const n = withNew(c); postMessage({ id: q.id, slot, redo: true, hourly: n.hourly, slots15: slots(n.hourly), early: n.early }); }).catch(() => {});
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
   flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
   if (q.severe && S.z0) { const c = performance.now(); outline(h.hc, T + 900).then(o => severe(D, S, o)).then(r => { if (!dead()) postMessage({ id: q.id, slot, severe: r.flags.filter(f => G.cell(f.la, f.lo) >= 0), seen: r.cells, asked: r.asked, air: r.air, ms: Math.round(performance.now() - c) }); }).catch(e => postMessage({ id: q.id, slot, severe: [], failed: String(e.message || e) })); }
