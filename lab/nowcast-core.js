@@ -38,16 +38,18 @@ export const footprint = (G, bins, a, b) => { const o = new Float32Array(G.n); f
 
 // ---- radar: strongest echo per cell in dBZ, from the map's own composite tiles
 const Z = 6, T2 = 2 ** Z;
+// dBZ to mm/h (usual summer storm relation), capped so hail does not count as rain
+export const MMH = Float32Array.from({ length: 100 }, (_, z) => z < 18 ? 0 : (10 ** (Math.min(z, 53) / 10) / 300) ** (1 / 1.4));
 export async function radarFrame(G, ms, live = false) {
-  const d = new Date(ms), tx = (lo) => Math.floor((lo + 180) / 360 * T2), ty = (la) => Math.floor((1 - my(la) / Math.PI) / 2 * T2), out = new Uint8Array(G.n); let got = 0; const jobs = [];
+  const d = new Date(ms), tx = (lo) => Math.floor((lo + 180) / 360 * T2), ty = (la) => Math.floor((1 - my(la) / Math.PI) / 2 * T2), out = new Uint8Array(G.n), rs = new Float32Array(G.n), rn = new Uint16Array(G.n); let got = 0; const jobs = [];
   for (let x = tx(G.W); x <= tx(G.east); x++) for (let y = ty(G.north); y <= ty(G.south); y++) jobs.push((async () => {
     const u = `https://rdr.windy.com/radar2/${live ? '' : 'archive/'}composite/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}/${Z}/${x}/${y}/reflectivity.webp?multichannel=true`;
     let b; try { const r = await fetch(u); if (!r.ok) return; b = await createImageBitmap(await r.blob()); } catch (e) { return; }
     const N = b.width, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); b.close?.(); const p = g.getImageData(0, 0, N, N).data; got++;
     for (let j = 0; j < N; j++) { const r = Math.floor((G.yN - Math.PI * (1 - 2 * (y + (j + 0.5) / N) / T2)) / G.STEP); if (r < 0 || r >= G.NR) continue;
-      for (let i = 0; i < N; i++) { const q = (j * N + i) * 4; if (p[q + 3] < 2 || (p[q + 2] > 200 && p[q] < 8 && p[q + 1] < 8)) continue; const z = (p[q] + p[q + 1]) / 2 * 56 / 94; if (z < 12) continue;
-        const c = Math.floor(((x + (i + 0.5) / N) / T2 * 360 - 180 - G.W) / G.DLON); if (c < 0 || c >= G.NC) continue; const k = r * G.NC + c; if (out[k] < z) out[k] = Math.round(z); } } })());
-  await Promise.all(jobs); return got ? out : null;
+      for (let i = 0; i < N; i++) { const q = (j * N + i) * 4, c0 = Math.floor(((x + (i + 0.5) / N) / T2 * 360 - 180 - G.W) / G.DLON); if (c0 >= 0 && c0 < G.NC) rn[r * G.NC + c0]++; if (p[q + 3] < 2 || (p[q + 2] > 200 && p[q] < 8 && p[q + 1] < 8)) continue; const z = (p[q] + p[q + 1]) / 2 * 56 / 94; if (z < 12) continue;
+        const c = c0; if (c < 0 || c >= G.NC) continue; const k = r * G.NC + c; rs[k] += MMH[Math.min(99, Math.round(z))]; if (out[k] < z) out[k] = Math.round(z); } } })());
+  await Promise.all(jobs); if (!got) return null; for (let k = 0; k < G.n; k++) if (rn[k]) rs[k] /= rn[k]; out.rain = rs; return out;   // out: strongest echo in each cell; rain: its average rate
 }
 
 // ---- motion: where the pattern (radar and strikes together) was 30 minutes earlier. Cells per 15 minutes, smooth over the map.
@@ -90,7 +92,7 @@ export const pointsOf = (g) => (g.features || []).filter(f => f.geometry?.type =
 
 // ---- one day (or the live feed): D = { G, t0, bins, radar: Map(ms -> frame), hc: [{a, b, g}] }
 // Fixed false echoes (offshore wind farms and the like) read as extreme storms day after day. G.clutter marks those 5 km cells; they are blanked before use.
-const tidy = new WeakMap(); export function echo(D, ms) { const { G } = D, z = D.radar.get(ms); if (!z || !G.clutter) return z || null; let o = tidy.get(z); if (!o) { o = z.slice(); const f = G.fine, nc = G.NC / f; for (let k = 0; k < G.n; k++) if (o[k] && G.clutter[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)]) o[k] = 0; tidy.set(z, o); } return o; }
+const tidy = new WeakMap(); export function echo(D, ms) { const { G } = D, z = D.radar.get(ms); if (!z || !G.clutter) return z || null; let o = tidy.get(z); if (!o) { o = z.slice(); if (z.rain) o.rain = z.rain.slice(); const f = G.fine, nc = G.NC / f; for (let k = 0; k < G.n; k++) if (o[k] && G.clutter[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)]) { o[k] = 0; if (o.rain) o.rain[k] = 0; } tidy.set(z, o); } return o; }
 // ---- satellite (D.li, D.ir: Map(ms -> image on the 5 km grid)). The view from over the equator puts a 9.5 km tall cloud too far north; moved back here.
 export const LLAG = 15, ILAG = 30, bt = (v) => 32 - 112 * v / 255;   // minutes behind: flashes, cloud tops. bt: brightness to °C
 const seen = new WeakMap(); export function sky(D, kind, ms) { const { G } = D, z = D[kind]?.get(ms); if (!z) return null; let o = seen.get(z); if (o) return o; o = new Uint8Array(G.n); const { NC, NR } = G;
