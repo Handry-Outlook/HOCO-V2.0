@@ -1,0 +1,1695 @@
+<!doctype html>
+<html lang="en-GB" data-theme="light">
+<head>
+<meta charset="utf-8">
+<script>
+  // The full map lives inside the Handry Outlook frame (map.html): opened on its own, it moves into it.
+  // ?embed=1 (sites using HOCO, the home page's map) and ?frame=0 stay as they are.
+  (function () { var q = new URLSearchParams(location.search);
+    if (window.top === window && q.get('embed') !== '1' && q.get('frame') !== '0') location.replace('map.html' + location.search + location.hash); })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HOCO · Thunderstorm outlook</title>
+<meta name="google-adsense-account" content="ca-pub-6850588636991409">
+<meta name="description" content="HOCO thunderstorm outlooks for the UK, by Handry Outlook.">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
+<link rel="stylesheet" href="styles.css?v=30">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#283673">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body>
+<div id="map" aria-label="Thunderstorm risk map"></div>
+
+<header class="topbar" role="banner">
+  <a class="brand" href="home.html" title="HOCO home: today's outlook at a glance">
+    <img src="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png" alt="Handry Outlook">
+    <div><b>HOCO</b><small>Thunderstorm outlook</small></div>
+  </a>
+  <button class="btn" id="regionBtn" aria-haspopup="menu" aria-expanded="false"><span id="regionName">England</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  <div class="seg type" role="group" aria-label="Forecast type">
+    <button id="typeManual" aria-pressed="false" aria-label="Manual HOCO: forecaster outlook" hidden>Manual</button>
+    <button id="typeTrad" aria-pressed="true" aria-label="Traditional HOCO"><span class="typeshort">Trad</span><span class="typelong">Traditional</span></button>
+    <button id="typeAi" aria-pressed="false" aria-label="AI HOCO (beta)"><span class="typeshort">AI</span><span class="typelong">AI HOCO</span> <span class="pill" aria-hidden="true">Beta</span></button>
+    <button id="timingMode" aria-pressed="false" aria-label="Hourcast (beta)" hidden>Hourcast <span class="pill" aria-hidden="true">Beta</span></button>
+    <button id="nowcastMode" aria-pressed="false" aria-label="Nowcast (beta): the next 3 hours from live radar and lightning" title="The next 3 hours, from live radar and lightning" hidden>Nowcast <span class="pill" aria-hidden="true">Beta</span></button>
+    <button id="productInfo" aria-label="About forecast products" aria-haspopup="dialog" title="About forecast products"><span aria-hidden="true">i</span></button>
+  </div>
+  <nav>
+    <button class="btn navlink" id="toolsBtn" aria-expanded="false" aria-controls="tools" title="Runs, ensembles and manual runs"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span class="navtext">Tools</span></button>
+    <button class="btn icon" id="searchBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Search for a place"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></button>
+    <button class="btn icon" id="themeBtn" aria-label="Switch light or dark theme"></button>
+    <span class="authbtns"><button class="btn" data-register>Register</button><button class="btn primary" data-signin>Sign in</button></span>
+    <button class="avatar" id="accountBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Account">?</button>
+  </nav>
+</header>
+
+<aside class="summary card hidden" id="summary" aria-label="Forecast summary">
+  <div class="viewbar hidden" data-view role="status"><span data-view-text></span><button data-view-back>Back</button></div>
+  <button class="sum-head" id="sumHead" aria-expanded="false" aria-controls="sumMore" title="Show details">
+    <b id="sumPeak">–</b>
+    <span class="sum-txt"><span class="kicker" id="sumKicker">Traditional · Day 0</span><span class="sum-where"><span class="sum-lbl">peak chance </span><span id="sumWhere">–</span></span></span>
+    <span class="sev-badge hidden" id="sumSev"></span>
+    <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <div class="sev-hazards hidden" id="sumHazards"></div>
+  <p class="sev-desc hidden" id="sumSevDesc"></p>
+  <button class="btn sm hazard-split-btn hidden" id="hazardSplitBtn" type="button" title="Split severe hazards into 4 panels (H)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>4-panel hazards</span></button>
+  <div id="timingStatus" role="status"></div>
+  <div class="legend mini" aria-label="Colour key: chance of lightning within 20 km"><div class="bar" id="legendBar"></div><div class="ticks"><span>5</span><span>15</span><span>30</span><span>50</span><span>70</span><span>90%</span></div></div>
+  <div class="spread-key" id="spreadLegend" hidden></div>
+  <div class="mo-key" id="moKey" aria-label="Manual HOCO categories"></div>
+  <div class="sum-more" id="sumMore">
+    <div class="sum-title" id="sumTitle">Thunderstorm risk</div>
+    <div class="placebar hidden" data-place></div>
+    <p class="plain clamp hidden" data-plain title="Show all"></p>
+    <div class="changed hidden" data-changed></div>
+    <div class="aicmp hidden" data-aicmp></div>
+    <div class="mo-disc hidden" id="moDisc"></div>
+    <div class="meta"><span><small>Valid</small> <strong id="sumValid">–</strong></span><span><small>Issued</small> <strong id="sumIssued">–</strong></span></div>
+    <div class="timing-details"><p id="timingMethod" hidden></p><a id="timingSource" hidden>Source full-day run</a></div>
+    <div class="muted legend-cap">Colours show the chance of lightning within 20 km<span class="hc-cap"> in this hour · <i class="hc-low"></i> palest shade: 1–5%</span></div>
+    <div class="actions"><button class="btn" id="shareBtn">Share</button><button class="btn" data-export aria-haspopup="menu">Export</button><button class="btn" id="verifyBtn" aria-haspopup="dialog" title="Verify this forecast against observed lightning" disabled>Verify</button></div>
+    <div class="guestcard hidden" data-guest><span><b>You're viewing as a guest.</b> Sign in to run your own HOCO, build ensembles and save runs.</span><div class="chips"><button class="btn sm" data-register>Create a free account</button></div></div>
+    <div class="adslot hidden" data-ad="sheet"></div>
+  </div>
+</aside>
+
+<div class="ctrls" id="ctrlsBox">
+  <a class="btn" id="homeBtn" href="home.html" aria-label="Home: today at a glance" title="Home: today at a glance"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></a>
+  <button class="btn" id="zoomIn" aria-label="Zoom in"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="btn" id="zoomOut" aria-label="Zoom out"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  <button class="btn" data-compare aria-label="Compare maps side by side" title="Compare maps (C)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="16" rx="2"/></svg></button>
+  <button class="btn" id="layersBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Map layers: radar and lightning"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
+  <button class="btn" id="locateBtn" aria-label="Show my location"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+</div>
+
+
+<section class="dock card hidden" id="dock" aria-label="Choose a day and a run">
+  <div class="daytabs" role="tablist" aria-label="Forecast day" id="dayTabs"></div>
+  <div id="timingPeriods" hidden>
+    <label for="timingSlider">Valid window</label>
+    <button class="btn icon sm" id="timingPrev" aria-label="Previous window" title="Previous window (←)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="btn icon sm" id="timingPlay" aria-pressed="false" aria-label="Play the windows" title="Play / pause"><svg class="i-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><svg class="i-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+    <button class="btn icon sm" id="timingNext" aria-label="Next window" title="Next window (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <input type="range" id="timingSlider" min="0" max="0" step="1" value="0" list="timingTicks">
+    <datalist id="timingTicks"></datalist>
+    <output id="timingPreview" for="timingSlider"></output><span class="timing-spin" aria-hidden="true"></span>
+  </div>
+  <button class="btn datebtn" id="dateBtn" aria-haspopup="dialog" aria-expanded="false" title="View a past date"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span id="dateLabel">Today</span></button>
+  <div class="runrow">
+    <button class="btn icon" id="prevRun" aria-label="Previous run (earlier)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <div class="slider"><label class="sr" for="runSlider">Choose a run</label><input type="range" id="runSlider" min="0" max="0" value="0" step="1"></div>
+    <button class="btn icon" id="nextRun" aria-label="Next run (newer)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
+  <div class="runlabel" id="runLabel"><strong id="runTime">–</strong><em id="runNote">Latest</em></div>
+  <span class="procchip hidden" id="procChip" role="status"></span>
+  <button class="btn allruns" id="allRunsBtn" aria-haspopup="dialog" title="All runs for this day"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="runs-lbl">Runs</span><span id="runCnt">0</span></button>
+  <span class="sr"><span id="runCount"></span><span id="covers"></span><span id="tFirst"></span><span id="tLast"></span></span>
+</section>
+
+<div class="probe hidden" id="probe" aria-live="polite"></div>
+<section class="tools card hidden" id="tools" aria-label="Tools">
+  <div class="tools-head"><div class="tabs" id="toolsTabs" role="tablist"><button data-tab="runs" role="tab">Runs</button><button data-tab="ensemble" role="tab">Ensemble</button><button data-tab="manual" role="tab">Build a run</button><button data-tab="settings" role="tab">Settings</button><button data-tab="dev" role="tab" class="hidden">Developer</button></div>
+    <button class="btn icon" id="toolsClose" aria-label="Close tools"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="tools-body" id="toolsBody"></div>
+</section>
+<div class="acttoast hidden" id="actToast" role="status"></div>
+<section class="myrun card hidden" id="myRun" aria-label="Your run" aria-live="polite"></section>
+<div class="pop hidden" id="regionPop" role="menu" aria-label="Region"></div>
+<div class="pop calpop hidden" id="calPop" role="dialog" aria-label="Choose a date"></div>
+<div class="pop runspop hidden" id="runsPop" role="dialog" aria-label="All runs for this day"></div>
+<div class="pop hidden" id="layersPop" role="menu" aria-label="Map layers" style="width:300px"></div>
+<div class="pop hidden" id="exportPop" role="menu" aria-label="Export image"></div>
+<div class="pop searchpop hidden" id="searchPop" role="dialog" aria-label="Search for a place"><label class="sr" for="searchIn">Place or postcode</label><input id="searchIn" placeholder="Town, city or postcode" autocomplete="off"><div id="searchList"></div></div>
+<div class="obsbar card hidden" id="obsBar" aria-label="Radar and lightning time">
+  <button class="btn icon" id="obsPlay" aria-label="Play"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+  <div class="obs-mid"><div class="rowbetween"><b id="obsTime">–</b><small id="obsInfo"></small></div>
+    <label class="sr" for="obsSlider">Observed time</label><input type="range" id="obsSlider" min="0" max="0" value="0" step="1"><div class="ticks2"><span id="obsStart">–</span><span id="obsEnd">Now</span></div></div>
+  <button class="btn sm" id="obsNow">Now</button>
+  <button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button>
+</div>
+<div class="offline hidden" id="offline" role="status"><span id="offlineText">You're offline</span><button id="offlineRetry">Retry</button></div>
+<div class="cookiebar card hidden" id="cookieBar" role="region" aria-label="Cookies"><p><b>Cookies on HOCO</b><br>We use essential cookies to keep you signed in. With your permission we also use cookies for ads (Google AdSense) and to count visits (Google Analytics). You can change this any time in Settings. <a href="privacy.html#cookies">Read the cookie policy</a></p>
+  <div class="chips"><button class="btn" id="ckManage">Manage choices</button><button class="btn" id="ckReject">Reject all</button><button class="btn primary" id="ckAll">Accept all</button></div></div>
+<div class="dlgwrap hidden" id="cookieDlg"></div>
+<div class="compare hidden" id="compare" aria-label="Compare maps"></div>
+<div class="coach hidden" id="coach"></div>
+<div class="installbar card hidden" id="installBar" role="region" aria-label="Install HOCO"></div>
+<a class="embed-credit card" id="embedCredit" target="_blank" rel="noopener"><img src="icons/icon-192.png" alt="">HOCO by Handry Outlook ↗</a>
+<div class="pop hidden" id="accountPop" role="menu" aria-label="Account"></div>
+<div class="card empty hidden" id="empty"><b id="emptyTitle">No runs yet</b><span class="muted" id="emptyText"></span><a class="btn primary empty-act hidden" id="emptyArchive" href="archive.html?product=manual">Browse past manual outlooks</a></div>
+
+<div class="skel" id="skel" aria-busy="true" aria-label="Loading the forecast">
+  <div class="s sk-sum"></div>
+  <div class="s sk-dock"></div>
+  <div class="msg"><span class="spin"></span>Loading the latest run…</div>
+</div>
+
+<div class="overlay hidden" id="welcome">
+  <section class="welcome" role="dialog" aria-modal="true" aria-label="Welcome to HOCO">
+    <button class="btn icon sm wclose" id="welcomeClose" aria-label="Close and look around as a guest" title="Close (Esc)">✕</button>
+    <div style="display:flex;align-items:center;gap:14px"><img src="icons/icon-192.png" alt="Handry Outlook" style="width:56px;height:56px;border-radius:14px"><div><h1>HOCO</h1><span class="muted" style="font-size:14px">Thunderstorm outlooks for the UK, Ireland, France, Germany, Poland and the Baltics, by Handry Outlook</span></div></div>
+    <p style="margin:0;font-size:15px;line-height:1.5">See where thunderstorms are likely over the next three days. HOCO blends several weather models and checks its forecasts against real lightning.</p>
+    <button class="btn primary big" id="guestBtn" type="button">See today's outlook</button>
+    <form id="authForm">
+      <label class="sr" for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="Email" required>
+      <label class="sr" for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password" required minlength="6">
+      <div class="err" id="authErr" role="alert"></div>
+      <div class="row"><button class="btn" type="submit" id="signInBtn" style="height:46px">Sign in</button><button class="btn" type="button" id="registerBtn" style="height:46px">Register</button></div>
+    </form>
+    <details class="tiers-more"><summary>Compare account tiers</summary>
+      <div class="tiers2">
+        <div><b>Guest</b><span>View public runs and maps</span><em>Free</em></div>
+        <div><b>Normal</b><span>Run Traditional HOCO, 7 runs a day, 72 h ahead</span><em>Free account</em></div>
+        <div><b>Exclusive</b><span>Custom scenarios and weights, 15 runs a day, no ads</span><em>By request</em></div>
+        <div><b>External developer</b><span>API access and GeoJSON downloads</span><em>By request</em></div>
+      </div></details>
+    <p class="wkeys muted">On a keyboard? Press <kbd>?</kbd> any time for shortcuts. <kbd>Esc</kbd> closes this and lets you look around.</p>
+    <div class="wlinks"><a href="home.html">Simple view</a><button class="linkbtn" id="wTour">Quick tutorial</button><a href="scorecard.html" id="wAcc">How accurate is HOCO?</a><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><a href="privacy.html#cookies">Cookies</a></div>
+  </section>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script type="module">
+import { createStormTiming } from "./storm-timing.js?v=15";
+import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
+import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
+import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
+import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { getFirestore, collection, query, orderBy, limit, onSnapshot, doc, getDoc, getDocs, where, addDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getStorage, ref, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
+
+// Same project as the classic site: signing in on either page signs you in on both.
+const app = initializeApp({
+  apiKey: "AIzaSyA8IYTApDl8vhZENPJXIw48rR_SUhfFPVQ", authDomain: "hoco-3b23e.firebaseapp.com", projectId: "hoco-3b23e",
+  storageBucket: "hoco-3b23e.firebasestorage.app", messagingSenderId: "409513272369", appId: "1:409513272369:web:a857d9b039d53710f8a110"
+});
+const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
+window.__hocoApp = app;
+// Manual HOCO (forecaster outlooks for Great Britain), read from the outlook tool's own project.
+let manualSeen = false;
+const manual = createManualOutlook({ onChange(kind, changes = []) {
+  manualSeen = true; postLiteState();
+  if (isManual()) {
+    const keep = S.byDay.map((list, d) => S.follow[d] ? null : list[S.idx[d]]?.id);
+    buildDays();
+    S.idx = S.byDay.map((list, d) => { const i = keep[d] ? list.findIndex(r => r.id === keep[d]) : -1; return i < 0 ? null : i; });
+    if (!S.custom) renderAll();
+  }
+  if (!$('calPop').classList.contains('hidden')) renderCalDots();
+  if (kind === 'live' && manualRegion(S.region)) for (const { rec, isNew, day: k } of changes) {
+    const cat = MANUAL_CATS[rec.maxRank], day = k ? new Date(k + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'today';
+    toast(isNew && rec.version === 1 ? `Manual outlook published: ${cat ? cat.title : 'outlook'} for ${day}` : `Manual outlook for ${day} updated (v${rec.version})`);
+  }
+} });
+mapboxgl.accessToken = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
+
+// ---------- constants (match the classic site / backend) ----------
+const BANDS = [{min:5,fill:'#9fd8c4'},{min:10,fill:'#66c2a4'},{min:15,fill:'#b3e05a'},{min:20,fill:'#fff200'},{min:30,fill:'#ffb327'},
+  {min:40,fill:'#ff7f27'},{min:50,fill:'#ff4127'},{min:60,fill:'#e0182d'},{min:70,fill:'#b0186b'},{min:80,fill:'#8a2bbd'},{min:90,fill:'#4b1fd1'}];
+const REGIONS = [
+  { id:'England', name:'England', tag:'Live', west:-10.234, south:48.788, east:5.471, north:56.578 },
+  { id:'Scotland', name:'Scotland', tag:'Beta', west:-9.4482, south:55.9161, east:0, north:60 },
+  { id:'Germany', name:'Germany', tag:'Beta', west:0.9558, south:46.9809, east:16.9409, north:55.8567 },
+  { id:'Poland', name:'Poland', tag:'Beta', west:11.7142, south:47.9787, east:27.1252, north:55.4243 },
+  { id:'Baltics', name:'Baltics', tag:'Beta', west:11.6949, south:52.7695, east:36.4801, north:63.4481 },
+  { id:'France', name:'France', tag:'Beta', west:-7.0322, south:39.9218, east:13.0095, north:52.0203 },
+  { id:'Spain', name:'Spain', tag:'Coming soon' }];
+const PLACES = [['London',51.51,-0.13],['Brighton',50.82,-0.14],['Southampton',50.90,-1.40],['the Isle of Wight',50.69,-1.30],['Portsmouth',50.80,-1.09],
+  ['Bournemouth',50.72,-1.88],['Exeter',50.72,-3.53],['Plymouth',50.37,-4.14],['Cornwall',50.30,-5.00],['Bristol',51.45,-2.59],['Cardiff',51.48,-3.18],
+  ['Swansea',51.62,-3.94],['Mid Wales',52.40,-3.60],['North Wales',53.10,-3.80],['Birmingham',52.48,-1.90],['Oxford',51.75,-1.26],['Cambridge',52.21,0.12],
+  ['Norwich',52.63,1.30],['Ipswich',52.06,1.15],['Kent',51.25,0.80],['Nottingham',52.95,-1.15],['Lincoln',53.23,-0.54],['Manchester',53.48,-2.24],
+  ['Liverpool',53.41,-2.98],['Leeds',53.80,-1.55],['Sheffield',53.38,-1.47],['Hull',53.74,-0.33],['York',53.96,-1.08],['Newcastle',54.98,-1.61],
+  ['the Lake District',54.46,-3.09],['Carlisle',54.89,-2.93],['Glasgow',55.86,-4.25],['Edinburgh',55.95,-3.19],['Aberdeen',57.15,-2.09],['Inverness',57.48,-4.22],
+  ['Belfast',54.60,-5.93],['Dublin',53.35,-6.26],['Cork',51.90,-8.47],['Galway',53.27,-9.05],['the English Channel',50.25,-1.60],['the North Sea',53.80,2.50],
+  ['the Irish Sea',53.80,-5.00],['the Bristol Channel',51.35,-4.00],['Lille',50.63,3.06],['Calais',50.95,1.86],['Brittany',48.20,-3.00],['Normandy',49.20,-0.40],
+  ['the Netherlands',52.20,5.30],['Belgium',50.80,4.40]];
+
+// ---------- state ----------
+let Tools = { onRuns() {}, signedOut() {}, openTab() {} };
+let Extras = { onShown() {}, onShownOutlook() {}, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
+let Stage4 = { canInstall: () => false, renderAds() {}, startTutorial() {}, openSettings() {}, openAccuracy() {}, install() {}, openEmbed() {}, openUpgrade() {}, openApi() {}, openEurope() {}, openCompare() {}, openHazardSplit() {}, renderSettings() {}, comparing: () => false, loadTo() {}, installBanner() {} };
+const SET_DEFAULTS = { outlines: true, severity: true, mapStyle: 'default', opacity: 1, radarOpacity: 0.85, region: '', changed: true, palette: 'standard', strikesDefault: false, notifyRuns: true };
+const SETTINGS = (() => { try { const s = { ...SET_DEFAULTS, ...JSON.parse(localStorage.getItem('hocoSettings') || '{}') }; if (s.mapStyle === 'standard' && !s.styleV2) s.mapStyle = 'default'; return s; } catch (e) { return { ...SET_DEFAULTS }; } })();
+const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+if (EMBED) document.body.classList.add('embed');
+// lite: the simple home page (home.html) shows this map in a frame and drives it with postMessage
+const LITE = EMBED && new URLSearchParams(location.search).get('lite') === '1';
+if (LITE) document.body.classList.add('lite');
+// xonly: the archive shows the full map's own Export window over its page (same window, same images)
+const XONLY = EMBED && new URLSearchParams(location.search).get('xonly') === '1';
+if (XONLY) document.body.classList.add('xonly');
+// Inside map.html (the Handry Outlook frame): links open in the whole window, and the frame's address follows this page.
+const FRAMED = !EMBED && window.parent !== window && (() => { try { return /\/map\.html$/.test(parent.location.pathname); } catch (e) { return false; } })();
+if (FRAMED) {
+  document.body.classList.add('framed');
+  const base = document.createElement('base'); base.target = '_top'; document.head.append(base);
+  const tell = () => parent.postMessage({ hoco: 'url', search: location.search, hash: location.hash, title: document.title }, location.origin);
+  for (const k of ['replaceState', 'pushState']) { const orig = history[k].bind(history); history[k] = (...a) => { const r = orig(...a); tell(); return r; }; }
+  tell();
+}
+const S = { custom: null, theme: localStorage.getItem('hocoTheme') || 'auto', product: localStorage.getItem('hocoAutoProduct') === 'ai' ? 'ai' : 'traditional',
+  region: 'England', day: 0, follow: [true, true, true], runs: [], byDay: [[],[],[]], idx: [null,null,null], current: null, geo: null, sevGeo: null, peaks: {}, role: 'guest' };
+const params = new URLSearchParams(location.search);
+if (SETTINGS.region && REGIONS.some(r => r.id === SETTINGS.region && r.west !== undefined)) S.region = SETTINGS.region;
+if (EMBED && ['light', 'dark'].includes(params.get('theme'))) S.theme = params.get('theme'); else if (EMBED) S.theme = 'auto';
+if (params.get('region') && REGIONS.some(r => r.id === params.get('region') && r.west !== undefined)) S.region = params.get('region');
+if (['0','1','2'].includes(params.get('day'))) S.day = +params.get('day');
+if (params.get('view') === 'ai') S.product = 'ai';
+const wantOutlook = params.get('outlook') || params.get('previewOutlook');
+if ((params.get('view') === 'manual' || wantOutlook) && manualRegion(S.region)) S.product = 'manual';
+if (traditionalOnlyRegion(S.region)) S.product = 'traditional';
+const supportsTiming = () => !S.custom && hourcastRegion(S.region);
+S.timing = params.get('view') === 'timing' && supportsTiming();
+let fullDayProduct = S.product;
+let initialWindow = S.timing ? params.get('window') : null;
+const wantRun = params.get('run');
+let resolvingSharedRun = !!wantRun;
+if (manualRegion(S.region)) manual.watch();
+if (S.product === 'manual') manual.loadList();
+// Forecast Desk "Preview in HOCO": show that outlook (draft or published) as readers will see it.
+if (wantOutlook && S.product === 'manual') (async () => {
+  try {
+    const p = await manual.preview(wantOutlook);
+    const off = Math.round((new Date(p.day + 'T12:00:00') - new Date(dateKey(new Date()) + 'T12:00:00')) / 864e5);
+    if (off >= 0 && off <= 2) { if (S.archive) await setArchive(null); S.day = off; buildDays(); }
+    else await setArchive(p.day);
+    S.day = off >= 0 && off <= 2 ? off : 0;
+    const i = S.byDay[S.day].findIndex(r => r.id === p.runId);
+    if (i >= 0) { S.idx[S.day] = i; S.follow[S.day] = i === S.byDay[S.day].length - 1; }
+    renderAll();
+    if (p.draft) toast(`Preview of draft v${p.version}: readers can't see it until you publish`, 6000);
+  } catch (e) { console.error(e); toast('Could not open that outlook'); }
+})();
+const cache = new Map();
+const $ = (id) => document.getElementById(id);
+
+// ---------- helpers ----------
+const pad = (n) => String(n).padStart(2, '0');
+const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d, n) => { const c = new Date(d); c.setDate(c.getDate() + n); return c; };
+const hhmm = (d) => d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '–';
+const dayName = (d) => d.toLocaleDateString('en-GB', { weekday: 'short' });
+const dayDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+function parseHocoTime(t) { if (!t) return null; const [dp, tp] = String(t).split(' '); if (!dp || !tp) return null;
+  const [dd, mm, yy] = dp.split('/'); const [h, m] = tp.split(':'); const d = new Date(Date.UTC(+yy, +mm - 1, +dd, +h, +m)); return isNaN(d) ? null : d; }
+const created = (r) => { if (!r?.createdAt) return null; const d = r.createdAt.toDate ? r.createdAt.toDate() : new Date(r.createdAt); return isNaN(d) ? null : d; };
+const startOf = (r) => r.validFrom?.toDate?.() || parseHocoTime(r.startTime) || created(r);
+const endOf = (r) => r.validTo?.toDate?.() || parseHocoTime(r.endTime) || startOf(r);
+function regionMatches(regionId, run) { const rr = String(run?.region || 'UK').trim(); if (rr === regionId) return true;
+  if (rr === 'GB') return manualRegion(regionId);
+  if (regionId === 'England' && (rr === 'UK' || rr.startsWith('England'))) return true; if (regionId === 'Scotland' && rr.startsWith('Scotland')) return true; return false; }
+const riskOf = (p = {}) => { const v = parseFloat(p.risk ?? p.risk_pct ?? p.prob ?? p.probability ?? p.percent ?? p.percentage); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; };
+const bandFor = (risk) => { let b = null; for (const x of BANDS) if (risk >= x.min) b = x; return b; };
+const bandLabel = (b) => { if (!b) return 'Below 5%'; const i = BANDS.indexOf(b), n = BANDS[i + 1]; return n ? `${b.min}–${n.min}%` : `${b.min}%+`; };
+function bandInk(hex) {
+  const n = parseInt(String(hex || '').replace('#', ''), 16);
+  if (!Number.isFinite(n)) return '#1a1205';
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 140 ? '#fff' : '#1a1205';
+}
+const CB_FILLS = ['#e8f1fa', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#fdae6b', '#fd8d3c', '#f16913', '#d94801', '#a63603', '#5e2a0d'];
+const STD_FILLS = BANDS.map(b => b.fill);
+function applyPalette() { BANDS.forEach((b, i) => { b.fill = SETTINGS.palette === 'colourblind' ? CB_FILLS[i] : STD_FILLS[i]; }); }
+applyPalette();
+// Manual HOCO polygons carry their category colour (m_color); everything else is coloured by risk band.
+const colorExpr = () => { const e = ['step', ['coalesce', ['get', 'risk'], 0], 'rgba(0,0,0,0)']; BANDS.forEach(b => e.push(b.min - 0.001, b.fill)); return ['case', ['has', 'm_color'], ['get', 'm_color'], e]; };
+const fillColor = () => SETTINGS.palette === 'colourblind' ? colorExpr() : ['coalesce', ['get', 'fill'], colorExpr()];
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 3000); }
+
+async function resolveStorageUrl(url) {
+  if (url && (url.includes('firebasestorage.googleapis.com') || url.includes('storage.googleapis.com'))) {
+    try {
+      const u = new URL(url);
+      if (u.hostname === 'firebasestorage.googleapis.com' && u.searchParams.has('token')) return url;
+      const path = url.includes('firebasestorage.googleapis.com')
+        ? decodeURIComponent(u.pathname.split('/o/')[1] || '')
+        : decodeURIComponent(u.pathname.split('/').slice(2).join('/'));
+      if (path) return await getDownloadURL(ref(storage, path.split('?')[0]));
+    } catch (e) { /* fall back to stored URL */ }
+  }
+  return url;
+}
+setSeverityUrlResolver(resolveStorageUrl);
+
+async function fetchGeo(run) {
+  if (run.type === "timing") return timing.fetchGeo(run);
+  if (run.type === "outlook") return manual.geo(run);
+  if (run.privateHourcastEnsemble && (!auth.currentUser || auth.currentUser.uid !== run.userId)) throw Error('Private forecast');
+  if (cache.has(run.id)) return cache.get(run.id);
+  if (run.privateHourcastEnsemble) {
+    const stored = await getDoc(doc(db, 'users', run.userId, 'hourcast_runs', run.id));
+    if (auth.currentUser?.uid !== run.userId) throw Error('Private forecast');
+    const geo = JSON.parse(stored.data()?.inlineGeojsonText || 'null');
+    if (!Array.isArray(geo?.features)) throw Error('Missing private map');
+    cache.set(run.id, geo);
+    return geo;
+  }
+  let g; const inline = run.inlineGeojson ?? run.inlineGeojsonText ?? run.geojson ?? run.ensembleGeojson;
+  if (inline) g = typeof inline === 'string' ? JSON.parse(inline) : inline;
+  else if (run.geojsonUrl && run.geojsonUrl.includes('raw.githubusercontent.com')) {
+    const p = run.geojsonUrl.split('/');
+    try { const r = await fetch(`https://api.github.com/repos/${p[3]}/${p[4]}/contents/${p.slice(6).join('/')}?ref=${p[5]}`, { headers: { Accept: 'application/vnd.github.v3.raw' } });
+      if (!r.ok) throw 0; g = await r.json(); } catch (e) { const r = await fetch(run.geojsonUrl); if (!r.ok) throw new Error('fetch'); g = await r.json(); }
+  } else if (run.geojsonUrl) {
+    const url = await resolveStorageUrl(run.geojsonUrl);
+    const r = await fetch(url); if (!r.ok) throw new Error('fetch'); g = await r.json();
+  } else throw new Error('no geojson');
+  if (!g || !Array.isArray(g.features)) throw new Error('bad geojson');
+  cache.set(run.id, g); return g;
+}
+function peakOf(g) {
+  let best = { risk: 0, lon: null, lat: null };
+  for (const f of g.features) { const r = riskOf(f.properties); if (r <= best.risk) continue;
+    let c = null; const gm = f.geometry; if (!gm) continue;
+    if (gm.type === 'Point') c = gm.coordinates; else if (gm.type === 'Polygon') c = centroid(gm.coordinates[0]); else if (gm.type === 'MultiPolygon') c = centroid(gm.coordinates[0][0]);
+    if (c) best = { risk: r, lon: c[0], lat: c[1] }; }
+  return best;
+}
+function centroid(ring) { let x = 0, y = 0; ring.forEach(p => { x += p[0]; y += p[1]; }); return [x / ring.length, y / ring.length]; }
+// Places for each region's own country, so a France run never says "near Exeter". A peak far outside the
+// country (the region boxes overlap their neighbours) names the nearest place anywhere and says so.
+const PLACES_BY = {
+  France: [['Paris',48.86,2.35],['Lyon',45.76,4.84],['Marseille',43.30,5.37],['Toulouse',43.60,1.44],['Bordeaux',44.84,-0.58],['Nantes',47.22,-1.55],['Lille',50.63,3.06],['Strasbourg',48.57,7.75],
+    ['Rennes',48.11,-1.68],['Brest',48.39,-4.49],['Rouen',49.44,1.10],['Caen',49.18,-0.37],['Dijon',47.32,5.04],['Clermont-Ferrand',45.78,3.09],['Limoges',45.83,1.26],['Tours',47.39,0.69],
+    ['Orléans',47.90,1.90],['Reims',49.26,4.03],['Metz',49.12,6.18],['Nice',43.70,7.27],['Montpellier',43.61,3.88],['Grenoble',45.19,5.72],['Poitiers',46.58,0.34],['Biarritz',43.48,-1.56],
+    ['Perpignan',42.70,2.90],['Corsica',42.15,9.10],['Besançon',47.24,6.02],['Calais',50.95,1.86],['the Alps',45.90,6.60],['the Pyrenees',42.80,0.50],['the Massif Central',45.30,2.90]],
+  Germany: [['Berlin',52.52,13.40],['Hamburg',53.55,9.99],['Munich',48.14,11.58],['Cologne',50.94,6.96],['Frankfurt',50.11,8.68],['Stuttgart',48.78,9.18],['Düsseldorf',51.23,6.78],['Leipzig',51.34,12.37],
+    ['Dresden',51.05,13.74],['Hanover',52.37,9.73],['Nuremberg',49.45,11.08],['Bremen',53.08,8.80],['Kiel',54.32,10.12],['Rostock',54.09,12.10],['Magdeburg',52.13,11.63],['Erfurt',50.98,11.03],
+    ['Kassel',51.31,9.48],['Freiburg',47.99,7.84],['Saarbrücken',49.24,6.99],['Regensburg',49.01,12.10],['Augsburg',48.37,10.90],['Münster',51.96,7.63],['Dortmund',51.51,7.47],
+    ['the Black Forest',48.30,8.20],['the Bavarian Alps',47.60,11.20],['the Harz',51.75,10.60]],
+  Poland: [['Warsaw',52.23,21.01],['Kraków',50.06,19.94],['Łódź',51.76,19.46],['Wrocław',51.11,17.03],['Poznań',52.41,16.93],['Gdańsk',54.35,18.65],['Szczecin',53.43,14.55],['Bydgoszcz',53.12,18.01],
+    ['Lublin',51.25,22.57],['Białystok',53.13,23.16],['Katowice',50.26,19.02],['Rzeszów',50.04,22.00],['Olsztyn',53.78,20.48],['Kielce',50.87,20.63],['Zielona Góra',51.94,15.51],['Opole',50.67,17.93],
+    ['the Tatras',49.25,19.95]],
+  Baltics: [['Vilnius',54.69,25.28],['Kaunas',54.90,23.90],['Klaipėda',55.70,21.14],['Šiauliai',55.93,23.32],['Riga',56.95,24.11],['Daugavpils',55.87,26.54],['Liepāja',56.51,21.01],['Ventspils',57.39,21.56],
+    ['Valmiera',57.54,25.43],['Tallinn',59.44,24.75],['Tartu',58.38,26.72],['Pärnu',58.38,24.50],['Narva',59.38,28.19],['Saaremaa',58.40,22.50],['the Gulf of Riga',57.60,23.50]]
+};
+const ALL_PLACES = [...PLACES, ...Object.values(PLACES_BY).flat()];
+function closest(list, lat, lon) { let best = null, bd = 1e9; for (const [n, la, lo] of list) { const d = (la - lat) ** 2 + ((lo - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = n; } } return [best, Math.sqrt(bd) * 111]; }
+function nearestPlace(lat, lon) {
+  const own = PLACES_BY[S.region] || PLACES, [name, km] = closest(own, lat, lon);
+  if (km <= 160 || own === PLACES) return name;
+  const [other] = closest(ALL_PLACES, lat, lon);
+  return other === name ? `the coast off ${name}` : `${other} (outside ${S.region})`;
+}
+
+// ---------- theme ----------
+const media = window.matchMedia('(prefers-color-scheme: dark)');
+const effTheme = () => S.theme === 'auto' ? (media.matches ? 'dark' : 'light') : S.theme;
+const SUN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+function applyTheme(first) {
+  const t = effTheme(); document.documentElement.dataset.theme = t; $('themeBtn').innerHTML = t === 'dark' ? SUN : MOON;
+  $('themeBtn').title = S.theme === 'auto' ? 'Theme: follows your device' : `Theme: ${S.theme}`;
+  if (!first && map) map.setStyle(styleUrl());
+  if (!first && S.nowcast) loadNowcast();
+}
+function styleUrl() {
+  const m = { classic: 'mapbox://styles/handry20191026/cmns2lucg001401s898cuaxjt', standard: 'mapbox://styles/mapbox/standard', satellite: 'mapbox://styles/mapbox/satellite-v9', 'satellite-streets': 'mapbox://styles/mapbox/satellite-streets-v12',
+    light: 'mapbox://styles/mapbox/light-v11', dark: 'mapbox://styles/mapbox/dark-v11', outdoors: 'mapbox://styles/mapbox/outdoors-v12' }[SETTINGS.mapStyle];
+  return m || (effTheme() === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11');
+}
+const fillOp = (g) => Math.min(1, (g?.properties?.manual_outlook ? 0.5 : g?.properties?.hoco_layout === 'bands_v2' ? 0.7 : 0.32) * (SETTINGS.opacity || 1));
+function setTheme(t) { S.theme = t; if (!EMBED) localStorage.setItem('hocoTheme', t); applyTheme(); }
+const severityVisible = () => SETTINGS.severity !== false && !spreadActive();
+function applySettings(s, patch) {
+  Object.assign(SETTINGS, s);
+  if ('mapStyle' in patch) map.setStyle(styleUrl());
+  if ('outlines' in patch) setOutlines(s.outlines !== false);
+  if ('severity' in patch) syncSeverityLayers(map, S.sevGeo, severityVisible());
+  if ('opacity' in patch && map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(S.geo));
+  if ('radarOpacity' in patch && map.getLayer('radar')) map.setPaintProperty('radar', 'raster-opacity', s.radarOpacity);
+  if ('changed' in patch) document.querySelectorAll('[data-changed]').forEach(e => e.classList.toggle('hidden', !s.changed || !e.innerHTML));
+  if ('palette' in patch) { applyPalette(); ['legendBar'].forEach(id => $(id).innerHTML = BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join('')); if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-color', fillColor()); renderDays(); }
+}
+media.addEventListener?.('change', () => S.theme === 'auto' && applyTheme());
+$('themeBtn').onclick = () => setTheme(effTheme() === 'dark' ? 'light' : 'dark');
+{ const mq = matchMedia('(max-width:640px)'), tb = $('themeBtn'), nav = document.querySelector('.topbar nav'), home = $('searchBtn').nextSibling;
+  // Phones: the top bar has room for the region, the four products and Tools/account only, so search,
+  // product info and the theme switch move into the map controls column.
+  const sb = $('searchBtn'), pi = $('productInfo'), seg = document.querySelector('.topbar .type'), box = $('ctrlsBox');
+  const place = () => {
+    if (mq.matches) { box.prepend(pi); box.prepend(sb); box.appendChild(tb); }
+    else { nav.insertBefore(sb, nav.firstElementChild.nextSibling); nav.insertBefore(tb, sb.nextSibling); seg.appendChild(pi); }
+  }; place(); mq.addEventListener?.('change', place); }
+applyTheme(true);
+['legendBar'].forEach(id => $(id).innerHTML = BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join(''));
+
+// ---------- map ----------
+const initialRegion = REGIONS.find(region => region.id === S.region);
+const map = new mapboxgl.Map({ container: 'map', style: styleUrl(), cooperativeGestures: LITE,
+  bounds: [[initialRegion.west, initialRegion.south], [initialRegion.east, initialRegion.north]], fitBoundsOptions: { padding: innerWidth <= 640 ? { top: 110, bottom: 130, left: 10, right: 10 } : { top: 80, bottom: 100, left: innerWidth > 1100 ? 120 : 20, right: 20 } }, attributionControl: false, logoPosition: 'bottom-left', projection: 'mercator', preserveDrawingBuffer: true });
+map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left');
+map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation?.();
+// Keep the Mapbox logo and credits visible: lift them above the dock / phone sheet when those cover the corner.
+function placeCtrls() {
+  const el = document.querySelector('.mapboxgl-ctrl-bottom-left'); if (!el) return;
+  let bottom = 8;
+  ['dock', 'obsBar'].forEach(id => { const d = $(id); if (!d || d.classList.contains('hidden') || getComputedStyle(d).display === 'none') return;
+    const r = d.getBoundingClientRect(); if (r.left < 240 && r.height) bottom = Math.max(bottom, innerHeight - r.top + 8); });
+  const adb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--adb')) || 0; if (adb) bottom = Math.max(bottom, adb + 8);
+  el.style.bottom = bottom + 'px';
+}
+try { new ResizeObserver(placeCtrls).observe(document.getElementById('dock')); } catch (e) { /* older browsers: resize handler below */ }
+new MutationObserver(() => requestAnimationFrame(placeCtrls)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => requestAnimationFrame(placeCtrls)).observe(document.getElementById('dock'), { attributes: true, attributeFilter: ['class'] });
+addEventListener('resize', placeCtrls);
+let spreadGrid = null, spreadWanted = false;
+const spreadActive = () => spreadWanted && !!spreadGrid;
+function syncSpread() {
+  const active = spreadActive(), legend = $('spreadLegend');
+  legend.hidden = !active;
+  if (!active) {
+    if (map.getLayer('hoco-spread')) map.setLayoutProperty('hoco-spread', 'visibility', 'none');
+  } else if (map.getLayer('hoco-line')) {
+    const geo = spreadGrid.map || (spreadGrid.map = spreadMap(spreadGrid));
+    const source = map.getSource('hoco-spread');
+    if (source) source.setData(geo);
+    else map.addSource('hoco-spread', { type: 'geojson', data: geo });
+    if (!map.getLayer('hoco-spread')) map.addLayer({
+      id: 'hoco-spread', type: 'fill', source: 'hoco-spread',
+      paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': 0.78, 'fill-antialias': false }
+    }, 'hoco-line');
+    map.setLayoutProperty('hoco-spread', 'visibility', 'visible');
+  }
+  Extras.syncForecastLayers?.();
+  syncSeverityLayers(map, S.sevGeo, severityVisible());
+}
+$('spreadLegend').innerHTML = `<b>Model spread · standard deviation in percentage points</b>
+  <span class="spread-swatches">${SPREAD_BANDS.map(([min, colour], i) => `<span><i style="background:${colour}"></i>${min}${SPREAD_BANDS[i + 1] ? '–' + SPREAD_BANDS[i + 1][0] : '+'}</span>`).join('')}</span>
+  <span>Unshaded in the forecast area means under 1 point of spread.</span>`;
+function addLayers() {
+  if (!map.getSource('hoco')) map.addSource('hoco', { type: 'geojson', data: S.geo || { type: 'FeatureCollection', features: [] } });
+  const banded = S.geo?.properties?.hoco_layout === 'bands_v2';
+  const label = map.getStyle().layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field'])?.id;
+  if (!map.getLayer('hoco-fill')) map.addLayer({ id: 'hoco-fill', type: 'fill', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'polygon'],
+    paint: { 'fill-color': fillColor(), 'fill-opacity': fillOp(S.geo), 'fill-antialias': true } }, label);
+  if (!map.getLayer('hoco-line')) map.addLayer({ id: 'hoco-line', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'polygon'],
+    paint: { 'line-color': mapIsDark() ? 'rgba(8,16,28,0.7)' : 'rgba(16,34,56,0.55)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.4, 8, 1.1], 'line-opacity': 0.8 } }, label);
+  // Manual HOCO severe areas: a bold outline, as on the forecaster's outlook.
+  if (!map.getLayer('manual-severe')) map.addLayer({ id: 'manual-severe', type: 'line', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'manual_severe'],
+    paint: { 'line-color': mapIsDark() ? '#f4f6fa' : '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2, 8, 3.4] } }, label);
+  if (!map.getLayer('hoco-points')) map.addLayer({ id: 'hoco-points', type: 'circle', source: 'hoco', filter: ['==', ['get', 'feature_type'], 'point'], paint: { 'circle-radius': 12, 'circle-opacity': 0 } });
+  addOutlines(label);
+  addRegionBoxes();
+  if (S.sevGeo) syncSeverityLayers(map, S.sevGeo, severityVisible());
+}
+function addRegionBoxes() {
+  if (map.getSource('hoco-region-boxes')) return;
+  const features = REGIONS.filter(r => hourcastRegion(r.id)).flatMap(r => {
+    const properties = { id: r.id, name: r.name };
+    const { west, south, east, north } = r;
+    const ring = [[west, south], [east, south], [east, north], [west, north], [west, south]];
+    return [
+      { type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: [ring] } },
+      { type: 'Feature', properties, geometry: { type: 'Point', coordinates: [(west + east) / 2, north - (north - south) * 0.13] } }
+    ];
+  });
+  map.addSource('hoco-region-boxes', { type: 'geojson', data: { type: 'FeatureCollection', features } });
+  const source = 'hoco-region-boxes';
+  const polygon = ['==', ['geometry-type'], 'Polygon'];
+  map.addLayer({ id: 'hoco-region-hit', type: 'fill', source, filter: polygon,
+    paint: { 'fill-color': '#000000', 'fill-opacity': 0.001 } });
+  map.addLayer({ id: 'hoco-region-line', type: 'line', source, filter: polygon,
+    paint: { 'line-dasharray': [0.65, 2.4], 'line-opacity': 0.80 } });
+  if (!EMBED || LITE) map.addLayer({ id: 'hoco-region-label', type: 'symbol', source,
+    filter: ['==', ['geometry-type'], 'Point'],
+    layout: { 'text-field': ['get', 'name'], 'text-size': 11, 'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'] },
+    paint: { 'text-halo-color': mapIsDark() ? '#111a25' : '#fff', 'text-halo-width': 1.5 } });
+  syncRegionBoxes();
+}
+function syncRegionBoxes() {
+  const selected = ['==', ['get', 'id'], S.region];
+  const color = ['case', selected, mapIsDark() ? '#9ed4ff' : '#1d56ba', mapIsDark() ? '#aab9ca' : '#566a87'];
+  if (map.getLayer('hoco-region-line')) {
+    map.setPaintProperty('hoco-region-line', 'line-color', color);
+    map.setPaintProperty('hoco-region-line', 'line-width', ['case', selected, 2.5, 1.25]);
+  }
+  if (map.getLayer('hoco-region-label')) map.setPaintProperty('hoco-region-label', 'text-color', color);
+}
+function regionBoxAt(point, coords) {
+  if ((EMBED && !LITE) || !map.getLayer('hoco-region-hit')) return null;   // the home page's map switches region too
+  const close = [[point.x - 5, point.y - 5], [point.x + 5, point.y + 5]];
+  const edges = ['hoco-region-label', 'hoco-region-line'].filter(id => map.getLayer(id));
+  const edge = map.queryRenderedFeatures(close, { layers: edges }).find(f => f.properties.id !== S.region);
+  if (edge) return edge.properties.id;
+  const hits = map.queryRenderedFeatures(point, { layers: ['hoco-region-hit'] }).map(f => f.properties.id);
+  if (hits.includes(S.region)) return null;
+  const distance = r => Math.hypot((r.west + r.east) / 2 - coords.lng, (r.south + r.north) / 2 - coords.lat);
+  return REGIONS.filter(r => hits.includes(r.id)).sort((a, b) => distance(a) - distance(b))[0]?.id;
+}
+// Coastlines and borders drawn on top of the risk colours, so the map stays readable under high risk (as on the classic site).
+// light lines on dark maps (Dark style, satellite, or Default in dark mode), dark lines on light maps
+const mapIsDark = () => { const st = SETTINGS.mapStyle; if (st === 'dark' || /satellite/.test(st)) return true; if (st === 'default' || !st) return effTheme() === 'dark'; return false; };
+function outlineColor() { return mapIsDark() ? 'rgba(236,241,248,0.75)' : 'rgba(18,28,44,0.8)'; }
+function addOutlines(label) {
+  if (!map.getSource('hoco-ref')) map.addSource('hoco-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
+  const vis = SETTINGS.outlines === false ? 'none' : 'visible', col = outlineColor();
+  if (!map.getLayer('hoco-coast')) map.addLayer({ id: 'hoco-coast', type: 'line', source: 'hoco-ref', 'source-layer': 'water', layout: { visibility: vis, 'line-join': 'round' },
+    paint: { 'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 6, 0.9, 9, 1.4] } }, label);
+  if (!map.getLayer('hoco-borders')) map.addLayer({ id: 'hoco-borders', type: 'line', source: 'hoco-ref', 'source-layer': 'admin',
+    filter: ['all', ['<=', ['get', 'admin_level'], 1], ['!=', ['get', 'maritime'], true], ['!=', ['get', 'maritime'], 'true']], layout: { visibility: vis, 'line-join': 'round' },
+    paint: { 'line-color': col, 'line-width': ['match', ['get', 'admin_level'], 0, ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 1.6], ['interpolate', ['linear'], ['zoom'], 3, 0.5, 8, 1.1]],
+      'line-dasharray': ['match', ['get', 'admin_level'], 0, ['literal', [1, 0]], ['literal', [3, 2]]] } }, label);
+}
+function setOutlines(on) { ['hoco-coast', 'hoco-borders'].forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); }
+map.on('style.load', () => { addLayers(); Extras.onStyle(); syncSpread(); });
+map.on('load', () => { const src = map.getSource('hoco'); if (src && S.geo) src.setData(S.geo); });
+map.on('error', (e) => console.warn('[map]', e?.error?.message || e));
+window.__hocoMap = map;
+try { new ResizeObserver(() => map.resize()).observe($('map')); } catch (e) { addEventListener('resize', () => map.resize()); }
+$('zoomIn').onclick = () => map.zoomIn(); $('zoomOut').onclick = () => map.zoomOut();
+$('locateBtn').onclick = () => navigator.geolocation?.getCurrentPosition(p => map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 8 }), () => toast('Could not find your location'));
+function fitRegion() { const r = REGIONS.find(x => x.id === S.region); if (r?.west === undefined) return;
+  const phone = innerWidth <= 640; map.fitBounds([[r.west, r.south], [r.east, r.north]], { padding: phone ? { top: 110, bottom: 130, left: 10, right: 10 } : { top: 80, bottom: 100, left: innerWidth > 1100 ? 120 : 20, right: 70 }, duration: 600 }); }
+
+// ---------- hover / tap card ----------
+const probe = $('probe');
+// Same answer on every device: the nearest forecast grid point (with its model agreement) wherever you hover or tap.
+let PTS = null, PTS_SRC = null;
+function pointIndex() {
+  const G = S.obsGeo || S.geo;
+  if (PTS_SRC === G) return PTS; PTS_SRC = G; PTS = new Map();
+  (G?.features || []).forEach(f => { if (f.properties?.feature_type !== 'point' || f.geometry?.type !== 'Point') return;
+    const [lon, lat] = f.geometry.coordinates, k = Math.floor(lon * 2) + ':' + Math.floor(lat * 2); (PTS.get(k) || PTS.set(k, []).get(k)).push(f); });
+  return PTS;
+}
+function nearestPoint(lon, lat, maxDeg) {
+  const idx = pointIndex(); if (!idx.size) return null; const cx = Math.floor(lon * 2), cy = Math.floor(lat * 2), cos = Math.cos(lat * Math.PI / 180);
+  let best = null, bd = maxDeg * maxDeg;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) (idx.get((cx + i) + ':' + (cy + j)) || []).forEach(f => { const [x, y] = f.geometry.coordinates, d = ((x - lon) * cos) ** 2 + (y - lat) ** 2; if (d < bd) { bd = d; best = f; } });
+  return best;
+}
+function probeAt(point) {
+  if (!map.getLayer('hoco-fill')) return null;
+  const ll = map.unproject([point.x, point.y]);
+  if (spreadActive()) {
+    const stats = spreadAt(spreadGrid, ll.lng, ll.lat);
+    return stats ? { spread: stats } : null;
+  }
+  const polys = map.queryRenderedFeatures(point, { layers: ['hoco-fill'] });
+  const near = nearestPoint(ll.lng, ll.lat, polys.length ? 0.45 : 0.12);
+  if (near) return near.properties;
+  return polys.length ? polys.reduce((a, f) => riskOf(f.properties) > riskOf(a.properties) ? f : a).properties : null;
+}
+let lastProbe = null, SRC_GEO = null, SRC_HAS = false;
+const geoHasSrc = () => { const G = S.obsGeo || S.geo; if (SRC_GEO !== G) { SRC_GEO = G; SRC_HAS = (G?.features || []).some(f => f.properties?.src); } return SRC_HAS; };
+const spreadEscape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function spreadProbe({ mean, sigma, values }, near) {
+  const range = k => [Math.max(0, mean - k * sigma), Math.min(100, mean + k * sigma)];
+  const [lo1, hi1] = range(1), [lo2, hi2] = range(2);
+  const label = (lo, hi) => `${lo.toFixed(1)}–${hi.toFixed(1)}%`;
+  const bar = (lo, hi) => `<i style="left:${lo}%;width:${hi - lo}%"></i>`;
+  const names = spreadGrid.members.map((member, i) => member.label ||
+    (S.role === 'developer' && MODEL_NAMES?.[member.id]) || `Model ${i + 1}`);
+  return `<div class="top"><b>${sigma.toFixed(1)} pp</b><small>standard deviation<br>near ${spreadEscape(near)}</small></div>
+    <div class="spread-probe">
+      <b>Member mean ${mean.toFixed(1)}%</b>
+      <div class="spread-track" aria-hidden="true">${bar(lo2, hi2)}${bar(lo1, hi1)}<em style="left:${mean}%"></em></div>
+      <span><b>±1σ</b> ${label(lo1, hi1)} · <b>±2σ</b> ${label(lo2, hi2)}</span>
+      <small>${values.length} ${spreadGrid.source === 'runs' ? 'forecast runs · map estimates' : 'model guidance fields'}</small>
+      <div class="spread-members">${Array.from(values, (value, i) => `<span>${spreadEscape(names[i])} <b>${value}%</b></span>`).join('')}</div>
+    </div>`;
+}
+function showProbe(props, point) {
+  if (!props) { probe.classList.add('hidden'); return; }
+  lastProbe = { props, point };
+  if (props.m_label) {   // Manual HOCO: the forecaster's category, not a modelled percentage
+    const c = MANUAL_CATS[props.m_rank] || {}, near = point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nearestPlace(ll.lat, ll.lng); })() : '';
+    probe.innerHTML = `<div class="top"><span class="sw" style="background:${c.color};border:1px solid var(--border)"></span><b>${c.title}</b><small>manual outlook<br>${c.text || ''}</small></div><small>Near ${near} · issued by the forecaster</small>`;
+    probe.classList.remove('hidden');
+    if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 120; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
+    return;
+  }
+  const risk = riskOf(props), b = bandFor(risk), agree = Number(props.agree), nmod = Number(props.nmod);
+  const pips = isFinite(agree) && isFinite(nmod) && nmod > 0 ? `<div class="agree">${Array.from({ length: nmod }, (_, i) => `<i class="${i < agree ? 'on' : ''}"></i>`).join('')}</div><small>${agree} of ${nmod} models show storms here</small>` : '';
+  const near = point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nearestPlace(ll.lat, ll.lng); })() : '';
+  const sev = point && map.unproject && S.sevGeo && severityVisible() ? (() => { const ll = map.unproject([point.x, point.y]); return severityAt(S.sevGeo, ll.lng, ll.lat); })() : null;
+  const sevHtml = sev ? `<div class="probe-sev"><span class="sev-badge l${sev.level}">${SEVERITY_LEVELS[sev.level]?.label || 'Severe'}</span><small>${sev.hazards?.length ? `Flagged here: ${formatHazards(sev.hazards, sev.level).join(' · ')}` : (SEVERITY_LEVELS[sev.level]?.title || '')}</small></div>` : '';
+  let contrib = '';
+  if (S.role === 'developer' && props.src && !MODEL_NAMES) loadModelNames().then(() => { if (MODEL_NAMES && !probe.classList.contains('hidden') && lastProbe) showProbe(lastProbe.props, lastProbe.point); });
+  if (S.role === 'developer' && props.src) {
+    const parts = String(props.src).split(',').map(x => x.split(':')).filter(x => x.length === 2).map(([c, v]) => [(MODEL_NAMES && MODEL_NAMES[c]) || c, +v]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (parts.length) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span>${parts.map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${Math.min(100, v)}%"></i></span><b>${v}%</b></div>`).join('')}</div>`;
+  }
+  if (!S.timing && S.role === 'developer' && !props.src && !geoHasSrc()) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span><small>This run has no model details saved. They are only in runs made from Tue 17 Nov, 16:05 onwards.</small></div>`;
+  probe.innerHTML = props.spread && spreadActive() ? spreadProbe(props.spread, near) :
+    `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${sevHtml}${pips}<small>Near ${near} · ${S.timing ? 'selected window' : 'whole period'}</small>${contrib}`;
+  probe.classList.remove('hidden');
+  if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 160; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
+}
+// Developers see real model names in the hover card; everyone else never receives them.
+let MODEL_NAMES = null;
+let namesLoading = null;
+async function loadModelNames() { if (S.role !== 'developer' || MODEL_NAMES) return; if (namesLoading) return namesLoading; namesLoading = (async () => {
+  try { const snap = await getDoc(doc(db, 'developer_access', 'model_codes')); const c = snap.exists() ? snap.data().codes : null;
+    if (c) { MODEL_NAMES = {}; Object.entries(c).forEach(([k, v]) => { if (typeof v === 'string') MODEL_NAMES[k] = v; else if (v && v.name) MODEL_NAMES[k] = v.name; }); } } catch (e) { MODEL_NAMES = null; } })(); return namesLoading; }
+let raf = null;
+map.on('mousemove', (e) => { if (raf) return; raf = requestAnimationFrame(() => { raf = null; showProbe(probeAt(e.point), e.point); }); });
+map.on('mouseout', () => probe.classList.add('hidden'));
+map.on('dragstart', () => probe.classList.add('hidden')); map.on('zoomstart', () => { if (!matchMedia('(hover:hover)').matches) probe.classList.add('hidden'); });
+map.on('click', (e) => {
+  const region = regionBoxAt(e.point, e.lngLat);
+  if (region) { setRegion(region); if (LITE && parent !== window) parent.postMessage({ hoco: 'region', region }, location.origin); return; }
+  if (innerWidth <= 640 && $('summary').classList.contains('open')) {
+    $('summary').classList.remove('open');
+    $('sumHead').setAttribute('aria-expanded', 'false');
+  }
+  showProbe(probeAt(e.point), e.point);
+});
+
+// ---------- data ----------
+// "Today" is the date of the outlook in force right now (the newest run whose period covers now), so just after
+// midnight Day 0 is still the outlook that runs to 05:59, instead of a day that has not started yet.
+const baseDay = () => { if (S.archive) return new Date(S.archive.date + 'T00:00:00');
+  const now = Date.now(), ms = (r) => created(r)?.getTime() || 0, want = !S.timing && S.product === 'ai' ? ['ai', 'automated'] : ['automated'];
+  let cur = null;
+  for (const type of want) { cur = S.runs.filter(r => r.type === type && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && endOf(r) &&
+    startOf(r).getTime() <= now && endOf(r).getTime() > now).sort((a, b) => ms(b) - ms(a))[0]; if (cur) break; }
+  const t = cur ? new Date(startOf(cur)) : new Date(); t.setHours(0, 0, 0, 0); return t; };
+const srcRuns = () => S.archive ? S.archive.runs : S.runs;
+const hidden = (r) => r.cancelled === true;
+const dayRunType = () => !S.timing && S.product === 'ai' ? 'ai' : 'automated';
+const isManual = () => !S.timing && S.product === 'manual';
+const isDayRun = (r) => isManual() ? r.type === 'outlook' : S.timing
+  ? r.stormHour === true && !hidden(r) && (r.type === 'automated' || r.id === S.archive?.sharedId)
+  : r.type === dayRunType();
+const runPeak = (r) => S.timing ? r.stormHourPeak : S.peaks[r.id];
+function buildDays() {
+  const today = baseDay();
+  for (let d = 0; d < 3; d++) {
+    const key = dateKey(addDays(today, d));
+    S.byDay[d] = (isManual() ? manual.runs() : srcRuns()).filter(r => isDayRun(r) && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && (r.manual?.day || dateKey(startOf(r))) === key &&
+      (S.timing || r.type === 'outlook' || r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson))
+      .sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
+  }
+}
+function renderDays() {
+  $('timingMode').hidden = !supportsTiming();
+  const today = baseDay();
+  $('dateLabel').textContent = S.archive ? today.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today';
+  $('dateBtn').classList.toggle('arch', !!S.archive);
+  $('dayTabs').innerHTML = [0, 1, 2].map(d => { const dt = addDays(today, d), last = S.byDay[d].at(-1), pk = last && runPeak(last), sevLvl = last ? runMaxSeverity(last) : 0;
+    const b = pk != null ? bandFor(pk) : null, mc = last?.type === 'outlook' ? MANUAL_CATS[last.manual.maxRank] : null;
+    if (last?.type === 'outlook') return `<button class="daytab" role="tab" aria-selected="${d === S.day}" data-day="${d}"><span>Day ${d}<small>${dayName(dt)} ${dt.getDate()}</small></span>${mc ? `<em style="background:${mc.color};color:${bandInk(mc.color)}">${mc.short}</em>` : ''}</button>`;
+    const sevPill = sevLvl >= 1 ? `<em class="sev-pill l${sevLvl}" title="Severe Level ${sevLvl}">L${sevLvl}</em>` : '';
+    return `<button class="daytab" role="tab" aria-selected="${d === S.day}" data-day="${d}"><span>Day ${d}<small>${dayName(dt)} ${dt.getDate()}</small></span>${pk != null ? `<em${b ? ` style="background:${b.fill};color:${bandInk(b.fill)}"` : ''}>${Math.round(pk)}%</em>` : ''}${sevPill}</button>`; }).join('');
+  $('dayTabs').querySelectorAll('.daytab').forEach(b => b.onclick = () => { S.day = +b.dataset.day; clearCustom(); renderAll(); });
+}
+async function loadPeaks() {
+  if (S.timing) { renderDays(); return; }
+  for (let d = 0; d < 3; d++) { const last = S.byDay[d].at(-1); if (!last || S.peaks[last.id] != null) continue;
+    try { S.peaks[last.id] = peakOf(await fetchGeo(last)).risk; } catch (e) { /* ignore */ } }
+  renderDays();
+}
+let loadToken = 0;
+// ---------- Manual HOCO: summary, versions and the forecaster's discussion ----------
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+$('moKey').innerHTML = Object.values(MANUAL_CATS).map(c => `<span><i style="background:${c.color}"></i>${c.title}</span>`).join('') +
+  `<span><i class="sev"></i>${MANUAL_SEVERE.title}</span>`;
+function discussionHtml(text) {
+  const paras = String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  return paras.map(p => `<p>${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+}
+async function renderManualSummary(run, runs, i) {
+  const rec = await manual.full(run.docId), g = await manual.geo(run);
+  const cat = MANUAL_CATS[rec.maxRank], severe = g.features.some(f => f.properties.m_severe), n = runs.length, latest = i === n - 1;
+  const sp = $('sumPeak'); sp.textContent = cat ? cat.short : '–'; sp.className = 'mo-peak'; sp.style.setProperty('--mo', cat ? cat.color : 'var(--border)');
+  $('sumWhere').textContent = cat ? `${cat.title} risk${severe ? ' · severe possible' : ''}` : 'Outlook';
+  $('sumTitle').textContent = `Forecaster outlook, Great Britain`;
+  { const st = startOf(run), en = endOf(run); $('sumValid').textContent = `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}`; }
+  $('runNote').textContent = latest ? `v${rec.version} · latest` : `v${rec.version} · older version`; $('runNote').className = latest ? '' : 'old';
+  $('runCount').textContent = `${n} version${n > 1 ? 's' : ''} of the manual outlook · covers ${$('covers').textContent}`;
+  $('allRunsBtn').title = `All runs for this day (${n})`; $('allRunsBtn').setAttribute('aria-label', `Runs for this day: ${n}`);
+  if (!S.archive) setNotice(latest ? null : `You are viewing an older version (v${rec.version}), issued ${hhmm(created(run))}`, `Back to latest (v${manual.record(runs[n - 1].docId)?.version || n})`);
+  const upd = rec.updatedAt && rec.issuedAt && Math.abs(new Date(rec.updatedAt) - new Date(rec.issuedAt)) > 60e3 ? new Date(rec.updatedAt) : null;
+  const text = discussionHtml(rec.description);
+  $('moDisc').innerHTML = `<div class="mo-head"><span class="mo-cat" style="--mo:${cat ? cat.color : 'var(--border)'}">${cat ? cat.title : 'Outlook'}</span>
+      <span class="muted">v${rec.version}${rec.version > 1 ? ' · updated' : ''}${rec.forecaster ? ` · by ${escHtml(rec.forecaster)}` : ''}${upd ? ` · edited ${hhmm(upd)}` : ''}</span></div>
+    ${cat ? `<p class="mo-what">${cat.text}</p>` : ''}${severe ? `<p class="mo-sev"><i></i>${MANUAL_SEVERE.text}</p>` : ''}
+    ${text ? `<div class="mo-text clamp" title="Show all">${text}</div>` : '<p class="muted mo-none">No written discussion with this outlook.</p>'}
+    <a class="mo-archive" href="archive.html?product=manual&day=${encodeURIComponent(run.manual.day)}">Lightning, radar &amp; poster · all past outlooks →</a>`;
+  const tx = $('moDisc').querySelector('.mo-text'); if (tx) tx.onclick = () => tx.classList.toggle('clamp');
+  $('moDisc').classList.remove('hidden');
+  S.peaks[run.id] = cat ? cat.pct : 0;
+}
+function renderSummaryPeak(geo) {
+  const pk = peakOf(geo);
+  $('sumPeak').textContent = pk.risk >= 1 ? `${Math.round(pk.risk)}%` : '<5%';
+  $('sumWhere').textContent = pk.risk >= 5 && pk.lat != null ? `near ${nearestPlace(pk.lat, pk.lon)}` : 'No notable risk';
+  return pk.risk;
+}
+const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
+  status(text) { $('timingStatus').textContent = text; $('timingPeriods').classList.toggle('loading', !!text); },
+  display(geo, run, status = '') {
+    $('probe').classList.add('hidden');
+    S.current = run || null;
+    const tok = ++loadToken;
+    setGeo(geo);
+    loadSeverityForRun(run || null, tok);
+    $('summary').classList.toggle('has-timed-map', !!run);
+    $('timingStatus').textContent = status;
+    $('shareBtn').disabled = !run;
+    if (run) {
+      $('sumValid').textContent = run.windowValidity;
+      $('sumIssued').textContent = `${dayDate(created(run))}, ${hhmm(created(run))}`;
+      renderSummaryPeak(geo);
+      const previousId = S.byDay[S.day][S.idx[S.day] - 1]?.id;
+      const alternate = timing.adjacent(run);
+      S.timingBaseline = timing.comparison(run, previousId).then(match => match || alternate);
+      Extras.onShown(run, geo, S.timingBaseline);
+    } else {
+      $('sumPeak').textContent = '–';
+      $('sumWhere').textContent = 'Selected window';
+      $('sumValid').textContent = $('sumIssued').textContent = '–';
+      S.timingBaseline = null;
+      Extras.onEmpty();
+    }
+    measureDock();
+  }
+});
+function syncPeriodControls() {
+  document.body.classList.toggle('timing-active', S.timing);
+  $('timingMode').hidden = !supportsTiming();
+  $('timingMode').setAttribute('aria-pressed', S.timing && !S.nowcast);
+  $('nowcastMode').hidden = EMBED || !nowcastRegion(S.region); $('nowcastMode').setAttribute('aria-pressed', !!S.nowcast);
+  const manOff = !manualRegion(S.region);   // stays in place (no jumping header), disabled outside Great Britain
+  $('typeManual').hidden = false; $('typeManual').disabled = manOff;
+  $('typeManual').title = manOff ? `Manual HOCO covers Great Britain only, not ${S.region}` : 'Manual HOCO: forecaster outlook';
+  $('typeManual').setAttribute('aria-pressed', isManual() && !S.nowcast);
+  document.body.classList.toggle('manual-active', isManual());
+  $('typeTrad').setAttribute('aria-pressed', !S.nowcast && !S.timing && S.product === 'traditional');
+  const aiOff = traditionalOnlyRegion(S.region);
+  $('typeAi').hidden = false; $('typeAi').disabled = aiOff;
+  $('typeAi').title = aiOff ? `AI HOCO is UK only (England and Scotland), not ${S.region} yet` : 'AI HOCO (beta)';
+  $('typeAi').setAttribute('aria-pressed', !S.nowcast && !S.timing && S.product === 'ai');
+}
+function keepSourceRun(id) {
+  if (!id) return;
+  const list = S.byDay[S.day];
+  const found = list.findIndex(r => (r.sourceRunId || r.id) === id);
+  if (found >= 0) {
+    S.idx[S.day] = found;
+    S.follow[S.day] = found === list.length - 1;
+  }
+}
+function setTiming(on) {
+  if (on === S.timing || (on && !supportsTiming())) return;
+  const previous = S.byDay[S.day][S.idx[S.day]];
+  ++loadToken;
+  S.timing = on;
+  syncPeriodControls();
+  if (on) {
+    fullDayProduct = S.product;
+  } else {
+    timing.reset();
+    $('shareBtn').disabled = false;
+    S.timingBaseline = null;
+    S.product = fullDayProduct;
+    S.current = null;
+    setGeo({type:'FeatureCollection', features:[]});
+    Extras.onEmpty();
+    const url = new URL(location.href);
+    url.searchParams.delete('window');
+    if (S.product === 'ai') url.searchParams.set('view', 'ai'); else url.searchParams.delete('view');
+    history.replaceState(null, '', url);
+  }
+  S.idx = [null, null, null];
+  S.follow = [true, true, true];
+  syncPeriodControls();
+  buildDays();
+  keepSourceRun(previous?.sourceRunId || previous?.id);
+  loadPeaks();
+  renderAll();
+  measureDock();
+}
+syncPeriodControls();
+$('timingMode').onclick = () => { closeNowcast(); setTiming(true); };
+// ---------- Nowcast (beta): its own page in a panel under the top bar, loaded only while the tab is open ----------
+// The map underneath keeps its state, so leaving the tab goes straight back to what was there.
+let nowFrame = null, nowAt = { t: null, area: null }, nowBack = null, nowWriting = false;
+{ const write = history.replaceState.bind(history); history.replaceState = (...a) => { if (S.nowcast && !nowWriting) { nowBack = a[2] ? String(new URL(a[2], location.href)) : nowBack; return; } return write(...a); }; }
+function nowcastUrl() {
+  const u = new URL(location.href); u.search = ''; u.searchParams.set('view', 'nowcast'); u.searchParams.set('region', S.region);
+  if (nowAt.area) u.searchParams.set('area', nowAt.area); if (nowAt.t) u.searchParams.set('t', nowAt.t);
+  nowWriting = true; history.replaceState(null, '', u); nowWriting = false;
+}
+function loadNowcast() {
+  nowFrame?.remove(); nowFrame = document.createElement('iframe'); nowFrame.className = 'nowframe'; nowFrame.title = 'Nowcast: chance of lightning in the next 3 hours'; nowFrame.allow = 'fullscreen';
+  nowFrame.src = 'nowcast.html?' + new URLSearchParams({ embed: 1, theme: effTheme(), region: nowAt.area || S.region, ...(nowAt.t ? { t: nowAt.t } : {}) }); document.body.append(nowFrame); nowcastUrl();
+}
+function openNowcast(at = {}) {
+  if (S.nowcast || EMBED || !nowcastRegion(S.region)) return;
+  nowBack = location.href; S.nowcast = true; nowAt = { t: at.t || (S.archive ? S.archive.date + 'T15:00' : null), area: at.area || null };
+  closePops(); document.body.classList.add('nowcast-on'); syncPeriodControls(); loadNowcast();
+  $('nowcastMode').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function closeNowcast() {
+  if (!S.nowcast) return;
+  S.nowcast = false; nowFrame?.remove(); nowFrame = null; document.body.classList.remove('nowcast-on'); syncPeriodControls();
+  const u = new URL(nowBack || location.href); if (u.searchParams.get('view') === 'nowcast') u.searchParams.delete('view'); for (const k of ['t', 'area']) u.searchParams.delete(k);
+  if (S.timing) u.searchParams.set('view', 'timing'); history.replaceState(null, '', u); map?.resize();
+}
+$('nowcastMode').onclick = () => openNowcast();
+addEventListener('message', (e) => { if (e.origin !== location.origin || !nowFrame || e.source !== nowFrame.contentWindow || e.data?.hoco !== 'nowcast') return;
+  nowAt = { t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.data.t || '') ? e.data.t : null, area: e.data.region === 'Ireland' ? 'Ireland' : null }; nowcastUrl(); });
+addEventListener('blur', () => { if (S.nowcast) closePops(); });   // a tap inside the panel closes any open menu
+function setNotice(text, back, kind) {
+  document.querySelectorAll('[data-view]').forEach(v => { v.classList.toggle('hidden', !text); v.classList.toggle('arch', kind === 'arch'); if (text) { v.querySelector('[data-view-text]').textContent = text; v.querySelector('[data-view-back]').textContent = back; } });
+  measureDock();
+}
+document.querySelectorAll('[data-view-back]').forEach(b => b.onclick = () => S.custom ? clearCustom() : (S.archive && (!S.byDay[S.day].length || S.idx[S.day] === S.byDay[S.day].length - 1)) ? setArchive(null) : setRun(S.byDay[S.day].length - 1));
+document.querySelectorAll('[data-plain]').forEach(p => {
+  const more = document.createElement('button'); more.type = 'button'; more.className = 'plain-more hidden'; p.after(more);
+  const sync = () => { const clamped = p.classList.contains('clamp'); more.textContent = clamped ? 'Show more' : 'Show less';
+    more.classList.toggle('hidden', p.classList.contains('hidden') || (clamped && p.scrollHeight <= p.clientHeight + 2)); };
+  const toggle = () => { p.classList.toggle('clamp'); sync(); };
+  p.onclick = toggle; more.onclick = toggle;
+  new MutationObserver(() => requestAnimationFrame(sync)).observe(p, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  new ResizeObserver(sync).observe(p);
+});
+// ---------- archive: view a past date ----------
+async function setArchive(key) {
+  if (key) closeNowcast();
+  clearCustom();
+  if (!key || key === dateKey(new Date())) { S.archive = null; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true]; buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(false); return; }
+  const label = new Date(key + 'T12:00:00');
+  setNotice(`Archive · ${dayDate(label)} · loading…`, 'Back to today', 'arch');
+  toast('Loading ' + label.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '…');
+  const from = new Date(key + 'T00:00:00'), to = new Date(key + 'T23:59:59'); from.setDate(from.getDate() - 2); to.setDate(to.getDate() + 2);
+  try {
+    const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', from), where('createdAt', '<=', to), orderBy('createdAt', 'desc'), limit(1200)));
+    const runs = []; snap.forEach(d => runs.push({ id: d.id, ...d.data() }));
+    S.archive = { date: key, runs }; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true];
+    buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(true);
+  } catch (e) { console.error(e); toast('Could not load that date'); setNotice(null); }
+}
+// calendar: grey dot = runs saved, coloured dot = storm day (peak 30%+). Past peaks are cached on this device.
+let calMonth = null;
+const peakCache = (() => { try { return JSON.parse(localStorage.getItem('hocoDayPeaks') || '{}'); } catch (e) { return {}; } })();
+function savePeakCache() { try { localStorage.setItem('hocoDayPeaks', JSON.stringify(peakCache)); } catch (e) { } }
+const calendarProduct = () => S.timing ? 'timing' : S.product;
+const FIRST_DAY = '2025-06-01';
+function renderCal() {
+  const pop = $('calPop'), m = calMonth, first = new Date(m.getFullYear(), m.getMonth(), 1), days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  const off = (first.getDay() + 6) % 7, todayK = dateKey(new Date()), sel = S.archive?.date || todayK;
+  let cells = ''; for (let i = 0; i < off; i++) cells += '<span></span>';
+  for (let d = 1; d <= days; d++) { const k = dateKey(new Date(m.getFullYear(), m.getMonth(), d)), fut = k > todayK, old = k < FIRST_DAY;
+    const pk = peakCache[`${S.region}|${calendarProduct()}|${k}`], b = pk != null && pk >= 30 ? bandFor(pk) : null;
+    cells += `<button data-k="${k}" aria-pressed="${k === sel}" ${fut || old ? 'disabled' : ''} aria-label="${k}${pk != null ? `, peak ${Math.round(pk)}%` : ''}">${d}${fut || old || (S.timing && (pk == null || pk < 0)) ? '' : `<i class="${b ? 'storm' : ''}" style="${b ? `background:${b.fill}` : ''}"></i>`}</button>`; }
+  pop.innerHTML = `<div class="cal-head"><button class="btn icon sm" id="calPrev" aria-label="Previous month">‹</button><b>${m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button class="btn icon sm" id="calNext" aria-label="Next month">›</button></div>
+    <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
+    <div class="cal-key">${isManual() ? '<span><i style="background:#ff7a21"></i>Manual outlook (top category)</span>' : `<span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span>${manualRegion(S.region) ? '<span><i class="ring"></i>Manual outlook</span>' : ''}`}</div>
+    ${manualRegion(S.region) ? '<a class="cal-more" href="archive.html?product=manual">All manual outlooks, with posters →</a>' : ''}
+    ${S.archive ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
+  $('calPrev').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCal(); };
+  $('calNext').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCal(); };
+  $('calToday') && ($('calToday').onclick = () => { pop.classList.add('hidden'); setArchive(null); });
+  pop.querySelectorAll('[data-k]:not([disabled])').forEach(b => b.onclick = () => { pop.classList.add('hidden'); setArchive(b.dataset.k); });
+  renderCalDots();
+  if (!isManual()) fillCalPeaks(m);
+}
+let calJob = 0;
+// Past days' peaks for every region and product, built once a day for everyone (scripts/day-peaks.mjs):
+// one small file instead of a run query and a map download per day. Loaded once per visit.
+let sharedPeaks = null;
+function loadSharedPeaks() {
+  return sharedPeaks ??= fetch('data/day-peaks.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => {
+    for (const [k, s] of Object.entries(j?.series || {})) { const t0 = new Date(s.from + 'T12:00:00'), sk = k.replace(/\|automated$/, '|traditional');   // file says "automated", the page "traditional"
+      s.v.forEach((v, i) => { if (v != null) peakCache[`${sk}|${dateKey(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i))}`] = v; }); }
+    savePeakCache();
+  }).catch(() => null);
+}
+async function fillCalPeaks(m) {
+  const job = ++calJob, todayK = dateKey(new Date()), days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  await loadSharedPeaks(); if (job === calJob) renderCalDots();
+  // Only days the shared file doesn't have yet (e.g. yesterday before the daily update): a few at a time.
+  const todo = [];
+  for (let d = days; d >= 1; d--) { const k = dateKey(new Date(m.getFullYear(), m.getMonth(), d));
+    if (k < todayK && k >= FIRST_DAY && peakCache[`${S.region}|${calendarProduct()}|${k}`] == null) todo.push(k); }
+  await Promise.all(Array.from({ length: 4 }, async () => { while (todo.length) {
+    if (job !== calJob || $('calPop').classList.contains('hidden')) return;
+    const k = todo.shift(), ck = `${S.region}|${calendarProduct()}|${k}`;
+    try {
+      const s0 = new Date(k + 'T00:00:00'), s1 = new Date(k + 'T23:59:59');
+      const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', s0), where('createdAt', '<=', s1), orderBy('createdAt', 'desc'), limit(60)));
+      let last = null; snap.forEach(x => { const r = { id: x.id, ...x.data() }; if (!last && isDayRun(r) && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === k && (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText)) last = r; });
+      peakCache[ck] = last ? (S.timing ? (last.stormHourPeak ?? 0) : peakOf(await fetchGeo(last)).risk) : -1; savePeakCache();
+      if (job === calJob) renderCalDots();
+    } catch (e) { /* try again next time */ }
+  } }));
+}
+function renderCalDots() {
+  // Days with a manual outlook get a ring in its top category's colour, whichever product is shown.
+  const gb = manualRegion(S.region), ranks = gb ? manual.dayRanks() : new Map(), man = isManual();
+  $('calPop').querySelectorAll('[data-k]').forEach(b => {
+    const mc = MANUAL_CATS[ranks.get(b.dataset.k)];
+    b.classList.toggle('mo', !!mc); b.style.setProperty('--mo', mc ? mc.color : 'transparent');
+    if (mc && !b.getAttribute('aria-label').includes('manual')) b.setAttribute('aria-label', `${b.getAttribute('aria-label')}, manual outlook ${mc.title}`);
+    if (!man || b.disabled) return;
+    let i = b.querySelector('i');
+    if (!mc) { i?.remove(); return; }
+    if (!i) { i = document.createElement('i'); b.append(i); }
+    i.className = 'storm'; i.style.display = ''; i.style.background = mc.color;
+  });
+  if (man) return;
+  $('calPop').querySelectorAll('[data-k]:not([disabled])').forEach(b => { const pk = peakCache[`${S.region}|${calendarProduct()}|${b.dataset.k}`]; let i = b.querySelector('i');
+    if (pk != null && pk >= 0 && !i) { i = document.createElement('i'); b.append(i); }
+    if (!i) return;
+    if (pk === -1) { i.style.display = 'none'; return; } const bd = pk != null && pk >= 30 ? bandFor(pk) : null; i.className = bd ? 'storm' : ''; i.style.background = bd ? bd.fill : ''; });
+}
+$('dateBtn').onclick = (e) => { e.stopPropagation(); if (manualRegion(S.region)) manual.loadList(); calMonth = new Date((S.archive?.date || dateKey(new Date())) + 'T00:00:00'); calMonth.setDate(1); renderCal(); openPop($('calPop'), $('dateBtn'));
+  const p = $('calPop'), r = $('dateBtn').getBoundingClientRect(); p.style.top = ''; p.style.bottom = (innerHeight - r.top + 8) + 'px'; p.style.left = Math.max(10, Math.min(r.left, innerWidth - 310)) + 'px'; };
+// ---------- all runs for the day: each run's peak and change ----------
+$('allRunsBtn').onclick = async (e) => {
+  e.stopPropagation(); const pop = $('runsPop'), runs = S.byDay[S.day];
+  const draw = () => {
+    const rows = runs.map((r, i) => { if (r.type === 'outlook') { const c = MANUAL_CATS[r.manual.maxRank], pc = i > 0 ? runs[i - 1].manual.maxRank : null, d = pc == null ? null : r.manual.maxRank - pc;
+        return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">v${r.manual.version}${i === runs.length - 1 ? ' · latest' : ` · ${dayName(created(r))}`}</span><span class="pk"${c ? ` style="color:${c.color === '#ffea00' ? 'inherit' : c.color}"` : ''}>${c ? c.short : '–'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null || d === 0 ? '' : d > 0 ? '▲' : '▼'}</span></button>`; }
+      const pk = runPeak(r), prev = i > 0 ? runPeak(runs[i - 1]) : null, d = pk != null && prev != null ? Math.round(pk) - Math.round(prev) : null;
+      return `<button class="rrow" data-i="${i}" aria-pressed="${i === S.idx[S.day]}"><b>${hhmm(created(r))}</b><span class="muted">${i === runs.length - 1 ? 'Latest' : dayName(created(r))}</span><span class="pk">${pk == null ? (S.timing ? '–' : '…') : pk >= 5 ? Math.round(pk) + '%' : '<5%'}</span><span class="dl ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '' : d === 0 ? '±0' : (d > 0 ? '+' : '−') + Math.abs(d)}</span></button>`; }).reverse().join('');
+    const keep = pop.querySelector('.rlist')?.scrollTop;
+    pop.innerHTML = `<div class="rowbetween rhead"><b>Day ${S.day} ${isManual() ? 'versions' : 'runs'} · ${dayDate(addDays(baseDay(), S.day))}</b><span class="muted" style="font-size:12px">${isManual() ? 'category · change' : 'peak · change'}</span></div><div class="rlist">${rows}</div>`;
+    if (keep != null) pop.querySelector('.rlist').scrollTop = keep;
+    pop.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { pop.classList.add('hidden'); setRun(+b.dataset.i); });
+  };
+  draw(); openPop(pop, $('allRunsBtn'));
+  const r = $('allRunsBtn').getBoundingClientRect(); pop.style.top = ''; pop.style.bottom = (innerHeight - r.top + 8) + 'px'; pop.style.left = Math.max(10, Math.min(r.right - 340, innerWidth - 350)) + 'px';
+  pop.style.maxHeight = Math.max(160, Math.min(460, r.top - 18)) + 'px'; pop.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  if (S.timing || isManual()) return;
+  for (let i = runs.length - 1; i >= 0; i--) { if (pop.classList.contains('hidden')) return; const x = runs[i]; if (S.peaks[x.id] != null) continue;
+    try { S.peaks[x.id] = peakOf(await fetchGeo(x)).risk; } catch (err) { S.peaks[x.id] = 0; } draw(); }
+};
+// ---------- "new run on its way" ----------
+function renderProc() {
+  const el = $('procChip'), type = dayRunType();
+  if (S.archive || S.custom || isManual()) { el.classList.add('hidden'); $('dock').classList.remove('proc'); return; }
+  const dayKey = dateKey(addDays(baseDay(), S.day)), newest = S.byDay[S.day].at(-1);
+  const pend = S.runs.find(r => r.type === type && regionMatches(S.region, r) && (r.status === 'pending' || r.status === 'processing') && created(r) && Date.now() - created(r).getTime() < 45 * 60000
+    && startOf(r) && dateKey(startOf(r)) === dayKey && (!newest || created(r) > created(newest)));
+  if (!pend) { el.classList.add('hidden'); $('dock').classList.remove('proc'); return; }
+  $('dock').classList.add('proc');
+  const mins = Math.max(1, 8 - Math.round((Date.now() - created(pend).getTime()) / 60000)), cur = S.byDay[S.day].at(-1);
+  el.innerHTML = `<span class="spin"></span><span>New run <b>~${mins} min</b></span>`;
+  el.title = `Issued ${hhmm(created(pend))}. You are seeing the ${cur ? hhmm(created(cur)) : 'latest'} run until then.`;
+  el.classList.remove('hidden');
+}
+// ---------- AI HOCO vs Traditional card ----------
+function clearAiCmp() {
+  document.querySelectorAll('[data-aicmp]').forEach(el => {
+    el.replaceChildren();
+    el.classList.add('hidden');
+  });
+}
+function renderCustomHourcast(run) {
+  const els = document.querySelectorAll('[data-aicmp]');
+  if (!(run && run.type === 'manual' && run.stormHour === true && auth.currentUser?.uid === run.userId)) {
+    clearAiCmp();
+    return;
+  }
+  const peakTxt = run.stormHourPeak != null ? `Peak ${Math.round(run.stormHourPeak)}%` : 'Hourly windows included';
+  els.forEach(el => {
+    el.innerHTML = `<div class="rowbetween"><span class="tag beta" style="margin:0">Hourcast</span><span class="src">${peakTxt}</span></div>
+      <button class="btn sm" data-open-hc>Open Hourcast windows</button>`;
+    el.classList.remove('hidden');
+    const b = el.querySelector('[data-open-hc]');
+    if (b) b.onclick = () => openHourcast(run);
+  });
+}
+async function renderAiCmp(run, g) {
+  const els = document.querySelectorAll('[data-aicmp]');
+  if (run.type === 'automated' && !S.custom) {
+    const twin = run.aiRunId || srcRuns().find(r => r.type === 'ai' && r.sourceRunId === run.id && r.status === 'completed')?.id;
+    const message = { pending: 'AI forecast pending', skipped: 'AI forecast skipped for this run', failed: 'AI forecast failed for this run' }[run.aiStatus];
+    els.forEach(el => {
+      el.replaceChildren();
+      if (twin) {
+        const link = document.createElement('a'), url = new URL(location.href);
+        url.searchParams.set('run', twin); url.searchParams.set('view', 'ai');
+        url.searchParams.set('region', S.region); url.searchParams.set('day', S.day);
+        link.href = url.href; link.textContent = 'Open matching AI forecast'; el.append(link);
+      } else { el.textContent = message || 'AI availability unreported for this run'; }
+      el.classList.remove('hidden');
+    });
+    return;
+  }
+  if (S.product !== 'ai' || S.custom) { clearAiCmp(); return; }
+  const ap = peakOf(g).risk;
+  let trad = srcRuns().find(r => r.type === 'automated' && (r.id === run.sourceRunId || r.aiRunId === run.id));
+  const draw = (tradRun, tpText) => {
+    els.forEach(e => {
+      e.innerHTML = `<div class="rowbetween"><span class="tag beta" style="margin:0">Beta</span><span class="src">Learned from verified lightning</span></div>
+        <div class="rowbetween"><span>Traditional peak</span><b>${tpText}</b></div><div class="rowbetween"><span>AI HOCO peak</span><b>${Math.round(ap)}%</b></div>
+        ${tradRun ? '<button class="btn sm" data-cmp-ai>Compare side by side</button>' : ''}`;
+      e.classList.remove('hidden');
+      const b = e.querySelector('[data-cmp-ai]'); if (b && tradRun) b.onclick = () => Stage4.openCompare?.(2, [tradRun.id, run.id]);
+    });
+  };
+  draw(trad, trad || run.sourceRunId ? '…' : '–');
+  if (!trad && run.sourceRunId) {
+    try { const s = await getDoc(doc(db, 'hoco_requests', run.sourceRunId)); if (s.exists()) trad = { ...s.data(), id: s.id }; } catch {}
+  }
+  let tp = null;
+  if (trad) { try { tp = peakOf(await fetchGeo(trad)).risk; } catch (e) { } }
+  if (S.current?.id !== run.id || S.custom || S.product !== 'ai') return;
+  draw(trad, tp == null ? '–' : Math.round(tp) + '%');
+}
+// the newest forecast issued by time t that covers t (used by the radar timeline)
+function runAt(t) {
+  const type = S.product === 'ai' ? 'ai' : 'automated', ms = (r) => created(r)?.getTime() || 0;
+  const c = srcRuns().filter(r => r.type === type && r.status !== 'pending' && !hidden(r) && regionMatches(S.region, r) && startOf(r) && endOf(r) &&
+    startOf(r).getTime() <= t && endOf(r).getTime() > t && (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson)).sort((a, b) => ms(a) - ms(b));
+  return c.filter(r => ms(r) <= t).at(-1) || c[0] || null;
+}
+// draw another forecast underneath the radar timeline without changing the selected run (null puts the selected run back)
+function showObsGeo(g) {
+  if (S.timing) return;
+  S.obsGeo = g || null; const use = g || S.geo, src = map.getSource('hoco'); if (!use) return;
+  if (src) src.setData(use); if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(use));
+}
+function setVerificationAvailable(available) {
+  const button = $('verifyBtn');
+  button.dataset.ready = String(available);
+  button.disabled = !available || !button.onclick;
+}
+function setGeo(g) {
+  if (S.geo !== g) {
+    spreadGrid = decodeSpread(g);
+    $('probe').classList.add('hidden');
+  }
+  S.geo = g; S.obsGeo = null; const src = map.getSource('hoco');
+  setVerificationAvailable(!!(S.custom || S.current));
+  if (src) src.setData(g); else if (map.isStyleLoaded()) addLayers();
+  if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(g));
+  syncSpread();
+}
+function updateSummarySeverity(run) {
+  const lvl = runMaxSeverity(run);
+  const badge = $('sumSev'), hzBox = $('sumHazards'), descEl = $('sumSevDesc'), splitBtn = $('hazardSplitBtn');
+  if (!lvl || lvl < 1) {
+    badge?.classList.add('hidden');
+    splitBtn?.classList.add('hidden');
+    if (hzBox) { hzBox.classList.add('hidden'); hzBox.innerHTML = ''; }
+    if (descEl) { descEl.classList.add('hidden'); descEl.textContent = ''; }
+    return;
+  }
+  const info = SEVERITY_LEVELS[lvl];
+  if (badge) {
+    badge.className = `sev-badge l${lvl}`;
+    badge.textContent = info?.label || `Level ${lvl}`;
+    badge.title = info?.title || '';
+  }
+  splitBtn?.classList.remove('hidden');
+  const chips = formatHazards(runHazards(run), lvl);
+  if (hzBox) {
+    if (chips.length) {
+      hzBox.innerHTML = chips.map(h => `<span class="sev-chip l${lvl}">${h}</span>`).join('');
+      hzBox.classList.remove('hidden');
+    } else {
+      hzBox.classList.add('hidden');
+      hzBox.innerHTML = '';
+    }
+  }
+  if (descEl) {
+    if (info?.desc) {
+      descEl.textContent = info.desc;
+      descEl.classList.remove('hidden');
+    } else {
+      descEl.classList.add('hidden');
+      descEl.textContent = '';
+    }
+  }
+}
+async function loadSeverityForRun(run, tok) {
+  S.sevGeo = null;
+  syncSeverityLayers(map, null, false);
+  updateSummarySeverity(run);
+  if (!run || runMaxSeverity(run) < 1) {
+    Extras.syncForecastLayers?.();
+    return;
+  }
+  const sg = await fetchSeverityGeo(run);
+  if (tok !== loadToken) return;
+  S.sevGeo = sg || null;
+  syncSeverityLayers(map, S.sevGeo, severityVisible());
+  Extras.syncForecastLayers?.();
+}
+const LABELS = { timing: 'Hourcast', ai: 'AI HOCO', automated: 'TRADITIONAL HOCO', 'human-mimic': 'HOCO ENSEMBLE', manual: 'MANUAL TRAD HOCO' };
+function runLabel(run) {
+  if (!run) return 'HOCO';
+  if (run.type === 'human-mimic' && run.forecastProduct === 'timing') return 'Hourcast Ensemble';
+  if (run.type === 'manual') {
+    if (run.forecastProduct === 'timing') return 'MANUAL HOURCAST HOCO';
+    if (run.forecastProduct === 'ai' || (!run.forecastProduct && run.ml?.mode && run.ml.mode !== 'hand_weights')) return 'MANUAL AI HOCO';
+    return 'MANUAL TRAD HOCO';
+  }
+  return LABELS[run.type] || 'HOCO';
+}
+// Show one chosen run (an ensemble, a manual run, an archived forecast) instead of the live day view.
+async function showCustom(run) {
+  closeNowcast();
+  if (S.timing) setTiming(false);
+  S.custom = run; document.body.classList.add('custom');
+  renderCustomHourcast(run);
+  setVerificationAvailable(false);
+  const tok = ++loadToken;
+  $('empty').classList.add('hidden');
+  const label = runLabel(run), c = created(run), st = startOf(run), en = endOf(run);
+  $('sumKicker').textContent = label;
+  $('sumTitle').textContent = `Thunderstorm risk, ${run.region || S.region}`;
+  $('sumValid').textContent = st ? `${dayName(st)} ${hhmm(st)} – ${dayName(en)} ${hhmm(en)}` : '–';
+  $('sumIssued').textContent = c ? `${dayDate(c)}, ${hhmm(c)}` : '–';
+  const mine = run.userId && run.userId === auth.currentUser?.uid;
+  const what = { ai: 'an AI HOCO run', automated: 'a Traditional HOCO run', 'human-mimic': mine ? 'your ensemble' : 'an ensemble', manual: mine ? 'your manual run' : 'a manual run' }[run.type] || 'a HOCO run';
+  setNotice(run.preview ? `Previewing an unsaved ensemble of ${run.sourceRunCount || ''} runs` : `Viewing ${what}, issued ${c ? `${dayName(c)} ${c.getDate()} ${hhmm(c)}` : ''}`, 'Back to forecast');
+  $('summary').classList.remove('hidden');
+  if (!run.preview) { const u = new URL(location.href); u.search = ''; u.searchParams.set('open', run.id); history.replaceState(null, '', u); }   // a preview has nothing to link to
+  try {
+    const g = await fetchGeo(run); if (tok !== loadToken) return;
+    setGeo(g); loadSeverityForRun(run, tok); Extras.onShown(run, g, null);
+    const pk = peakOf(g), where = pk.lat != null ? `near ${nearestPlace(pk.lat, pk.lon)}` : '';
+    $('sumPeak').textContent = pk.risk >= 1 ? `${Math.round(pk.risk)}%` : '<5%';
+    $('sumWhere').textContent = pk.risk >= 5 ? where : 'No notable risk';
+    measureDock();
+    const reg = REGIONS.find(x => regionMatches(x.id, run));
+    if (reg && reg.id !== S.region) { S.region = reg.id; $('regionName').textContent = reg.id; buildDays(); fitRegion(); }
+  } catch (e) { if (tok === loadToken) { toast('Could not load this run'); clearCustom(); } }
+}
+function clearCustom() { if (!S.custom) return; S.custom = null; document.body.classList.remove('custom'); loadToken++; renderAll(); }
+
+async function renderAll() {
+  if (S.custom || resolvingSharedRun) return;
+  renderDays();
+  const runs = S.byDay[S.day], n = runs.length;
+  $('moDisc').classList.add('hidden'); if (!isManual() && $('sumPeak').className) { $('sumPeak').className = ''; $('sumPeak').textContent = '–'; }
+  const label = S.product === 'ai' ? 'AI HOCO' : isManual() ? 'MANUAL HOCO' : 'TRADITIONAL';
+  $('sumKicker').textContent = `${label} · Day ${S.day}`;
+  $('sumTitle').textContent = `Thunderstorm risk, ${S.region}`;
+  if (S.timing) {
+    $('summary').classList.remove('hidden');
+    $('empty').classList.add('hidden');
+    $('sumKicker').textContent = `Hourcast · Day ${S.day}`;
+    renderProc();
+    $('sumTitle').textContent = `Thunderstorm risk, ${S.region}`;
+    clearAiCmp();
+    if (!n) {
+      $('runSlider').value = $('runSlider').max = 0;
+      $('runSlider').disabled = $('prevRun').disabled = $('nextRun').disabled = $('allRunsBtn').disabled = true;
+      $('runCnt').textContent = '0'; $('runTime').textContent = '–'; $('runNote').textContent = '';
+      setNotice(S.archive ? `Archive · ${dayDate(baseDay())}` : null, 'Back to today', 'arch');
+      timing.watch(S.region, S.day, null);
+      return;
+    }
+  }
+  if (!n) {
+    clearAiCmp();
+    $('empty').classList.remove('hidden'); $('summary').classList.add('hidden'); setNotice(null);
+    $('emptyTitle').textContent = isManual() ? 'No manual outlook for this day' : S.product === 'ai' ? 'No AI HOCO runs for this day yet' : 'No runs for this day yet';
+    $('emptyArchive').classList.toggle('hidden', !isManual());
+    $('emptyText').textContent = isManual() ? 'Manual outlooks are issued by the forecaster on thunderstorm days, mostly in summer. Traditional and AI HOCO update every 3 hours.' : S.product === 'ai' ? 'No AI forecast is available for the selected date and region.' : 'The next run usually arrives within the hour.';
+    if (S.archive) setNotice(`Archive · ${dayDate(baseDay())}`, 'Back to today', 'arch');
+    $('runSlider').max = 0; $('runTime').textContent = '–'; $('runNote').textContent = ''; $('covers').textContent = '–'; $('runCount').textContent = '0 runs';
+    S.current = null; loadSeverityForRun(null, loadToken); setGeo({ type: 'FeatureCollection', features: [] }); Extras.onEmpty(); return;
+  }
+  $('empty').classList.add('hidden'); $('summary').classList.remove('hidden');
+  let i = S.idx[S.day]; if (i == null || i >= n) i = n - 1;
+  S.idx[S.day] = i;
+  const run = runs[i], isLatest = i === n - 1, behind = n - 1 - i;
+  const sl = $('runSlider'); sl.disabled = false; $('allRunsBtn').disabled = false; sl.max = n - 1; sl.value = i; sl.style.setProperty('--pct', n > 1 ? (i / (n - 1) * 100) + '%' : '100%');
+  sl.setAttribute('aria-valuetext', `Run issued ${hhmm(created(run))}${isLatest ? ', latest' : ''}`);
+  $('runTime').textContent = hhmm(created(run));
+  const note = $('runNote'); note.textContent = isLatest ? 'Latest' : `${behind} run${behind > 1 ? 's' : ''} behind`; note.className = isLatest ? '' : 'old';
+  $('tFirst').textContent = `${dayName(created(runs[0]))} ${hhmm(created(runs[0]))}`; $('tLast').textContent = `${hhmm(created(runs[n - 1]))} · latest`;
+  $('prevRun').disabled = i === 0; $('nextRun').disabled = isLatest;
+  const st = startOf(run), en = endOf(run);
+  const cov = `${dayName(st)} ${hhmm(st)} → ${dayName(en)} ${hhmm(en)}`;
+  $('covers').textContent = cov; $('sumValid').textContent = `${dayName(st)} ${hhmm(st)} – ${hhmm(en)}`;
+  $('sumIssued').textContent = `${dayDate(created(run))}, ${hhmm(created(run))}`;
+  $('runCount').textContent = `${n} run${n > 1 ? 's' : ''} for ${S.day === 0 && !S.archive ? 'today' : dayDate(st)} · covers ${cov}`; $('runCnt').textContent = n; $('allRunsBtn').title = `All ${n} runs for this day`; $('runLabel').title = `Covers ${cov}`;
+  if (S.archive) setNotice(`Archive · ${dayDate(baseDay())}${isLatest ? '' : ` · run issued ${hhmm(created(run))}`}`, isLatest ? 'Back to today' : `Latest (${hhmm(created(runs[n - 1]))})`, 'arch');
+  else setNotice(isLatest ? null : `You are viewing an older run, issued ${hhmm(created(run))}`, `Back to latest (${hhmm(created(runs[n - 1]))})`);
+  if (S.timing) {
+    if (run.type === 'manual') $('sumKicker').textContent = 'MANUAL HOURCAST HOCO';
+    timing.watch(S.region, S.day, run.id, initialWindow, run.type === "manual" ? run : null);
+    initialWindow = null;
+    return;
+  }
+  setVerificationAvailable(false);
+  const tok = ++loadToken;
+  try {
+    const g = await fetchGeo(run); if (tok !== loadToken) return;
+    S.current = run; setGeo(g); loadSeverityForRun(run, tok);
+    if (run.type === 'outlook') { Extras.onShownOutlook(run); clearAiCmp(); renderProc(); await renderManualSummary(run, runs, i); if (tok !== loadToken) return; }
+    else { Extras.onShown(run, g, i > 0 ? runs[i - 1] : null); renderAiCmp(run, g); renderProc(); S.peaks[run.id] = renderSummaryPeak(g); }
+    const u = new URL(location.href); u.search = '';
+    if (EMBED) { u.searchParams.set('embed', '1'); ['theme', 'layers'].forEach(k => params.get(k) && u.searchParams.set(k, params.get(k))); }
+    u.searchParams.set('region', S.region); u.searchParams.set('day', S.day); if (!EMBED && run.type !== 'outlook') u.searchParams.set('run', run.id); if (S.product === 'ai') u.searchParams.set('view', 'ai'); if (isManual()) u.searchParams.set('view', 'manual');
+    // Manual HOCO: link to that exact outlook version, so a shared link opens it on any date
+    u.searchParams.delete('outlook'); u.searchParams.delete('previewOutlook');
+    if (run.type === 'outlook' && !EMBED) { u.searchParams.set('outlook', run.docId); u.searchParams.delete('day'); }
+    history.replaceState(null, '', u);
+    renderDays();
+  } catch (e) {
+    if (tok !== loadToken) return;
+    S.current = null; setGeo({ type: 'FeatureCollection', features: [] }); Extras.onEmpty();
+    $('summary').classList.add('hidden'); $('empty').classList.remove('hidden');
+    $('emptyTitle').textContent = 'Forecast map unavailable'; $('emptyText').textContent = run.id;
+  }
+}
+function setRun(i) { if (S.custom) clearCustom(); const n = S.byDay[S.day].length; S.idx[S.day] = Math.max(0, Math.min(n - 1, i)); S.follow[S.day] = S.idx[S.day] === n - 1; renderAll(); }
+$('runSlider').oninput = (e) => setRun(+e.target.value);
+$('prevRun').onclick = () => setRun(S.idx[S.day] - 1);
+$('nextRun').onclick = () => setRun(S.idx[S.day] + 1);
+addEventListener('keydown', (e) => { if (S.nowcast || e.target.closest('input,textarea,select')) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = e.key === 'ArrowLeft' ? -1 : 1; if (S.timing && !S.custom) timing.step(d); else setRun(S.idx[S.day] + d); }
+  else if (['1', '2', '3'].includes(e.key)) { S.day = +e.key - 1; renderAll(); } else if (e.key.toLowerCase() === 't') setProduct(S.product === 'ai' ? 'traditional' : 'ai'); });
+
+// ---------- product, region, account ----------
+function setProduct(p) {
+  if (p === 'ai' && traditionalOnlyRegion(S.region)) return;
+  if (p === 'manual' && !manualRegion(S.region)) return;
+  if (p === 'manual') manual.loadList();
+  const source = S.timing ? S.byDay[S.day][S.idx[S.day]]?.id : null;
+  if (S.timing) setTiming(false);
+  if (S.custom) clearCustom();
+  clearAiCmp();
+  S.product = p;
+  if (p !== 'manual') localStorage.setItem('hocoAutoProduct', p);
+  syncPeriodControls();
+  S.idx = [null, null, null]; S.follow = [true, true, true];
+  buildDays(); keepSourceRun(source); loadPeaks(); renderAll();
+}
+// ---------- home page bridge (lite embed only) ----------
+let liteTimer = 0, liteHere = null, hereMarker = null;
+// "near you" on the home page: a dot on the map and the risk at that spot for what is shown
+function inRing(ring, lon, lat) { let ins = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j];
+  if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; }
+function hereNow() {
+  if (!liteHere || !S.geo || !S.current) return liteHere ? { place: nearestPlace(liteHere.lat, liteHere.lon) } : null;
+  const { lat, lon } = liteHere, place = nearestPlace(lat, lon);
+  if (isManual()) {
+    let rank = 0;
+    for (const f of S.geo.features || []) { const g = f.geometry, r = +f.properties?.m_rank || 0; if (!g || r <= rank) continue;
+      const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      if (polys.some(pg => inRing(pg[0], lon, lat) && !pg.slice(1).some(h => inRing(h, lon, lat)))) rank = r; }
+    return { place, rank };
+  }
+  return { place, risk: riskAtGeo(S.geo, lon, lat) };
+}
+function setHere(lat, lon) {
+  liteHere = { lat, lon };
+  if (!hereMarker) { const el = document.createElement('div'); el.className = 'here-dot'; el.title = 'You are here'; hereMarker = new mapboxgl.Marker({ element: el }); }
+  hereMarker.setLngLat([lon, lat]).addTo(map);
+  map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 6.3) });
+}
+function postLiteState() {
+  if (!LITE || parent === window) return;
+  clearTimeout(liteTimer);
+  liteTimer = setTimeout(() => {
+    const shown = id => !$(id).classList.contains('hidden'), today = baseDay();
+    const ranks = manualRegion(S.region) ? manual.dayRanks() : new Map();
+    const days = [0, 1, 2].map(d => { const key = dateKey(addDays(today, d)), last = S.byDay[d].at(-1);
+      return { date: key, manualRank: ranks.get(key) ?? null, peak: last && last.type !== 'outlook' ? (runPeak(last) ?? null) : null, runs: S.byDay[d].length }; });
+    parent.postMessage({ hoco: 'state', product: S.timing ? 'hourcast' : S.product, day: S.day, region: S.region,
+      summary: shown('summary'), peak: $('sumPeak').textContent, where: $('sumWhere').textContent, valid: $('sumValid').textContent,
+      issued: $('sumIssued').textContent, empty: shown('empty') ? $('emptyTitle').textContent : '', loading: shown('skel'),
+      window: S.timing ? ($('timingPreview')?.textContent || '') : '', windowBusy: S.timing && $('timingPeriods').classList.contains('loading'),
+      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region), here: hereNow() }, location.origin);
+  }, 120);
+}
+// ?export=1 (from the archive's Export menu): open the export dialog once the linked run is on screen
+if (params.get('export') === '1' && (!EMBED || XONLY)) {
+  const t0 = Date.now(), iv = setInterval(() => {
+    if (Date.now() - t0 > 90000) { clearInterval(iv); if (XONLY) window.__xonlyFail?.(); return; }
+    // wait for the linked run or outlook itself: the latest one can appear first (a forecaster outlook loads
+    // alongside the live list), and exporting then gave today's forecast instead of the archived one
+    const c = S.current, target = !c ? false : wantOutlook ? (c.docId === wantOutlook || String(c.id || '').endsWith(wantOutlook))
+      : wantRun ? (S.timing ? S.archive?.sharedId === wantRun : c.id === wantRun) : true;
+    if (target && typeof Extras.openExport === 'function' && $('welcome').classList.contains('hidden')) { clearInterval(iv); setTimeout(() => Extras.openExport(), XONLY ? 300 : 500); }
+  }, 400);
+}
+if (XONLY) {   // tell the archive page when the Export window opens and closes
+  // On phones the archive opens this as its own page (one map in memory, not two): then show our own
+  // "opening" card, and closing the window goes back to the archive day it came from.
+  const solo = parent === window;
+  const leave = () => { if (history.length > 1) history.back(); else location.replace('archive.html'); };
+  let card = null;
+  if (solo) {
+    document.documentElement.style.background = '#eef2f7';
+    card = document.createElement('div'); card.className = 'xsolo-load';
+    card.innerHTML = '<span class="xsolo-spin"></span><span>Opening the export…</span><button type="button" aria-label="Cancel">✕</button>';
+    card.querySelector('button').onclick = leave;
+    document.body.append(card);
+  }
+  const post = (m) => { if (solo) { card?.remove(); card = null; if (m.hoco === 'xclose') { if (m.failed) toast('Could not open the export'); setTimeout(leave, m.failed ? 1200 : 0); } } else parent.postMessage(m, location.origin); };
+  let shown = false;
+  new MutationObserver(() => {
+    const open = !$('cookieDlg').classList.contains('hidden');
+    if (open && !shown) { shown = true; post({ hoco: 'xready' }); }
+    else if (!open && shown) { shown = false; post({ hoco: 'xclose' }); }
+  }).observe($('cookieDlg'), { attributes: true, attributeFilter: ['class'] });
+  window.__xonlyFail = () => post({ hoco: 'xclose', failed: true });
+}
+if (LITE) {
+  const liteObs = new MutationObserver(postLiteState);
+  ['summary', 'empty', 'dock', 'skel'].forEach(id => liteObs.observe($(id), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden'] }));
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== parent || e.data?.hoco !== 'set') return;
+    const { product, day, region, here } = e.data;
+    if (region && region !== S.region) setRegion(region);
+    if (here === null && liteHere) { liteHere = null; hereMarker?.remove(); }
+    if (here && Number.isFinite(here.lat) && Number.isFinite(here.lon) && (here.lat !== liteHere?.lat || here.lon !== liteHere?.lon)) setHere(here.lat, here.lon);
+    if (product === 'hourcast') { if (!S.timing && supportsTiming()) setTiming(true); }
+    else if (product && (S.timing || product !== S.product)) { if (S.timing) setTiming(false); if (product !== S.product) setProduct(product); }
+    if (Number.isInteger(day) && day !== S.day) { S.day = day; clearCustom(); renderAll(); }
+    postLiteState();
+  });
+}
+for (const [id, p] of [['typeTrad', 'traditional'], ['typeAi', 'ai'], ['typeManual', 'manual']]) $(id).onclick = () => { closeNowcast(); setProduct(p); };
+syncPeriodControls();
+if (params.get('view') === 'nowcast') openNowcast({ t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('t') || '') ? params.get('t') : null, area: params.get('area') === 'Ireland' && S.region === 'England' ? 'Ireland' : null });
+function closePops() {
+  document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+// Any dialog opening (Export, Verify, sign-in, settings…) closes the popovers behind it.
+new MutationObserver((list) => { for (const m of list) { const t = m.target; if ((t.classList.contains('dlgwrap') || t.matches('[aria-modal="true"]')) && !t.classList.contains('hidden')) { closePops(); break; } } })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+function openPop(pop, btn) {
+  const was = !pop.classList.contains('hidden'); document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden')); document.querySelectorAll('[aria-expanded]').forEach(b => b.getAttribute('aria-haspopup') && b.setAttribute('aria-expanded', 'false'));
+  if (was) return; const r = btn.getBoundingClientRect(); pop.classList.remove('hidden'); btn.setAttribute('aria-expanded', 'true');
+  pop.style.top = (r.bottom + 8) + 'px'; const left = Math.min(r.left, innerWidth - pop.offsetWidth - 10); pop.style.left = Math.max(10, left) + 'px';
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.pop,[aria-haspopup]')) closePops(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
+function renderRegionPop() {
+  $('regionPop').innerHTML = `<span class="kicker" style="padding:4px 6px 6px">Region</span>` + REGIONS.map(r => {
+    const cls = { Live: 'live', Beta: 'beta', Archive: 'arch' }[r.tag] || '', off = r.west === undefined;
+    return `<button class="item" role="menuitem" data-r="${r.id}" aria-pressed="${r.id === S.region}" ${off ? 'disabled style="opacity:.55;cursor:not-allowed"' : ''}>${r.name}<span class="tag ${cls}">${r.tag}</span></button>`; }).join('');
+  $('regionPop').insertAdjacentHTML('beforeend', '<button class="item" id="euBtn" style="color:var(--accent);font-weight:600">Show the Europe map</button>');
+  $('euBtn').onclick = () => { $('regionPop').classList.add('hidden'); Stage4.openEurope(); };
+  $('regionPop').querySelectorAll('button[data-r]:not([disabled])').forEach(b => b.onclick = () => { $('regionPop').classList.add('hidden'); setRegion(b.dataset.r); });
+}
+function setRegion(id) {
+  if (id === S.region || !REGIONS.some(r => r.id === id && Number.isFinite(r.west))) return;
+  ++loadToken;
+  S.custom = null;
+  document.body.classList.remove('custom');
+  S.current = null;
+  S.timingBaseline = null;
+  timing.reset();
+  S.region = id;
+  if (traditionalOnlyRegion(id)) S.product = fullDayProduct = 'traditional';
+  if (!manualRegion(id) && S.product === 'manual') S.product = fullDayProduct = (localStorage.getItem('hocoAutoProduct') === 'ai' && !traditionalOnlyRegion(id) ? 'ai' : 'traditional');
+  if (manualRegion(id)) manual.watch();
+  if (!hourcastRegion(id)) S.timing = false;
+  if (S.nowcast) { if (nowcastRegion(id)) { nowAt.area = null; loadNowcast(); } else closeNowcast(); }
+  S.idx = [null, null, null];
+  S.follow = [true, true, true];
+  $('regionName').textContent = id;
+  clearAiCmp();
+  setGeo({ type: 'FeatureCollection', features: [] });
+  Extras.onEmpty();
+  syncRegionBoxes();
+  syncPeriodControls();
+  fitRegion();
+  if (S.archive?.sharedId) { setArchive(S.archive.date); return; }
+  buildDays();
+  loadPeaks();
+  renderAll();
+}
+$('regionBtn').onclick = (e) => { e.stopPropagation(); renderRegionPop(); openPop($('regionPop'), $('regionBtn')); };
+$('regionName').textContent = S.region;
+$('accountBtn').onclick = (e) => { e.stopPropagation();
+  const u = auth.currentUser; const role = { developer: 'Developer', exclusive: 'Exclusive', external_developer: 'External developer', normal: 'Normal', guest: 'Guest' }[S.role] || S.role;
+  const cap = { developer: Infinity, exclusive: 15, external_developer: 7, normal: 7 }[S.role] ?? 0;
+  const used = S.runs.filter(r => r.userId === u?.uid && created(r) && dateKey(created(r)) === dateKey(new Date()) && r.type !== 'automated' && r.type !== 'ai').length;
+  const name = (u?.displayName || (u?.email || '').split('@')[0] || '').replace(/^./, c => c.toUpperCase());
+  $('accountPop').innerHTML = `<div class="acct-head"><span class="avatar big">${(name || '?')[0]}</span><div><b>${name}</b><small class="muted">${u?.email || ''}</small><small>${role} · ${cap === Infinity ? 'unlimited runs' : `${Math.max(0, cap - used)} of ${cap} runs left today`}</small></div></div>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="home.html">Home: today at a glance</a>
+    <button class="item" id="acctRuns">My runs</button>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="archive.html?product=manual">Archive (all forecasts)</a>
+    ${S.role === 'developer' ? '<a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="forecaster.html">Forecast Desk (manual outlooks)</a>' : ''}
+    ${S.role !== 'developer' && S.role !== 'exclusive' ? '<button class="item" id="acctUpgrade">Apply for an upgrade</button>' : ''}
+    <button class="item" id="acctApi">API access</button>
+    <button class="item" id="acctSettings">Settings</button>
+    <button class="item" id="acctAlerts">Storm alerts</button>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="scorecard.html">Accuracy scorecard</a>
+    <button class="item" id="acctAcc">Accuracy &amp; AI performance</button>
+    ${Stage4.canInstall() ? '<button class="item" id="acctInstall">Install the HOCO app</button>' : ''}
+    <button class="item" id="acctTour">Quick tutorial</button>
+    <button class="item" id="acctKeys">Keyboard shortcuts</button>
+    <a class="item btn" style="justify-content:flex-start;border:none;background:transparent;height:44px" href="../classic.html">Classic HOCO site</a>
+    <button class="item" id="signOutBtn" style="color:#b42318">Sign out</button>
+    <div class="legal"><a href="privacy.html">Privacy</a><a href="privacy.html#terms">Terms</a><button class="linkbtn" id="acctCookies" style="font-size:12px;font-weight:500;color:var(--muted)">Cookies</button></div>`;
+  openPop($('accountPop'), $('accountBtn'));
+  const pop = $('accountPop'); pop.style.left = ''; pop.style.right = '16px';
+  const go = (id, fn) => { const b = $(id); if (b) b.onclick = () => { pop.classList.add('hidden'); fn(); }; };
+  $('signOutBtn').onclick = () => { pop.classList.add('hidden'); signOut(auth); };
+  go('acctRuns', () => Tools.openTab('runs', 'mine')); go('acctUpgrade', () => Stage4.openUpgrade()); go('acctApi', () => Stage4.openApi());
+  go('acctSettings', () => Stage4.openSettings()); go('acctAlerts', () => Extras.openAlerts()); go('acctAcc', () => Stage4.openAccuracy());
+  go('acctInstall', () => Stage4.install()); go('acctTour', () => Stage4.startTutorial(true)); go('acctKeys', () => Extras.openShortcuts()); go('acctCookies', () => Extras.openCookies());
+};
+async function share() {
+  const url = location.href, mo = S.current?.type === 'outlook' ? S.current : null, mc = mo && MANUAL_CATS[mo.manual.maxRank];
+  const text = mo ? `Manual HOCO thunderstorm outlook · ${mc ? mc.title + ' · ' : ''}${dayDate(new Date(mo.manual.day + 'T12:00:00'))} · v${mo.manual.version}`
+    : `${S.timing ? 'Hourcast' : 'HOCO thunderstorm outlook'} · ${S.region} · Day ${S.day}${S.current?.windowValidity ? ' · ' + S.current.windowValidity : ''}`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'HOCO', text, url }); } catch (e) { } }
+  else { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } }
+}
+$('shareBtn').onclick = share;
+$('hazardSplitBtn').onclick = () => Stage4.openHazardSplit?.();
+
+// ---------- phone sheet ----------
+$('sumHead').onclick = () => { const o = !$('summary').classList.contains('open'); $('summary').classList.toggle('open', o); $('sumHead').setAttribute('aria-expanded', o); try { localStorage.setItem('hocoSumOpen', o ? '1' : '0'); } catch (e) {} };
+matchMedia('(max-width:640px)').addEventListener('change', (q) => { if (q.matches) { $('summary').classList.remove('open'); $('sumHead').setAttribute('aria-expanded', 'false'); } });
+try { if (innerWidth > 640 && localStorage.getItem('hocoSumOpen') === '1') { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); } } catch (e) {}
+function measureDock() { requestAnimationFrame(() => { const st = document.documentElement.style; st.setProperty('--dockh', $('dock').offsetHeight + 'px'); st.setProperty('--obsh', ($('obsBar')?.offsetHeight || 0) + 'px'); placeCtrls(); }); }
+addEventListener('resize', measureDock);
+
+// ---------- sign-in ----------
+$('authForm').onsubmit = async (e) => { e.preventDefault(); $('authErr').textContent = '';
+  try { await signInWithEmailAndPassword(auth, $('email').value.trim(), $('password').value); } catch (err) { $('authErr').textContent = 'Sign-in failed. Check your email and password.'; } };
+$('registerBtn').onclick = async () => { $('authErr').textContent = '';
+  try { await createUserWithEmailAndPassword(auth, $('email').value.trim(), $('password').value); } catch (err) { $('authErr').textContent = err.code === 'auth/email-already-in-use' ? 'That email already has an account. Sign in instead.' : 'Could not register. Use a valid email and a password of 6+ characters.'; } };
+
+let unsub = null;
+function runsFor(d, type) {
+  const today = baseDay(); const key = dateKey(addDays(today, d));
+  if (type === 'outlook') {   // Manual HOCO versions for that day (compare, exports)
+    if (!manualRegion(S.region)) return [];
+    manual.loadList();
+    return manual.runs().filter(r => r.manual.day === key).sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
+  }
+  return srcRuns().filter(r => r.type === type && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === key &&
+    (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson || r.ensembleGeojson)).sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0));
+}
+function riskAtGeo(g, lon, lat) {
+  let best = 0, near = 0, bd = 1e9;
+  for (const f of g.features) { const gm = f.geometry; if (!gm || gm.type !== 'Point') continue;
+    const dx = (gm.coordinates[0] - lon) * Math.cos(lat * Math.PI / 180), dy = gm.coordinates[1] - lat, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; near = riskOf(f.properties); } if (d < 0.0081) best = Math.max(best, riskOf(f.properties)); }
+  if (bd < 1e9) return Math.max(best, bd < 0.03 ? near : 0);
+  let r = 0; for (const f of g.features) { const gm = f.geometry; if (gm?.type !== 'Polygon') continue; const ring = gm.coordinates[0]; let ins = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; }
+    if (ins) r = Math.max(r, riskOf(f.properties)); }
+  return r;
+}
+function hasConsent() {
+  try { return !!JSON.parse(localStorage.getItem('hocoConsent') || 'null'); } catch (e) { return false; }
+}
+let dataReady = false, stage4Ready = false, onboardingDone = false;
+function maybeStartOnboarding() {
+  if (onboardingDone || !dataReady || !stage4Ready || EMBED || S.timing) return;
+  if (!$('welcome').classList.contains('hidden') || !$('coach').classList.contains('hidden')) return;
+  if (!hasConsent()) { Extras.syncCookieBar?.(); return; }
+  onboardingDone = true;
+  Stage4.startTutorial();
+  Stage4.installBanner?.();
+}
+async function startData() {
+  if (unsub) return;
+  if (resolvingSharedRun) {
+    let cancelled = false;
+    unsub = () => { cancelled = true; };
+    try {
+      const s = await getDoc(doc(db, 'hoco_requests', wantRun));
+      if (cancelled) return;
+      const run = s.exists() && { ...s.data(), id: s.id };
+      if (!run || hidden(run) || !(S.timing ? run.stormHour === true && (run.type === 'automated' || (run.type === 'manual' && auth.currentUser?.uid === run.userId)) : ['ai', 'automated'].includes(run.type)) || !regionMatches(S.region, run) || !startOf(run)) throw Error();
+      S.product = run.type === 'ai' ? 'ai' : 'traditional';
+      S.archive = { date: dateKey(addDays(startOf(run), -S.day)), runs: [run], sharedId: run.id };
+      buildDays();
+      if (!S.timing && !S.byDay[S.day].length) throw Error();
+      resolvingSharedRun = false;
+      S.idx[S.day] = 0; S.follow[S.day] = false;
+      syncPeriodControls();
+      $('skel').classList.add('hidden'); $('dock').classList.remove('hidden');
+      renderAll();
+      const archive = S.archive, from = addDays(startOf(run), -4), to = addDays(startOf(run), 4);
+      getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', from),
+        where('createdAt', '<=', to), orderBy('createdAt', 'desc'), limit(1200))).then(neighbours => {
+        if (S.archive !== archive) return;
+        const selected = S.byDay.map((list, day) => list[S.idx[day]]?.id);
+        archive.runs = [run];
+        neighbours.forEach(d => { if (d.id !== run.id) archive.runs.push({ ...d.data(), id: d.id }); });
+        buildDays();
+        S.idx = S.byDay.map((list, day) => { const i = list.findIndex(r => r.id === selected[day]); return i < 0 ? null : i; });
+        loadPeaks(); renderAll();
+      }).catch(() => {}); // The exact run is usable even when the archive query fails.
+    } catch {
+      if (cancelled) return;
+      S.archive = null;
+      $('skel').classList.add('hidden'); $('summary').classList.add('hidden');
+      document.body.classList.remove('timing-active');
+      $('empty').classList.remove('hidden'); $('emptyTitle').textContent = 'Shared forecast unavailable';
+      const latest = document.createElement('a'), url = new URL(location.href);
+      url.searchParams.delete('run'); latest.href = url.href; latest.textContent = 'Open latest forecast';
+      $('emptyText').replaceChildren(document.createTextNode(wantRun + ' · '), latest);
+      return;
+    }
+  }
+  let first = true;
+  unsub = onSnapshot(query(collection(db, 'hoco_requests'), orderBy('createdAt', 'desc'), limit(300)), (snap) => {
+    const selectedTiming = S.timing && !S.archive
+      ? S.byDay.map((list, day) => S.follow[day] ? null : list[S.idx[day]]?.id) : null;
+    S.runs = []; snap.forEach(d => S.runs.push({ ...d.data(), id: d.id }));
+    if (S.archive?.sharedId) {
+      const update = S.runs.find(r => r.id === S.archive.sharedId);
+      const pinned = S.archive.runs.find(r => r.id === S.archive.sharedId);
+      if (update && pinned) {
+        const sevChanged = pinned.severity?.maxLevel !== update.severity?.maxLevel || pinned.severity?.geojsonUrl !== update.severity?.geojsonUrl;
+        Object.assign(pinned, update);
+        if (S.current?.id === pinned.id && S.geo) {
+          renderAiCmp(pinned, S.geo);
+          if (sevChanged) { loadSeverityForRun(pinned, loadToken); renderDays(); Extras.onShown(pinned, S.geo, null); }
+        }
+      }
+    }
+    if (S.custom) {
+      const upd = S.runs.find(r => r.id === S.custom.id);
+      if (upd) {
+        const sevChanged = S.custom.severity?.maxLevel !== upd.severity?.maxLevel || S.custom.severity?.geojsonUrl !== upd.severity?.geojsonUrl;
+        const hcChanged = S.custom.stormHour !== upd.stormHour || S.custom.stormHourPeak !== upd.stormHourPeak;
+        Object.assign(S.custom, upd);
+        if (sevChanged && S.geo) { loadSeverityForRun(S.custom, loadToken); Extras.onShown(S.custom, S.geo, null); }
+        if (hcChanged) { renderCustomHourcast(S.custom); measureDock(); }
+      }
+    }
+    buildDays();
+    selectedTiming?.forEach((id, day) => {
+      if (!id) return;
+      const i = S.byDay[day].findIndex(run => run.id === id);
+      S.idx[day] = i < 0 ? null : i;
+    });
+    if (first) { first = false; $('skel').classList.add('hidden'); $('dock').classList.remove('hidden'); measureDock();
+      dataReady = true; maybeStartOnboarding(); }
+    // keep the viewer on the latest run when a new one arrives, unless they chose an older one
+    if (!S.archive) { for (let d = 0; d < 3; d++) if (S.follow[d]) S.idx[d] = null; loadPeaks(); renderAll(); } else renderProc();
+    Tools.onRuns();
+    if (!EMBED && !S.archive) Extras.checkAlerts?.([0, 1, 2].map(d => S.byDay[d].at(-1)));
+  }, (err) => { $('skel').classList.add('hidden'); toast('Could not load runs. Try the classic site.'); console.error(err); });
+}
+// guest: see today's outlook without an account (public and AUTO runs only)
+function enterGuest() { S.guest = true; try { sessionStorage.setItem('hocoGuest', '1'); } catch (e) { } document.body.classList.add('guest'); $('welcome').classList.add('hidden');
+  Extras.syncCookieBar?.();
+  document.querySelectorAll('[data-guest]').forEach(e => e.classList.remove('hidden')); Stage4.renderAds(); $('skel').classList.remove('hidden'); startData(); }
+function showWelcome(mode) { $('welcome').classList.remove('hidden'); Extras.syncCookieBar?.(); if (mode === 'register') $('email').focus(); }
+$('guestBtn').onclick = enterGuest;
+// ✕ or Esc: carry on as a guest (or just close it if already looking around)
+const closeWelcome = () => { if (!S.guest && !auth.currentUser) return enterGuest(); $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); maybeStartOnboarding(); };
+$('welcomeClose').onclick = closeWelcome;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('welcome').classList.contains('hidden')) closeWelcome(); });
+document.querySelectorAll('[data-signin]').forEach(b => b.onclick = () => showWelcome('signin'));
+document.querySelectorAll('[data-register]').forEach(b => b.onclick = () => showWelcome('register'));
+$('wTour').onclick = () => { onboardingDone = true; enterGuest(); $('cookieBar').classList.add('hidden'); setTimeout(() => Stage4.startTutorial(true), 1500); };
+/* wAcc now links to the public scorecard page */
+if (EMBED) { $('welcome').classList.add('hidden'); const u = new URL(location.href); u.searchParams.delete('embed'); u.searchParams.delete('theme'); u.searchParams.delete('layers'); $('embedCredit').href = u.href; startData(); }
+onAuthStateChanged(auth, async (user) => {
+  if (EMBED) return;
+  if (unsub) { unsub(); unsub = null; }
+  if (!user) {
+    if (Stage4.comparing()) Stage4.closeCompare?.();
+    if (S.archive?.runs.some(r => r.id === S.archive.sharedId && r.type === 'manual') || S.custom?.privateHourcastEnsemble) {
+      S.archive = null; S.custom = null; document.body.classList.remove('custom'); timing.reset();
+      S.current = null; setGeo({type:'FeatureCollection',features:[]});
+      $('summary').classList.add('hidden'); Extras.onEmpty();
+      if (!resolvingSharedRun) { const url = new URL(location.href); url.searchParams.delete('run'); url.searchParams.delete('window'); url.searchParams.delete('open'); history.replaceState(null, '', url); }
+    }
+    Tools.signedOut(); S.role = 'guest'; $('accountBtn').textContent = '?';
+    let g = false; try { g = sessionStorage.getItem('hocoGuest') === '1'; } catch (e) { }
+    if (g || S.guest || S.timing) { enterGuest(); return; }
+    $('welcome').classList.remove('hidden'); Extras.syncCookieBar?.(); $('skel').classList.add('hidden'); $('dock').classList.add('hidden'); $('summary').classList.add('hidden'); return; }
+  S.guest = false; try { sessionStorage.removeItem('hocoGuest'); } catch (e) { } document.body.classList.remove('guest'); document.querySelectorAll('[data-guest]').forEach(e => e.classList.add('hidden'));
+  $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); $('skel').classList.remove('hidden');
+  $('accountBtn').textContent = (user.email || '?')[0].toUpperCase();
+  try { const u = await getDoc(doc(db, 'users', user.uid)); S.role = u.exists() ? (u.data().role || 'normal') : 'normal'; } catch (e) { S.role = 'normal'; }
+  // forecasters (developer accounts) get a small Forecast Desk link in the site's top bar on this device
+  try { if (S.role === 'developer') localStorage.setItem('hocoDesk', '1'); else localStorage.removeItem('hocoDesk'); } catch (e) { }
+  Stage4.renderAds(); loadModelNames();
+  startData();
+});
+
+// ---------- extras (radar, strikes, export, search, change, cookies) ----------
+import('./extras.js?v=84').then((m) => {
+  m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
+    srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
+    embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
+    riskAtGeo, runsFor, addDays, nearestPlace, colorExpr, mapStyle: () => SETTINGS.mapStyle, setMapStyle: (k) => { const s = { ...SETTINGS, mapStyle: k, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } applySettings(s, { mapStyle: k }); },
+    setting: (k) => SETTINGS[k], setSetting: (k, v) => { const s2 = { ...SETTINGS, [k]: v, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { [k]: v }); },
+    spreadActive, spreadAvailable: () => !!spreadGrid,
+    setSpread: on => { spreadWanted = on; $('probe').classList.add('hidden'); syncSpread(); },
+    severityOn: () => SETTINGS.severity !== false, setSeverity: (on) => { const s2 = { ...SETTINGS, severity: on, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { severity: on }); },
+    getSeverityGeo: () => S.sevGeo, fetchSeverityGeo, runMaxSeverity,
+    goDay: (d) => { S.day = d; clearCustom(); renderAll(); }, strikesDefault: () => SETTINGS.strikesDefault, onConsent: () => { Stage4.renderAds(); maybeStartOnboarding(); },
+    outlines: () => SETTINGS.outlines !== false, setOutlines: (on) => { const s2 = { ...SETTINGS, outlines: on, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { outlines: on }); } });
+  Extras = m;
+  if (S.custom || S.current) m.onShown(S.custom || S.current, S.geo, S.timingBaseline || null);
+}).catch((e) => console.error(e));
+
+// ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
+import('./stage4.js?v=52').then((m) => {
+  m.initStage4({ goVerifiable: async () => {   // yesterday's Day 0 has ended and has lightning data
+      if (S.timing) setTiming(false);
+      const y = new Date(); y.setDate(y.getDate() - 1); await setArchive(dateKey(y));
+      // the first run of that day covers the whole day, so it is the fairest one to score
+      S.day = 0; if (S.byDay[0].length) { S.idx[0] = 0; S.follow[0] = false; } renderAll();
+      for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 250)); if (!$('verifyBtn').disabled && S.geo) { $('verifyBtn').click(); break; } }
+    }, hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
+    colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
+    fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
+    callable: (name) => async (data) => { const f = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js'); return f.httpsCallable(f.getFunctions(app, 'us-central1'), name)(data); },
+    openTools: (t, filter, product) => Tools.openTab(t, filter, product), closeTools: () => Tools.toggle?.(false), openAlerts: (p) => Extras.openAlerts(p), openShortcuts: () => Extras.openShortcuts(), setNotifyRuns: (v) => Tools.setNotify?.(v) });
+  Stage4 = m;
+  $('productInfo').onclick = m.openProductInfo;
+  if (S.guest || S.role !== 'guest') m.renderAds();
+  stage4Ready = true; maybeStartOnboarding();
+}).catch((e) => console.error(e));
+
+function openHourcast(source, window) {
+  const url = new URL(location.pathname, location.origin);
+  url.search = new URLSearchParams({ view: 'timing', region: source.region, day: '0', run: source.id });
+  if (window) url.searchParams.set('window', startOf(window).toISOString());
+  location.assign(url);
+}
+
+// ---------- tools (runs, ensemble, manual run, developer) ----------
+import('./tools.js?v=20').then((m) => {
+  m.initTools({ initialOpen: params.get('open'), initialTools: params.get('tools'), hourcastWindows: timing.windowsFor, openHourcast, baseDay, app, auth, db, S, BANDS, REGIONS, fetchGeo, cachePut: (id, g) => cache.set(id, g), showCustom, clearCustom, toast,
+    created, startOf, endOf, hhmm, dayName, dayDate, addDays, parseHocoTime, regionMatches, notifyDefault: SETTINGS.notifyRuns !== false,
+    renderSettings: (b) => Stage4.renderSettings(b), comparing: () => Stage4.comparing(), loadTo: (r) => Stage4.loadTo(r), renderAds: () => Stage4.renderAds() });
+  Tools = m;
+  if (S.runs.length) m.onRuns();
+}).catch((e) => { console.error(e); $('toolsBtn').onclick = () => { location.href = '../classic.html'; }; });
+</script>
+</body>
+</html>

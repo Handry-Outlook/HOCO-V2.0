@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HOCO · Thunderstorm outlook</title>
+<meta name="description" content="HOCO thunderstorm outlooks for the UK and Europe, by Handry Outlook: the full map with every run, AI HOCO, compare, export and storm alerts.">
+<link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/map.html">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#1a2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  /* exactly the visible screen: no min-height:100vh (on iPhone that is taller than what you see, so the
+     map's bottom bar fell under Safari's toolbar), and room for the home bar on phones without a button */
+  html,body{height:100%;overflow:hidden}
+  body.site-body{min-height:0;height:100vh;height:100dvh;display:flex;flex-direction:column;
+    padding-bottom:env(safe-area-inset-bottom);background:#1a2a44;box-sizing:border-box}
+  #app{flex:1;min-height:0;width:100%;border:0;display:block;background:#eef2f7}
+</style>
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body class="site-body">
+<nav class="site" data-page="map" aria-label="Main"></nav>
+<script src="site.js?v=7"></script>
+<script>
+  // Fit exactly the window you can see. 100dvh alone is not enough everywhere: on some Android tablets (Samsung
+  // pop-up/split windows, installed app) it is the whole screen, so the map's bottom bar fell off the bottom.
+  (() => { const fit = () => { const v = window.visualViewport, h = Math.min(innerHeight, v && v.scale < 1.05 ? v.height : Infinity); if (h > 100) document.body.style.height = Math.round(h) + 'px'; };
+    fit(); addEventListener('resize', fit); visualViewport?.addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300)); })();
+</script>
+<!-- The full HOCO map, inside the Handry Outlook frame. It keeps this page's address in step with what it shows. -->
+<iframe id="app" title="HOCO full map" allow="geolocation; fullscreen; clipboard-write; web-share; autoplay" allowfullscreen></iframe>
+<script>
+  (() => {
+    const app = document.getElementById('app');
+    app.src = './' + location.search + location.hash;
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.source !== app.contentWindow || e.data?.hoco !== 'url') return;
+      const u = new URL(location.href); u.search = e.data.search || ''; u.hash = e.data.hash || '';
+      if (u.href !== location.href) history.replaceState(null, '', u);
+      if (e.data.title) document.title = e.data.title;
+      // keep the bar's links on the same region
+      const r = new URLSearchParams(e.data.search || '').get('region');
+      if (r) try { const s = JSON.parse(localStorage.getItem('hocoHome') || '{}'); if (!s.byUser) localStorage.setItem('hocoHome', JSON.stringify({ ...s, region: r })); } catch (err) { }
+    });
+  })();
+</script>
+</body>
+</html>

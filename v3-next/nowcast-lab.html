@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Nowcast test · HOCO lab</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
+<style>
+:root{--ink:#14202b;--muted:#5b6b78;--line:#e3e8ec;--bg:#f6f8fa;--card:#fff;--acc:#0b6e4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:#0f2a3a;color:#fff}
+header b{font-size:16px;margin-right:auto}
+header input,header button{font:inherit;height:36px;border-radius:8px;border:0;padding:0 10px}
+header button{background:#ffd34d;font-weight:600;cursor:pointer}
+#status{font-size:13px;opacity:.85;flex-basis:100%}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
+#map{min-height:320px}
+aside{overflow:auto;padding:14px;background:var(--card);border-left:1px solid var(--line)}
+h2{font-size:15px;margin:16px 0 6px}
+h2:first-child{margin-top:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=range]{width:100%}
+.chips button{font:inherit;font-size:13px;height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.big{font-size:22px;font-weight:800}
+.muted{color:var(--muted);font-size:13px}
+.key{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:4px 0 2px}
+.key span{flex:1}
+.ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle;margin-right:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 2px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted)}
+.bar{height:8px;border-radius:4px;background:var(--acc)}
+.bar.p{background:#9aa7b1}
+.bar.r{background:#2f6fd6}.bar.b{background:#c98a00}
+label.ck{display:flex;gap:6px;align-items:center;font-size:14px}
+label.ck input{width:18px;height:18px}
+select{font:inherit;height:32px;border-radius:8px;border:1px solid var(--line)}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:55vh auto}aside{border-left:0;border-top:1px solid var(--line)}body{height:auto}}
+</style>
+</head>
+<body>
+<header>
+  <b>Nowcast test</b>
+  <input type="date" id="day" value="2026-06-26" aria-label="Day">
+  <button id="go">Run day</button>
+  <span id="status">Moves the last 15 minutes of strikes (and strong radar cores) along their track, fades and widens them, then hands over to the HOCO daily forecast.</span>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <h2>Issue time</h2>
+    <div class="row"><span class="big" id="tLabel">–</span><span class="muted" id="tInfo"></span></div>
+    <input type="range" id="t" min="0" max="0" step="1" value="0" aria-label="Issue time">
+    <h2>Looking ahead</h2>
+    <div class="row chips" id="leads"></div>
+    <p class="muted" id="leadInfo"></p>
+    <div class="key" id="key"></div>
+    <div class="ticks"><span>5%</span><span>20%</span><span>40%</span><span>60%</span><span>90%</span></div>
+    <p class="muted"><span class="dot" style="background:#111;border:2px solid #fff;box-shadow:0 0 0 1px #111"></span>strikes that happened in that 15 minutes · <span class="dot" style="background:#8a98a5"></span>strikes in the 15 minutes before issue · <span class="dot" style="background:#2f6fd6;border-radius:2px"></span>radar cores at issue</p>
+    <div class="row"><label class="ck"><input type="checkbox" id="useR" checked>Radar</label><label class="ck"><input type="checkbox" id="useB" checked>HOCO background</label><label class="ck"><input type="checkbox" id="useO" checked>Station obs</label><label class="ck"><input type="checkbox" id="showR" checked>Show radar cores</label></div>
+    <div class="row" style="margin-top:6px"><span class="muted">Lifetime</span><select id="tau" aria-label="Storm lifetime"></select><span class="muted">Widening</span><select id="spread" aria-label="Widening"></select><span class="muted">Radar weight</span><select id="rw" aria-label="Radar weight"></select></div>
+    <h2>This frame</h2>
+    <div id="frame" class="muted">–</div>
+    <h2>Whole day, by lead time</h2>
+    <p class="muted">Skill: 0 = no better than one flat daily chance everywhere, 1 = perfect. Each column uses its best lifetime, widening and radar weight for the day.</p>
+    <div id="scores" class="muted">Run a day to score it.</div>
+    <h2>Do station observations help?</h2>
+    <p class="muted">Three days, one set of settings for all of them (lifetime 240 min, widening 25%, no radar).</p>
+    <button id="cmp">Compare three days</button>
+    <div id="cmpOut" class="muted"></div>
+    <h2>Does Hourcast beat the daily map?</h2>
+    <p class="muted">Uses your own private Hourcast run for the chosen day, so you need to be signed in on HOCO in this browser. Once loaded, the map uses it as the background.</p>
+    <button id="hcGo">Test my Hourcast run</button> <select id="hcRun" class="hidden" hidden aria-label="Which run"></select>
+    <label class="ck" style="margin-top:6px"><input type="checkbox" id="useH" disabled>Show Hourcast as the background</label>
+    <label class="ck" style="margin-top:6px"><input type="checkbox" id="useBal" checked disabled>Use the learned balance (sets its own lifetime, widening and radar)</label>
+    <div id="hcOut" class="muted"></div>
+    <h2>Balance: live data against Hourcast</h2>
+    <p class="muted">Learns how much to trust each one at every lead time on two of the days, then scores the third. Needs your Hourcast runs for 26 May, 26 June and 27 August. Takes about two minutes.</p>
+    <button id="balGo">Find the balance</button>
+    <div id="balOut" class="muted"></div>
+  </aside>
+</main>
+<script>
+{
+mapboxgl.accessToken = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
+const BANDS = [[5,'#9fd8c4'],[10,'#66c2a4'],[15,'#b3e05a'],[20,'#fff200'],[30,'#ffb327'],[40,'#ff7f27'],[50,'#ff4127'],[60,'#e0182d'],[70,'#b0186b'],[80,'#8a2bbd'],[90,'#4b1fd1']];
+const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
+const TAUS = [60, 120, 240, 600];
+const SPREADS = [0.25, 0.45];          // widening: share of the distance travelled
+const RWS = [0.1, 0.2, 0.35];             // radar weight: chance given to a strong core with no strikes yet
+const BG_K = 4.4;                      // lit 15-min slots (10 km) per lit day (20 km): fixed in advance, not tuned
+// ---- grid: square cells in Mercator, about 5 km
+const W = -6.6, E = 2.3, S = 49.7, N = 56.1, DLON = 0.075;
+const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+const latOf = (y) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+const step = DLON * Math.PI / 180, yN = my(N);
+const NC = Math.ceil((E - W) / DLON), NR = Math.ceil((yN - my(S)) / step), NCELL = NC * NR;
+const NORTH = latOf(yN), SOUTH = latOf(yN - NR * step), EAST = W + NC * DLON;
+const cellOf = (lat, lon) => { const c = Math.floor((lon - W) / DLON), r = Math.floor((yN - my(lat)) / step); return (c < 0 || c >= NC || r < 0 || r >= NR) ? -1 : r * NC + c; };
+const KM = DLON * 111.32 * Math.cos(53 * Math.PI / 180);
+const RAD = 10;
+const DISK = []; { const k = Math.ceil(RAD / KM); for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) if (Math.hypot(i, j) * KM <= RAD + 0.01) DISK.push([i, j]); }
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+let D = null, sel = { ti: 0, lead: 60, tau: 240, spread: 0.45, rw: 0.35 };
+// typical summer daily cycle of thunder (UTC), per 15-min slot, sums to 1
+const DIURNAL = (() => { const c = Array.from({ length: 96 }, (_, i) => { const h = (i + 0.5) / 4; return 0.35 + Math.exp(-(((h - 15.5) / 3.2) ** 2)); }); const s = c.reduce((a, b) => a + b, 0); return c.map(x => x / s); })();
+
+function dilateMax(src) { const out = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) { const v = src[k]; if (!v) continue; const r = (k / NC) | 0, c = k % NC;
+    for (const [i, j] of DISK) { const rr = r + i, cc = c + j; if (rr >= 0 && rr < NR && cc >= 0 && cc < NC) { const q = rr * NC + cc; if (out[q] < v) out[q] = v; } } }
+  return out; }
+function footprint(bins, from, to) { const raw = new Float32Array(NCELL); for (let b = Math.max(0, from); b < to; b++) for (const k of bins[b] || []) raw[k] = 1; return dilateMax(raw); }
+function counts(bins, from, to) { const out = new Float32Array(NCELL); for (let b = Math.max(0, from); b < to; b++) for (const k of bins[b] || []) out[k]++; return out; }
+function boxBlur(src, r) {
+  if (r < 1) return Float32Array.from(src);
+  const tmp = new Float32Array(NCELL), out = new Float32Array(NCELL), n = 2 * r + 1;
+  for (let y = 0; y < NR; y++) { let s = 0; const o = y * NC;
+    for (let x = -r; x <= r; x++) s += src[o + Math.min(NC - 1, Math.max(0, x))];
+    for (let x = 0; x < NC; x++) { tmp[o + x] = s / n; s += src[o + Math.min(NC - 1, x + r + 1)] - src[o + Math.max(0, x - r)]; } }
+  for (let x = 0; x < NC; x++) { let s = 0;
+    for (let y = -r; y <= r; y++) s += tmp[Math.min(NR - 1, Math.max(0, y)) * NC + x];
+    for (let y = 0; y < NR; y++) { out[y * NC + x] = s / n; s += tmp[Math.min(NR - 1, y + r + 1) * NC + x] - tmp[Math.max(0, y - r) * NC + x]; } }
+  return out;
+}
+const gauss = (src, sig) => { const r = Math.max(0, Math.round(Math.sqrt(4 * sig * sig + 1) / 2 - 0.5)); let a = src; for (let i = 0; i < 3; i++) a = boxBlur(a, r); return a; };
+
+// ---- motion from strikes (shift between the last 15 min and the 15 min ending 30 min earlier)
+const TILE = 20, MAXS = 10;
+function bestShift(a, b, idx) { let best = -1, bx = 0, by = 0;
+  for (let dy = -MAXS; dy <= MAXS; dy++) for (let dx = -MAXS; dx <= MAXS; dx++) { let s = 0;
+    for (const k of idx) { const r = (k / NC) | 0, c = k % NC, rb = r - dy, cb = c - dx; if (rb >= 0 && rb < NR && cb >= 0 && cb < NC) s += a[k] * b[rb * NC + cb]; }
+    s /= 1 + 0.002 * (dx * dx + dy * dy); if (s > best) { best = s; bx = dx; by = dy; } }
+  return best > 0 ? [bx / 2, by / 2] : null; }
+const STILL = { g: [0, 0], tile: () => [0, 0] };
+function motion(bins, b0) {
+  const a = boxBlur(counts(bins, b0 - 3, b0), 1), b = boxBlur(counts(bins, b0 - 9, b0 - 6), 1);
+  const all = []; for (let k = 0; k < NCELL; k++) if (a[k] > 0) all.push(k);
+  let nb = 0; for (let k = 0; k < NCELL; k++) if (b[k] > 0) nb++;
+  if (!all.length || !nb) return D?.lastMot || STILL;
+  const g = bestShift(a, b, all) || [0, 0];
+  const tr = Math.ceil(NR / TILE), tc = Math.ceil(NC / TILE), V = new Array(tr * tc).fill(g);
+  const groups = new Map(); for (const k of all) { const t = Math.min(tr - 1, (((k / NC) | 0) / TILE) | 0) * tc + Math.min(tc - 1, ((k % NC) / TILE) | 0); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(k); }
+  for (const [t, idx] of groups) if (idx.length > 12) { const m = bestShift(a, b, idx); if (m) V[t] = [(m[0] * 2 + g[0]) / 3, (m[1] * 2 + g[1]) / 3]; }
+  const mot = { g, tile: (r, c) => V[Math.min(tr - 1, (r / TILE) | 0) * tc + Math.min(tc - 1, (c / TILE) | 0)] };
+  if (D) D.lastMot = mot; return mot;
+}
+function spreadField(src, mot, lead, kSpread) {
+  const moved = new Float32Array(NCELL), n = lead / 15;
+  for (let k = 0; k < NCELL; k++) { const v = src[k]; if (!v) continue; const r = (k / NC) | 0, c = k % NC, m = mot.tile(r, c), rr = Math.round(r + m[1] * n), cc = Math.round(c + m[0] * n);
+    if (rr >= 0 && rr < NR && cc >= 0 && cc < NC) { const q = rr * NC + cc; if (moved[q] < v) moved[q] = v; } }
+  const speedKmMin = Math.hypot(mot.g[0], mot.g[1]) * KM / 15;
+  return gauss(moved, (4 + kSpread * speedKmMin * lead + 0.04 * lead) / KM);
+}
+
+// ---- radar: the map's composite tiles (zoom 7), strongest echo per cell, as dBZ
+const RZ = 7, TX = [Math.floor((W + 180) / 360 * 128), Math.floor((EAST + 180) / 360 * 128)];
+const tyOf = (lat) => Math.floor((1 - my(lat) / Math.PI) / 2 * 128), TY = [tyOf(NORTH), tyOf(SOUTH)];
+function tileUrl(ms, x, y) { const d = new Date(ms); return `https://rdr.windy.com/radar2/archive/composite/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}/${RZ}/${x}/${y}/reflectivity.webp?multichannel=true`; }
+const oc = new OffscreenCanvas(256, 256), og = oc.getContext('2d', { willReadFrequently: true });
+async function radarFrame(ms) {
+  const out = new Float32Array(NCELL); let got = 0;
+  for (let x = TX[0]; x <= TX[1]; x++) for (let y = TY[0]; y <= TY[1]; y++) {
+    let bmp; try { const r = await fetch(tileUrl(ms, x, y)); if (!r.ok) continue; bmp = await createImageBitmap(await r.blob()); } catch (e) { continue; }
+    og.clearRect(0, 0, 256, 256); og.drawImage(bmp, 0, 0, 256, 256); bmp.close?.(); const d = og.getImageData(0, 0, 256, 256).data; got++;
+    for (let py = 0; py < 256; py++) { const yM = Math.PI * (1 - 2 * (y * 256 + py + 0.5) / 32768), row = Math.floor((yN - yM) / step); if (row < 0 || row >= NR) continue;
+      for (let px = 0; px < 256; px++) { const i = (py * 256 + px) * 4; if (d[i + 3] < 2 || (d[i + 2] > 200 && d[i] < 8 && d[i + 1] < 8)) continue;
+        const dbz = (d[i] + d[i + 1]) / 2 * 56 / 94; if (dbz < 30) continue;
+        const lon = (x * 256 + px + 0.5) / 32768 * 360 - 180, col = Math.floor((lon - W) / DLON); if (col < 0 || col >= NC) continue;
+        const k = row * NC + col; if (out[k] < dbz) out[k] = dbz; } } }
+  return got ? out : null;
+}
+async function loadRadar(frames, onProgress) {
+  const R = new Map(); let done = 0; const q = frames.slice();
+  const work = async () => { while (q.length) { const ms = q.shift(); R.set(ms, await radarFrame(ms)); onProgress(++done, frames.length); } };
+  await Promise.all([work(), work(), work(), work()]);
+  return R;
+}
+function radarWeight(now, prev) {   // 0..1 per cell: strong cores, boosted when they strengthened over 15 min
+  const w = new Float32Array(NCELL); if (!now) return w;
+  for (let k = 0; k < NCELL; k++) { const z = now[k]; if (z < 38) continue; let v = Math.min(1, (z - 38) / 12);
+    if (prev) { const r = (k / NC) | 0, c = k % NC; let p = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const rr = r + i, cc = c + j; if (rr >= 0 && rr < NR && cc >= 0 && cc < NC) p = Math.max(p, prev[rr * NC + cc]); } if (z - p >= 5) v = Math.min(1, v * 1.4); }
+    w[k] = v; }
+  return dilateMax(w);
+}
+
+// ---- HOCO daily England run as the background
+const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents';
+async function listRuns(fromMs, toMs) {
+  const ref = s => ({ referenceValue: `projects/hoco-3b23e/databases/(default)/documents/hoco_requests/${s}` });
+  const r = await fetch(`${FS}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'geojsonPath'].map(fieldPath => ({ fieldPath })) },
+    where: { compositeFilter: { op: 'AND', filters: [{ fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } },
+      { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: ref('AUTO-' + fromMs) } }, { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: ref('AUTO-' + toMs) } }] } },
+    orderBy: [{ field: { fieldPath: '__name__' } }], limit: 300 } }) });
+  if (!r.ok) return [];
+  return (await r.json()).filter(x => x.document).map(x => { const id = x.document.name.split('/').pop(), f = x.document.fields || {};
+    return { id, ms: +id.split('-')[1], region: f.region?.stringValue, path: f.geojsonPath?.stringValue || `forecasts/${id}.geojson` }; })
+    .filter(x => /Day0-1$/.test(x.id) && (x.region || '').startsWith('England') && (!/-(Scotland|Poland|Germany|France|Baltics)-/.test(x.id)));
+}
+const rc = new OffscreenCanvas(NC, NR), rg = rc.getContext('2d', { willReadFrequently: true });
+async function rasterRun(run) {
+  const g = await (await fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(run.path)}?alt=media`)).json();
+  const polys = []; for (const f of g.features || []) { const risk = +f.properties?.risk; if (!(risk > 0) || !f.geometry) continue;
+    if (f.geometry.type === 'Polygon') polys.push([risk, f.geometry.coordinates]); else if (f.geometry.type === 'MultiPolygon') for (const p of f.geometry.coordinates) polys.push([risk, p]); }
+  polys.sort((a, b) => a[0] - b[0]);
+  rg.clearRect(0, 0, NC, NR);
+  for (const [risk, rings] of polys) { rg.fillStyle = `rgb(${Math.min(255, Math.round(risk * 2.55))},0,0)`; rg.beginPath();
+    for (const ring of rings) ring.forEach(([lo, la], i) => { const x = (lo - W) / DLON, y = (yN - my(la)) / step; i ? rg.lineTo(x, y) : rg.moveTo(x, y); });
+    rg.fill('evenodd'); }
+  const d = rg.getImageData(0, 0, NC, NR).data, out = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) out[k] = d[k * 4 + 3] > 100 ? d[k * 4] / 255 : 0;
+  return out;
+}
+const runAt = (T) => D.runs.filter(r => r.ms + 600000 <= T * 1000).at(-1);   // a run is usable 10 min after its start
+function background(T, L) {
+  if (D.hc && $('useH').checked && !D.scoring) return hcBg(T, L);   // chance in the slot ending T+L from the latest run issued before T
+  const run = runAt(T); if (!run || !D.bg.get(run.id)) return null;
+  const P = D.bg.get(run.id), slot = Math.floor((((T + L * 60 - 450) % 86400) + 86400) % 86400 / 900);
+  const f = BG_K * DIURNAL[slot], out = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) out[k] = Math.min(0.95, P[k] * f);
+  return out;
+}
+
+// ---- station observations (METAR) against the model's own surface forecast
+const thetaE = (t, td) => { const p = 1010, e = 6.112 * Math.exp(17.67 * td / (td + 243.5)), r = 0.622 * e / (p - e), tk = t + 273.15, tdk = td + 273.15;
+  const tl = 1 / (1 / (tdk - 56) + Math.log(tk / tdk) / 800) + 56; return tk * (1000 / p) ** (0.2854 * (1 - 0.28 * r)) * Math.exp((3.376 / tl - 0.00254) * r * 1000 * (1 + 0.81 * r)); };
+const OBS_K = 0.1, OBS_MIN = 0.5, OBS_MAX = 2, OBS_SIG = 50;   // set before scoring: 1 K more theta-e = 10% more background, capped at half/double
+let STN = null;
+async function loadObs(day) {
+  if (!STN) { const j = await (await fetch('https://mesonet.agron.iastate.edu/geojson/network.py?network=GB__ASOS')).json();
+    STN = j.features.map(f => ({ id: f.id, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] })).filter(q => cellOf(q.lat, q.lon) >= 0); }
+  const [y, m, d] = day.split('-').map(Number), nx = new Date(Date.UTC(y, m - 1, d + 1));
+  const u = 'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?' + STN.map(q => 'station=' + q.id).join('&') + `&data=tmpc&data=dwpc&data=sknt&data=drct&year1=${y}&month1=${m}&day1=${d}&year2=${nx.getUTCFullYear()}&month2=${nx.getUTCMonth() + 1}&day2=${nx.getUTCDate()}&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&report_type=3&report_type=4`;
+  const r = await fetch(u); if (!r.ok) throw new Error('METAR archive ' + r.status);
+  const by = new Map(); for (const l of (await r.text()).trim().split('\n').slice(1)) { const [id, v, t, td, kt, dir] = l.split(','); const T = +t, Td = +td; if (t === 'M' || td === 'M' || !isFinite(T) || !isFinite(Td)) continue;
+    if (!by.has(id)) by.set(id, []); by.get(id).push({ s: Date.parse(v.replace(' ', 'T') + 'Z') / 1000, T, Td, kt: kt === 'M' ? NaN : +kt, dir: dir === 'M' ? NaN : +dir }); }
+  const use = STN.filter(q => by.has(q.id)), O = [];
+  for (let i = 0; i < use.length; i += 40) { const part = use.slice(i, i + 40);
+    const q = await fetch(`https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=${part.map(x => x.lat.toFixed(3))}&longitude=${part.map(x => x.lon.toFixed(3))}&start_date=${day}&end_date=${day}&hourly=temperature_2m,dew_point_2m&timezone=UTC`);
+    if (!q.ok) throw new Error('Model archive ' + q.status); const js = [].concat(await q.json());
+    part.forEach((x, k) => O.push({ ...x, obs: by.get(x.id), mt: js[k].hourly.temperature_2m, md: js[k].hourly.dew_point_2m })); }
+  for (const o of O) { const w = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) { const la = latOf(yN - (((k / NC) | 0) + 0.5) * step), lo = W + (k % NC + 0.5) * DLON;
+    const dx = (lo - o.lon) * 111.32 * Math.cos(la * Math.PI / 180), dy = (la - o.lat) * 111.2, q = (dx * dx + dy * dy) / (2 * OBS_SIG * OBS_SIG); w[k] = q < 8 ? Math.exp(-q) : 0; } o.w = w; }
+  return O;
+}
+function obsState(T) {   // latest report per station, 5 to 65 min old at issue time
+  if (!D.obs) return null; const L = [];
+  for (const o of D.obs) { const q = o.obs.filter(x => x.s <= T - 300 && x.s >= T - 3900).at(-1); if (!q) continue;
+    const h = Math.max(0, Math.min(23, (q.s - D.t0) / 3600)), i = Math.min(22, h | 0), f = h - i, mt = o.mt[i] * (1 - f) + o.mt[i + 1] * f, md = o.md[i] * (1 - f) + o.md[i + 1] * f;
+    if (!isFinite(mt) || !isFinite(md)) continue; L.push({ o, d: thetaE(q.T, q.Td) - thetaE(mt, md), kt: q.kt, dir: q.dir }); }
+  if (L.length < 8) return null;
+  const med = L.map(x => x.d).sort((a, b) => a - b)[L.length >> 1], G = L.filter(x => Math.abs(x.d - med) < 15);
+  const num = new Float32Array(NCELL), den = new Float32Array(NCELL), U = new Float32Array(NCELL), V = new Float32Array(NCELL), wd = new Float32Array(NCELL);
+  for (const x of G) { const w = x.o.w, a = x.dir * Math.PI / 180, wind = x.kt === 0 || isFinite(x.kt + x.dir), u = x.kt ? -x.kt * 0.5144 * Math.sin(a) : 0, v = x.kt ? -x.kt * 0.5144 * Math.cos(a) : 0;
+    for (let k = 0; k < NCELL; k++) if (w[k]) { num[k] += w[k] * x.d; den[k] += w[k]; if (wind) { U[k] += w[k] * u; V[k] += w[k] * v; wd[k] += w[k]; } } }
+  const d = new Float32Array(NCELL), conv = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) { d[k] = num[k] / (den[k] + 0.5); if (wd[k] > 0.05) { U[k] /= wd[k]; V[k] /= wd[k]; } }
+  for (let r = 2; r < NR - 2; r++) for (let c = 2; c < NC - 2; c++) { const k = r * NC + c; if (Math.min(wd[k], wd[k - 2], wd[k + 2], wd[k - 2 * NC], wd[k + 2 * NC]) < 0.5) continue;
+    conv[k] = -((U[k + 2] - U[k - 2]) + (V[k - 2 * NC] - V[k + 2 * NC])) / (4 * KM * 1000); }
+  return { d, conv, n: G.length, mean: G.reduce((a, x) => a + x.d, 0) / G.length };
+}
+const obsMult = (x, k = OBS_K) => Math.max(OBS_MIN, Math.min(OBS_MAX, Math.exp(k * x)));
+const convMult = (c) => Math.exp(0.3 * Math.max(-1, Math.min(1, c / 3e-5)));
+
+const CMP_DAYS = ['2026-05-26', '2026-06-26', '2026-08-27'], VN = ['Strikes only', '+ Background', '+ Station heat and moisture', 'Area average only', '+ Station winds', 'Stations + wind', 'Stations, half strength', 'Stations, double'];
+function evalFixed() {   // same settings every day; nothing here is tuned
+  D.lastMot = null; const NV = VN.length, A = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(NV), litM: 0, litN: 0, dryM: 0, dryN: 0, litC: 0, dryC: 0 })); let ages = 0, issues = 0, meanD = 0, nst = 0;
+  for (let b0 = 9; b0 <= 288; b0 += 3) {
+    const T = D.t0 + b0 * 300, S = obsState(T), strike = footprint(D.bins, b0 - 3, b0), mot = motion(D.bins, b0); if (!S) continue;
+    issues++; meanD += S.mean; nst += S.n; const mAll = obsMult(S.mean);
+    LEADS.forEach((L, li) => { if (b0 + L / 5 > D.bins.length) return; const B = background(T, L); if (!B) return;
+      const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.25), fade = Math.exp(-L / 240), a = A[li];
+      for (let k = 0; k < NCELL; k++) { const o = ob[k], e = f[k] * fade, m = obsMult(S.d[k]), c = convMult(S.conv[k]), q = (x) => 1 - (1 - e) * (1 - Math.min(0.95, B[k] * x) * (1 - fade));
+        a.n++; a.o += o; const P = [e, q(1), q(m), q(mAll), q(c), q(m * c), q(obsMult(S.d[k], OBS_K / 2)), q(obsMult(S.d[k], OBS_K * 2))];
+        for (let v = 0; v < NV; v++) a.bs[v] += (P[v] - o) ** 2;
+        if (B[k] > 0 && e < 0.02) { if (o) { a.litM += S.d[k]; a.litC += S.conv[k]; a.litN++; } else { a.dryM += S.d[k]; a.dryC += S.conv[k]; a.dryN++; } } } });
+  }
+  return { day: D.day, issues, stations: nst / issues, meanD: meanD / issues, runs: D.bg.size, rows: A.map((a, i) => { const c = a.o / a.n, cl = c * (1 - c) * a.n;
+    return { L: LEADS[i], skill: [...a.bs].map(b => 1 - b / cl), newLit: a.litN, dLit: a.litM / a.litN, dDry: a.dryM / a.dryN, cLit: a.litC / a.litN * 1e5, cDry: a.dryC / a.dryN * 1e5 }; }) };
+}
+// ---- Hourcast as the background. An hourly chance (20 km) becomes a 15-min, 10 km chance with the same archive
+// ratios as the daily map: 4.4 lit slots per lit day / 2.1 lit hours per lit day = 2.1 of 4 slots. Not tuned here.
+const HC_K = BG_K / 2.1 / 4;
+function pointGrid(g) {   // bilinear from the run's own point lattice; places with no point are below 1%
+  const P = (g.features || []).filter(f => f.geometry?.type === 'Point' && +f.properties?.risk > 0), out = new Float32Array(NCELL); if (P.length < 3) return out;
+  const x0 = -10.234, y0 = 56.578, dx = (5.471 + 10.234) * 7 / 760, dy = (56.578 - 48.788) * 7 / 620, nx = 110, ny = 90, G = new Float32Array(nx * ny);
+  const med = (v) => { const u = v.map(q => ((q % 1) + 1) % 1), c = u.reduce((a, q) => a + Math.cos(2 * Math.PI * q), 0), t = u.reduce((a, q) => a + Math.sin(2 * Math.PI * q), 0); return Math.atan2(t, c) / 2 / Math.PI; };
+  const ox = med(P.map(f => (f.geometry.coordinates[0] - x0) / dx)), oy = med(P.map(f => (y0 - f.geometry.coordinates[1]) / dy));
+  for (const f of P) { const i = Math.round((f.geometry.coordinates[0] - x0) / dx - ox), j = Math.round((y0 - f.geometry.coordinates[1]) / dy - oy); if (i >= 0 && j >= 0 && i < nx && j < ny) G[j * nx + i] = Math.min(1, f.properties.risk / 100); }
+  for (let k = 0; k < NCELL; k++) { const u = (W + (k % NC + 0.5) * DLON - x0) / dx - ox, v = (y0 - latOf(yN - (((k / NC) | 0) + 0.5) * step)) / dy - oy, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) continue;
+    out[k] = (G[j * nx + i] * (1 - a) + G[j * nx + i + 1] * a) * (1 - b) + (G[(j + 1) * nx + i] * (1 - a) + G[(j + 1) * nx + i + 1] * a) * b; }
+  return out;
+}
+const scaled = (A, f) => { const o = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) o[k] = Math.min(0.95, A[k] * f); return o; };
+function hcBg(T, L) { const m = T + L * 60 - 450, w = D.hc.find(x => m >= x.a && m < x.b); return w ? scaled(w.g, HC_K) : null; }
+async function loadHourcast(day) {
+  const V = 'https://www.gstatic.com/firebasejs/10.8.0/firebase-', [A, B, C] = await Promise.all(['app', 'auth', 'firestore'].map(n => import(V + n + '.js')));
+  const app = A.getApps()[0] || A.initializeApp({ apiKey: "AIzaSyA8IYTApDl8vhZENPJXIw48rR_SUhfFPVQ", authDomain: "hoco-3b23e.firebaseapp.com", projectId: "hoco-3b23e", storageBucket: "hoco-3b23e.firebasestorage.app", messagingSenderId: "409513272369", appId: "1:409513272369:web:a857d9b039d53710f8a110" }), auth = B.getAuth(app), db = C.getFirestore(app); await auth.authStateReady();
+  if (!auth.currentUser) throw new Error('Sign in on HOCO first, then try again.'); const uid = auth.currentUser.uid;
+  const q = await C.getDocs(C.query(C.collection(db, 'hoco_requests'), C.where('userId', '==', uid), C.where('type', '==', 'manual')));
+  const dd = day.split('-').reverse().join('/'), runs = q.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => (x.startTime || '').startsWith(dd) && x.region === 'England' && x.type === 'manual').sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  const ok = runs.filter(x => x.status === 'completed' && x.stormHour).sort((a, b) => a.startTime.localeCompare(b.startTime)), run = ok.find(x => x.id === $('hcRun').value) || ok[0];
+  $('hcRun').replaceChildren(...ok.map(x => new Option(`${x.startTime} UTC`, x.id, false, x === run))); $('hcRun').hidden = ok.length < 2; if (!run) throw new Error(runs.length ? `Your Hourcast run for this day is ${runs[0].status}.` : 'You have no England Hourcast run starting on this day.');
+  const rec = (await C.getDoc(C.doc(db, 'users', uid, 'hourcast_runs', run.id))).data(); if (!rec?.windows?.length) throw new Error('That run has no hourly maps.');
+  const hc = await Promise.all(rec.windows.map(async w => { const r = await fetch(w.geojsonUrl); if (!r.ok) throw new Error('An hourly map could not be loaded.'); return { a: w.validFrom.toMillis() / 1000, b: w.validTo.toMillis() / 1000, g: pointGrid(await r.json()) }; }));
+  return { hc: hc.sort((x, y) => x.a - y.a), info: { start: run.startTime, end: run.endTime, inputs: rec.timingInputs, version: rec.timingVersion } };
+}
+const HN = ['Strikes only', 'Daily map, summer curve', 'Daily map, flat', 'Daily map from the 01:05 run, summer curve', 'Hourcast', 'Hourcast with its timing removed', 'Hourcast + station winds'];
+async function testHourcast() {
+  const st = (m) => $('hcOut').textContent = m; if (!D) return; for (const b of ['go', 'cmp', 'hcGo']) $(b).disabled = true;
+  try { st('Loading your Hourcast run…'); const h = await loadHourcast(D.day); D.hc = h.hc; D.hcInfo = h.info;
+    st('Loading the daily maps as points…'); D.pg = new Map(); for (const r of D.runs) D.pg.set(r.id, pointGrid(await (await fetch(`https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/${encodeURIComponent(r.path)}?alt=media`)).json()));
+    st('Scoring…'); await new Promise(r => setTimeout(r, 30));
+    const t0 = D.hc[0].a, t1 = D.hc.at(-1).b, avg = new Float32Array(NCELL); for (const w of D.hc) for (let k = 0; k < NCELL; k++) avg[k] += w.g[k] * (w.b - w.a) / (t1 - t0);
+    const slotOf = (s) => Math.floor((((s % 86400) + 86400) % 86400) / 900), dayEnd = D.t0 + 86400 + 21600, first = D.runs.find(r => r.ms / 1000 >= D.t0);
+    const daily = (run, m, curve) => { let tot = 0, n = 0; const from = run.ms / 1000, to = dayEnd; for (let s = from; s < to; s += 900) { tot += DIURNAL[slotOf(s)]; n++; } return scaled(D.pg.get(run.id), BG_K * (curve ? DIURNAL[slotOf(m)] / tot : 1 / n)); };
+    const NV = HN.length, A = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(NV), b0: new Float64Array(NV), po: new Float64Array(NV), pp: new Float64Array(NV), sp: new Float64Array(NV) })); D.lastMot = null; let iss = 0;
+    for (let b0 = 9; b0 <= 288; b0 += 3) { const T = D.t0 + b0 * 300, mot = motion(D.bins, b0); if (T < t0 || !first || T < first.ms / 1000 + 600) continue; const run = runAt(T), strike = footprint(D.bins, b0 - 3, b0), S = obsState(T); iss++;
+      LEADS.forEach((L, li) => { const m = T + L * 60 - 450; if (T + L * 60 > t1 || b0 + L / 5 > D.bins.length) return; const H = hcBg(T, L); if (!H) return;
+        const B = [null, daily(run, m, 1), daily(run, m, 0), daily(first, m, 1), H, scaled(avg, HC_K), S ? H.map((x, k) => Math.min(0.95, x * convMult(S.conv[k]))) : H];
+        const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.25), fade = Math.exp(-L / 240), a = A[li];
+        for (let k = 0; k < NCELL; k++) { const o = ob[k], e = f[k] * fade; a.n++; a.o += o; for (let v = 0; v < NV; v++) { const q = B[v] ? B[v][k] : 0, p = 1 - (1 - e) * (1 - q * (1 - fade)); a.bs[v] += (p - o) ** 2; a.b0[v] += (q - o) ** 2; a.po[v] += q * o; a.pp[v] += q * q; a.sp[v] += q; } } }); }
+    const rows = A.map((a, i) => { const c = a.o / a.n, cl = c * (1 - c) * a.n; return { L: LEADS[i], skill: [...a.bs].map(b => 1 - b / cl), alone: [...a.b0].map(b => 1 - b / cl), aloneScaled: [...a.pp].map((pp, v) => pp ? 1 - (a.o - a.po[v] ** 2 / pp) / cl : 0), ratio: [...a.sp].map(x => x / a.o) }; });
+    window.HC = { issues: iss, info: D.hcInfo, peaks: D.hc.map(w => [new Date(w.a * 1000).toISOString().slice(11, 16), Math.round(100 * w.g.reduce((m, x) => Math.max(m, x), 0)), Math.round(w.g.reduce((x, y) => x + y, 0))]), lit: D.hc.map(w => { let n = 0; const b = (w.a - D.t0) / 300; for (let i = Math.floor(b); i < b + 12; i++) n += (D.bins[i] || []).length; return n; }), firstRun: first?.id, rows };
+    $('hcOut').innerHTML = `<p>Your run from ${new Date(t0 * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${D.hc.length} hourly maps, ${iss} issue times.</p><table><thead><tr><th>Lead</th>${[0, 1, 4, 5].map(i => `<th>${HN[i]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>+${r.L}</td>${[0, 1, 4, 5].map(i => `<td>${r.skill[i].toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('useH').disabled = $('useBal').disabled = false; $('useH').checked = true; D.slots = null; draw();
+  } catch (e) { st(String(e.message || e)); }
+  for (const b of ['go', 'cmp', 'hcGo']) $(b).disabled = false;
+}
+
+// ---- balance between live data (e: moved strikes) and Hourcast (h), learned per lead, tested on the day left out.
+// Counts are kept in a 2-D histogram of (e, h) in logit space, which is all a logistic fit and a Brier score need.
+const NBIN = 64, LO = -7, HI = 5, lgt = (p) => Math.log(p / (1 - p)), sg = (x) => 1 / (1 + Math.exp(-x));
+const binOf = (p) => p <= 0.0009 ? 0 : Math.max(0, Math.min(NBIN - 1, Math.round((lgt(Math.min(0.9933, p)) - LO) / (HI - LO) * (NBIN - 1)))), xOf = (i) => LO + (HI - LO) * i / (NBIN - 1);
+const LIVE = [['Hourcast as issued', 0, 0], ['checked across England', 1, 0], ['checked locally', 2, 0], ['checked locally, with station winds', 2, 1]];
+// Live check: lightning seen in the last 2 h against what Hourcast expected for those slots. Above 1 = raise it, below 1 = lower it.
+// The prior (2% of area) keeps quiet areas near 1; limits and distances were set before scoring.
+const TR_PRIOR = 0.02, TR_MIN = 0.25, TR_MAX = 2, TR_KM = 80;
+function hcTrust(b0) {
+  D.slots ??= new Map(); const O = new Float32Array(NCELL), E = new Float32Array(NCELL); let n = 0;
+  for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slots.has(b)) D.slots.set(b, [footprint(D.bins, b - 3, b), hcBg(D.t0 + b * 300 - 900, 15)]); const [o, h] = D.slots.get(b); if (!h) continue; n++; for (let k = 0; k < NCELL; k++) { O[k] += o[k]; E[k] += h[k]; } }
+  if (!n) return null; let so = 0, se = 0; for (let k = 0; k < NCELL; k++) { so += O[k]; se += E[k]; }
+  const lim = (x) => Math.max(TR_MIN, Math.min(TR_MAX, x)), all = lim((so / n / NCELL + TR_PRIOR) / (se / n / NCELL + TR_PRIOR)), bo = gauss(O, TR_KM / KM), be = gauss(E, TR_KM / KM), loc = new Float32Array(NCELL);
+  for (let k = 0; k < NCELL; k++) loc[k] = lim((bo[k] / n + TR_PRIOR) / (be[k] / n + TR_PRIOR)); return { all, loc };
+}
+function balHist() {   // [option][lead] -> {n, o}
+  const H = LIVE.map(() => LEADS.map(() => ({ n: new Float64Array(NBIN * NBIN), o: new Float64Array(NBIN * NBIN) }))); D.lastMot = null; D.slots = null; const t0 = D.hc[0].a, t1 = D.hc.at(-1).b; D.trustLog = [];
+  for (let b0 = 9; b0 <= 288; b0 += 3) { const T = D.t0 + b0 * 300, mot = motion(D.bins, b0); if (T < t0) continue;
+    const strike = footprint(D.bins, b0 - 3, b0), S = obsState(T), tr = hcTrust(b0); D.trustLog.push([hhmm(T), tr ? +tr.all.toFixed(2) : null]);
+    LEADS.forEach((L, li) => { if (T + L * 60 > t1 || b0 + L / 5 > D.bins.length) return; const hc = hcBg(T, L); if (!hc) return; const ob = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), f = spreadField(strike, mot, L, 0.45);
+      LIVE.forEach((c, ci) => { const h = H[ci][li]; for (let k = 0; k < NCELL; k++) { let x = hc[k]; if (tr) x *= c[1] === 1 ? tr.all : c[1] === 2 ? tr.loc[k] : 1; if (c[2] && S) x *= convMult(S.conv[k]); const q = binOf(f[k]) * NBIN + binOf(Math.min(0.95, x)); h.n[q]++; if (ob[k]) h.o[q]++; } }); }); }
+  return H;
+}
+function fitLogit(hs, use, part = 0) {   // part: 0 all, 1 strikes nearby (e > 0), 2 none yet   // use: [e?, h?]; Newton steps with a whisper of ridge; slopes kept at 0 or above
+  let on = use.slice(), w = [-3, 0.5, 0.5];
+  for (let pass = 0; pass < 3; pass++) { w = [-3, on[0] ? 0.5 : 0, on[1] ? 0.5 : 0];
+    for (let it = 0; it < 40; it++) { const g = [0, 0, 0], A = [[1e-6, 0, 0], [0, 1e-3, 0], [0, 0, 1e-3]];
+      for (const h of hs) for (let q = part === 1 ? NBIN : 0; q < (part === 2 ? NBIN : NBIN * NBIN); q++) { const n = h.n[q]; if (!n) continue; const x = [1, on[0] ? xOf((q / NBIN) | 0) : 0, on[1] ? xOf(q % NBIN) : 0], p = sg(w[0] + w[1] * x[1] + w[2] * x[2]), r = h.o[q] - n * p, v = n * p * (1 - p); for (let i = 0; i < 3; i++) { g[i] += r * x[i]; for (let j = 0; j < 3; j++) A[i][j] += v * x[i] * x[j]; } }
+      const M = A.map((r, i) => [...r, g[i]]); for (let i = 0; i < 3; i++) { const pv = M[i][i] || 1e-9; for (let j = i; j < 4; j++) M[i][j] /= pv; for (let r = 0; r < 3; r++) if (r !== i) { const m = M[r][i]; for (let j = i; j < 4; j++) M[r][j] -= m * M[i][j]; } }
+      const d = M.map(r => r[3]); let sc = 1; while (Math.max(...d.map(Math.abs)) * sc > 1.5) sc /= 2; w = w.map((x, i) => x + sc * d[i]); if (Math.max(...d.map(Math.abs)) < 1e-6) break; }
+    if (w[1] < 0) on[0] = 0; else if (w[2] < 0) on[1] = 0; else break; }
+  return w;
+}
+function brier(h, pf) { let s = 0, n = 0, o = 0; for (let q = 0; q < NBIN * NBIN; q++) if (h.n[q]) { const p = pf((q / NBIN) | 0, q % NBIN); s += h.o[q] * (1 - p) ** 2 + (h.n[q] - h.o[q]) * p * p; n += h.n[q]; o += h.o[q]; } return { s, n, o }; }
+const pOf = (i) => i ? sg(xOf(i)) : 0, ruleOld = (L) => (i, j) => { const f = Math.exp(-L / 240); return 1 - (1 - pOf(i) * f) * (1 - pOf(j) * (1 - f)); }, ruleNew = (w) => (i, j) => sg(w[0] + w[1] * xOf(i) + w[2] * xOf(j)),
+  fitTwo = (hs) => ({ near: fitLogit(hs, [1, 1], 1), none: fitLogit(hs, [0, 1], 2) }),
+  ruleTwo = (w) => { const a = ruleNew(w.near), b = ruleNew(w.none); return (i, j) => i ? Math.max(a(i, j), b(i, j)) : b(i, j); };   // never lower beside a storm than with no storm at all
+// Learned on 26 May, 26 June and 27 August 2026 together: [strikes nearby: base, live, Hourcast], [none yet: base, Hourcast]
+const BALANCE = { 15: [[0.336, 0.886, 0.151], [-3.562, 0.729]], 30: [[0.474, 0.85, 0.209], [-2.957, 0.826]], 45: [[0.618, 0.792, 0.283], [-2.559, 0.885]], 60: [[0.756, 0.763, 0.342], [-2.2, 0.945]],
+  90: [[0.804, 0.653, 0.449], [-1.218, 1.086]], 120: [[0.859, 0.586, 0.539], [-0.85, 1.096]], 150: [[0.88, 0.55, 0.588], [-0.468, 1.148]], 180: [[0.698, 0.478, 0.614], [-0.163, 1.195]] };
+function balanced(b0, L, strike, mot) {
+  const T = D.t0 + b0 * 300, hc = hcBg(T, L), tr = hcTrust(b0); if (!hc) return null; const [a, z] = BALANCE[L], f = spreadField(strike, mot, L, 0.45), P = new Float32Array(NCELL), x = (p) => lgt(Math.max(0.00091, Math.min(0.9933, p)));
+  for (let k = 0; k < NCELL; k++) { const h = x(Math.min(0.95, hc[k] * (tr ? tr.all : 1))), n = sg(z[0] + z[1] * h); P[k] = f[k] > 0.0009 ? Math.max(n, sg(a[0] + a[1] * x(f[k]) + a[2] * h)) : n; }
+  return { P, trust: tr ? tr.all : 1 };
+}
+async function findBalance() {
+  const keep = D, st = (m) => $('balOut').textContent = m, all = []; for (const b of ['go', 'cmp', 'hcGo', 'balGo']) $(b).disabled = true;
+  try { for (const day of CMP_DAYS) { await loadBase(day, st); st('Loading your Hourcast run for ' + day + '…'); $('hcRun').replaceChildren(); const h = await loadHourcast(day); D.hc = h.hc; D.hcInfo = h.info;
+      st('Counting ' + day + '…'); await new Promise(r => setTimeout(r, 30));
+      all.push({ day, info: h.info, H: balHist(), trust: D.trustLog }); }
+    st('Learning…'); const res = LIVE.map((c, ci) => LEADS.map((L, li) => { const hs = all.map(a => a.H[ci][li]);
+      const per = hs.map((h, k) => { const tr = hs.filter((_, i) => i !== k), sk = (pf) => { const b = brier(h, pf), m = b.o / b.n; return 1 - b.s / (m * (1 - m) * b.n); }; return { live: sk(ruleNew(fitLogit(tr, [1, 0]))), hour: sk(ruleNew(fitLogit(tr, [0, 1]))), both: sk(ruleTwo(fitTwo(tr))), old: sk(ruleOld(L)) }; });
+      return { L, per, w: fitTwo(hs) }; }));
+    window.BAL = { days: all.map(a => [a.day, a.info.start]), trust: all.map(a => a.trust), res, H: all.map(a => a.H) };
+    const avg = (r, k) => r.per.reduce((s, x) => s + x[k], 0) / r.per.length;
+    $('balOut').innerHTML = `<p>Average of the three left-out days, with Hourcast ${LIVE[1][0]} against the last 2 hours of strikes.</p><table><thead><tr><th>Lead</th><th>Live only</th><th>Hourcast only</th><th>Fixed blend</th><th>Learned blend</th></tr></thead><tbody>${res[1].map(r => `<tr><td>+${r.L}</td>${['live', 'hour', 'old', 'both'].map(k => `<td>${avg(r, k).toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  } catch (e) { st('Could not finish: ' + (e.message || e)); }
+  D = keep; $('hcRun').replaceChildren(); $('hcRun').hidden = true; for (const b of ['go', 'cmp', 'hcGo', 'balGo']) $(b).disabled = false; draw();
+}
+
+async function loadBase(day, st) {
+  $('useH').checked = false; $('useH').disabled = $('useBal').disabled = true;
+  st('Loading strikes for ' + day + '…');
+  const t0 = Date.parse(day + 'T00:00:00Z') / 1000, prev = new Date((t0 - 86400) * 1000).toISOString().slice(0, 10);
+  const [a, b] = await Promise.all([getDay(prev), getDay(day)]);   // each archive file runs 06:00 to 06:00 UTC
+  const NB = 288 + 36, bins = Array.from({ length: NB }, () => []); let n = 0; const pts = [];
+  for (const p of a.concat(b)) { const bi = Math.floor((p.t - t0) / 300); if (bi < 0 || bi >= NB) continue; const k = cellOf(p.lat, p.lon); if (k < 0) continue; bins[bi].push(k); pts.push([p.t, p.lat, p.lon]); n++; }
+  D = { day, t0, bins, pts, issues: [], n, radar: new Map(), obs: null };
+  st('Loading the HOCO daily runs…');
+  D.runs = await listRuns((t0 - 12 * 3600) * 1000, (t0 + 86400) * 1000); D.bg = new Map();
+  for (const r of D.runs) { try { D.bg.set(r.id, await rasterRun(r)); } catch (e) { } }
+  D.runs = D.runs.filter(r => D.bg.has(r.id));
+  st('Loading station reports…'); try { D.obs = await loadObs(day); } catch (e) { D.obsErr = String(e.message || e); }
+}
+async function compare() {
+  $('go').disabled = $('cmp').disabled = true; const keep = D, out = [], st = (m) => $('cmpOut').textContent = m;
+  try { for (const day of CMP_DAYS) { await loadBase(day, st); if (!D.obs) throw new Error('No station data for ' + day + ': ' + D.obsErr); st('Scoring ' + day + '…'); await new Promise(r => setTimeout(r, 30)); out.push(evalFixed()); }
+    window.CMP = out;
+    $('cmpOut').innerHTML = out.map(d => `<h2>${d.day}</h2><table><thead><tr><th>Lead</th>${[0, 1, 2, 4].map(i => VN[i]).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr><td>+${r.L}</td>${[0, 1, 2, 4].map(i => r.skill[i]).map(v => `<td>${v.toFixed(3)}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('');
+  } catch (e) { st('Could not finish: ' + (e.message || e)); }
+  D = keep; $('go').disabled = $('cmp').disabled = false; draw();
+}
+
+async function getDay(day) { const r = await fetch(`https://ukwx.duckdns.org/lightning/archive/europe/${day}.json`); if (!r.ok) throw new Error('No strike archive for ' + day); return (await r.json()).points || []; }
+async function run() {
+  const day = $('day').value; if (!day) return;
+  $('go').disabled = $('cmp').disabled = true; const st = (m) => $('status').textContent = m;
+  try {
+    await loadBase(day, st); const { t0, n } = D;
+    const frames = []; for (let b0 = 9; b0 <= 288; b0 += 3) frames.push((t0 + b0 * 300 - 300) * 1000);
+    frames.unshift((t0 + 6 * 300 - 300) * 1000);
+    D.radar = await loadRadar(frames, (i, m) => st(`Loading radar frames ${i} of ${m}…`));
+    st(`Scoring ${n.toLocaleString()} strikes, ${D.radar.size} radar frames, ${D.bg.size} HOCO runs…`);
+    await new Promise(r => setTimeout(r, 30));
+    score();
+    const t = $('t'); t.max = D.issues.length - 1;
+    const busiest = D.issues.reduce((m, x, i, A) => x.now > A[m].now ? i : m, 0); t.value = busiest; sel.ti = busiest;
+    const rOk = [...D.radar.values()].filter(Boolean).length;
+    st(`${day}: ${n.toLocaleString()} strikes, ${rOk} radar frames, ${D.bg.size} HOCO runs, ${D.issues.length} issue times scored.`);
+    draw();
+  } catch (e) { st(String(e.message || e)); }
+  $('go').disabled = $('cmp').disabled = false;
+}
+const radarAt = (b0) => ({ now: D.radar.get((D.t0 + b0 * 300 - 300) * 1000), prev: D.radar.get((D.t0 + (b0 - 3) * 300 - 300) * 1000) });
+// the four set-ups compared: [use radar, use background]
+const SETUPS = [[0, 0], [1, 0], [0, 1], [1, 1]], SNAME = ['Strikes only', '+ Radar', '+ Background', 'Both'];
+function combos(setup) { const out = []; for (let ti = 0; ti < TAUS.length; ti++) for (let si = 0; si < SPREADS.length; si++) for (let ri = 0; ri < (setup[0] ? RWS.length : 1); ri++) out.push({ tau: TAUS[ti], spread: SPREADS[si], rw: setup[0] ? RWS[ri] : 0, bg: setup[1] }); return out; }
+function score() {
+  const ALL = SETUPS.map(s => combos(s)), flat = ALL.flat(), C = flat.length;
+  const acc = LEADS.map(() => ({ n: 0, o: 0, bs: new Float64Array(C), fc: new Float64Array(C), ok: new Float64Array(C), hit: new Float64Array(C), obsN: 0 }));
+  for (let b0 = 9; b0 <= 288; b0 += 3) {
+    const nowN = D.bins.slice(b0 - 3, b0).reduce((s, x) => s + x.length, 0);
+    let later = 0; for (let b = b0; b < b0 + 36 && b < D.bins.length; b++) later += D.bins[b].length;
+    D.issues.push({ b0, now: nowN });
+    if (!nowN && !later) continue;
+    const T = D.t0 + b0 * 300, strike = footprint(D.bins, b0 - 3, b0), mot = motion(D.bins, b0), R = radarAt(b0), rW = radarWeight(R.now, R.prev);
+    const srcs = new Map(); const srcFor = (rw) => { if (!srcs.has(rw)) { const s = Float32Array.from(strike); if (rw) for (let k = 0; k < NCELL; k++) s[k] = Math.max(s[k], rw * rW[k]); srcs.set(rw, s); } return srcs.get(rw); };
+    LEADS.forEach((L, li) => {
+      if (b0 + L / 5 > D.bins.length) return;
+      const obs = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5), A = acc[li], B = background(T, L);
+      for (let k = 0; k < NCELL; k++) { A.n++; if (obs[k]) { A.o++; A.obsN++; } }
+      const fields = new Map();
+      flat.forEach((c, ci) => {
+        const key = c.spread + '|' + c.rw; if (!fields.has(key)) fields.set(key, spreadField(srcFor(c.rw), mot, L, c.spread));
+        const f = fields.get(key), fade = Math.exp(-L / c.tau), useB = c.bg && B;
+        let bs = 0, fc = 0, ok = 0, hit = 0;
+        for (let k = 0; k < NCELL; k++) { const e = f[k] * fade, p = useB ? 1 - (1 - e) * (1 - B[k] * (1 - fade)) : e, o = obs[k];
+          if (!p && !o) continue; const d = p - o; bs += d * d; if (p >= 0.3) { fc++; if (o) { ok++; hit++; } } }
+        A.bs[ci] += bs; A.fc[ci] += fc; A.ok[ci] += ok; A.hit[ci] += hit;
+      });
+    });
+  }
+  const clim = acc.map(a => { const c = a.o / a.n; return c * (1 - c) * a.n; });
+  let off = 0; D.best = SETUPS.map((s, si) => { const cs = ALL[si]; let bi = 0, bv = -1e9;
+    cs.forEach((c, j) => { let v = 0; acc.forEach((a, li) => v += 1 - a.bs[off + j] / clim[li]); if (v > bv) { bv = v; bi = j; } });
+    const r = { ...cs[bi], idx: off + bi }; off += cs.length; return r; });
+  const b = D.best[3]; sel.tau = b.tau; sel.spread = b.spread; sel.rw = b.rw || 0.35; $('tau').value = sel.tau; $('spread').value = sel.spread; $('rw').value = sel.rw;
+  D.rows = LEADS.map((L, li) => ({ L, skill: D.best.map(x => 1 - acc[li].bs[x.idx] / clim[li]), hit: acc[li].obsN ? acc[li].hit[b.idx] / acc[li].obsN : 0, prec: acc[li].fc[b.idx] ? acc[li].ok[b.idx] / acc[li].fc[b.idx] : 0,
+    hit0: acc[li].obsN ? acc[li].hit[D.best[0].idx] / acc[li].obsN : 0, prec0: acc[li].fc[D.best[0].idx] ? acc[li].ok[D.best[0].idx] / acc[li].fc[D.best[0].idx] : 0 }));
+  window.LAB = D;
+  const f2 = (v) => v.toFixed(2), pc = (v) => Math.round(v * 100) + '%', cls = ['p', 'r', 'b', ''];
+  const bar = (v, c) => `<div class="bar ${c}" style="width:${Math.max(0, Math.min(1, v)) * 100}%"></div>`;
+  $('scores').innerHTML = `<table><thead><tr><th>Lead</th>${SNAME.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${D.rows.map(r =>
+    `<tr><td>+${r.L}</td>${r.skill.map((v, i) => `<td>${f2(v)}${bar(v, cls[i])}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <p class="muted">Best settings for "Both": lifetime ${b.tau} min, widening ${Math.round(b.spread * 100)}%, radar weight ${b.rw}.</p>
+    <h2>Caught vs false alarms (≥30%)</h2>
+    <table><thead><tr><th>Lead</th><th>Caught: both / strikes only</th><th>≥30% areas that got it</th></tr></thead><tbody>${D.rows.map(r =>
+    `<tr><td>+${r.L}</td><td>${pc(r.hit)} / ${pc(r.hit0)}</td><td>${pc(r.prec)} / ${pc(r.prec0)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// ---- map
+const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-6.2, 49.9], [2.0, 55.9]] });
+const cv = document.createElement('canvas'); cv.width = NC; cv.height = NR;
+const cr = document.createElement('canvas'); cr.width = NC; cr.height = NR;
+const LUT = new Uint8ClampedArray(101 * 4); for (let p = 0; p <= 100; p++) { let c = null; for (const [m, f] of BANDS) if (p >= m) c = f; if (c) LUT.set([parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), 200], p * 4); }
+$('key').innerHTML = BANDS.map(([, f]) => `<span style="background:${f}"></span>`).join('');
+$('leads').innerHTML = LEADS.map(L => `<button data-l="${L}" aria-pressed="${L === sel.lead}">+${L >= 60 && L % 60 === 0 ? L / 60 + ' h' : L + ' min'}</button>`).join('');
+$('tau').innerHTML = TAUS.map(t => `<option value="${t}">${t} min</option>`).join('');
+$('spread').innerHTML = SPREADS.map(k => `<option value="${k}">${Math.round(k * 100)}%</option>`).join('');
+$('rw').innerHTML = RWS.map(k => `<option value="${k}">${k}</option>`).join('');
+$('tau').value = sel.tau; $('spread').value = sel.spread; $('rw').value = sel.rw;
+const coords = [[W, NORTH], [EAST, NORTH], [EAST, SOUTH], [W, SOUTH]];
+map.on('load', () => {
+  map.addSource('rc', { type: 'canvas', canvas: cr, coordinates: coords, animate: false });
+  map.addLayer({ id: 'rc', type: 'raster', source: 'rc', paint: { 'raster-opacity': 0.9, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } });
+  map.addSource('nc', { type: 'canvas', canvas: cv, coordinates: coords, animate: false });
+  map.addLayer({ id: 'nc', type: 'raster', source: 'nc', paint: { 'raster-opacity': 0.8, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } });
+  map.addSource('st', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'now', type: 'circle', source: 'st', filter: ['==', ['get', 'k'], 'now'], paint: { 'circle-radius': 2.2, 'circle-color': '#8a98a5' } });
+  map.addLayer({ id: 'act', type: 'circle', source: 'st', filter: ['==', ['get', 'k'], 'act'], paint: { 'circle-radius': 2.6, 'circle-color': '#111', 'circle-stroke-color': '#fff', 'circle-stroke-width': 0.8 } });
+  run();
+});
+const hhmm = (s) => new Date(s * 1000).toISOString().slice(11, 16);
+const paint = (id) => { const s = map.getSource(id); s.play(); map.triggerRepaint(); requestAnimationFrame(() => s.pause()); };
+function draw() {
+  if (!D || !map.getSource('nc')) return;
+  const it = D.issues[sel.ti]; if (!it) return;
+  const b0 = it.b0, L = sel.lead, T = D.t0 + b0 * 300, useR = $('useR').checked, useB = $('useB').checked;
+  $('tLabel').textContent = hhmm(T) + ' UTC'; $('tInfo').textContent = `${it.now} strikes in the last 15 min`;
+  $('leadInfo').textContent = `Chance of lightning within 10 km between ${hhmm(T + (L - 15) * 60)} and ${hhmm(T + L * 60)}`;
+  const strike = footprint(D.bins, b0 - 3, b0), mot = motion(D.bins, b0), R = radarAt(b0), rW = radarWeight(R.now, R.prev);
+  const src = Float32Array.from(strike); if (useR) for (let k = 0; k < NCELL; k++) src[k] = Math.max(src[k], sel.rw * rW[k]);
+  const f = spreadField(src, mot, L, sel.spread), fade = Math.exp(-L / sel.tau), B = useB ? background(T, L) : null, OS = useB && $('useO').checked ? obsState(T) : null;
+  if (B && OS) for (let k = 0; k < NCELL; k++) B[k] = Math.min(0.95, B[k] * obsMult(OS.d[k]));
+  const P = new Float32Array(NCELL); for (let k = 0; k < NCELL; k++) { const e = f[k] * fade; P[k] = B ? 1 - (1 - e) * (1 - B[k] * (1 - fade)) : e; }
+  const bal = useB && D.hc && $('useH').checked && $('useBal').checked ? balanced(b0, L, strike, mot) : null; if (bal) P.set(bal.P);
+  const g = cv.getContext('2d'), img = g.createImageData(NC, NR);
+  for (let k = 0; k < NCELL; k++) { const p = Math.min(100, Math.round(P[k] * 100)); img.data.set(LUT.subarray(p * 4, p * 4 + 4), k * 4); }
+  g.putImageData(img, 0, 0); paint('nc');
+  const g2 = cr.getContext('2d'), im2 = g2.createImageData(NC, NR);
+  if ($('showR').checked && R.now) for (let k = 0; k < NCELL; k++) { const z = R.now[k]; if (z >= 38) im2.data.set([47, 111, 214, Math.min(255, 90 + (z - 38) * 12)], k * 4); }
+  g2.putImageData(im2, 0, 0); paint('rc');
+  const a0 = T + (L - 15) * 60, a1 = T + L * 60, n0 = T - 900;
+  const feats = []; for (const [t, la, lo] of D.pts) { const k = (t >= a0 && t < a1) ? 'act' : (t >= n0 && t < T) ? 'now' : null; if (k) feats.push({ type: 'Feature', properties: { k }, geometry: { type: 'Point', coordinates: [lo, la] } }); }
+  map.getSource('st').setData({ type: 'FeatureCollection', features: feats });
+  const obs = footprint(D.bins, b0 + L / 5 - 3, b0 + L / 5); let on = 0, hit = 0, fc = 0, ok = 0;
+  for (let k = 0; k < NCELL; k++) { const p = P[k]; if (obs[k]) { on++; if (p >= 0.3) hit++; } if (p >= 0.3) { fc++; if (obs[k]) ok++; } }
+  const spd = Math.hypot(mot.g[0], mot.g[1]) * KM * 4, dir = (Math.atan2(mot.g[0], -mot.g[1]) * 180 / Math.PI + 360) % 360;
+  const run = runAt(T);
+  $('frame').innerHTML = (bal ? `Learned balance. Hourcast ${bal.trust > 1.05 ? 'raised' : bal.trust < 0.95 ? 'lowered' : 'left as is'} (×${bal.trust.toFixed(2)}) after checking the last 2 hours.<br>` : '') + `Storms moving at about ${Math.round(spd)} km/h towards ${Math.round(dir)}°. Background: ${useB && D.hc && $('useH').checked ? 'your Hourcast run' : run ? 'HOCO run of ' + new Date(run.ms).toISOString().slice(5, 16).replace('T', ' ') + ' UTC' : 'none'}.${OS ? ` ${OS.n} stations, storm fuel on average ${OS.mean >= 0 ? 'above' : 'below'} forecast.` : ''}<br>` +
+    (on ? `${Math.round(hit / on * 100)}% of the lightning area fell inside the ≥30% zone. ` : 'No lightning in this slot. ') + (fc ? `${Math.round(ok / fc * 100)}% of the ≥30% zone got lightning.` : '');
+}
+$('go').onclick = run; $('cmp').onclick = compare; $('hcGo').onclick = testHourcast; $('balGo').onclick = findBalance; $('hcRun').onchange = testHourcast;
+$('t').oninput = (e) => { sel.ti = +e.target.value; draw(); };
+$('leads').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; sel.lead = +b.dataset.l; for (const x of $('leads').children) x.setAttribute('aria-pressed', x === b); draw(); };
+for (const id of ['tau', 'spread', 'rw']) $(id).onchange = (e) => { sel[id] = +e.target.value; draw(); };
+for (const id of ['useR', 'useB', 'useO', 'showR', 'useH', 'useBal']) $(id).onchange = draw;
+}
+</script>
+</body>
+</html>

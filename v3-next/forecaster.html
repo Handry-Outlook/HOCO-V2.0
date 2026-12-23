@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Forecast Desk · HOCO</title>
+<link rel="icon" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+<script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="forecaster.css?v=7">
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body class="fd-body">
+
+<header class="fd-top">
+  <a class="fd-brand" href="home.html" title="HOCO home"><img src="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png" alt=""><span><b>Forecast Desk</b><small>Manual HOCO · Great Britain</small></span></a>
+  <span class="fd-status" id="fdStatus" role="status" aria-live="polite"></span>
+  <span class="fd-user hidden" id="fdUser"><span id="fdEmail"></span><button class="btn sm" id="fdSignOut">Sign out</button></span>
+</header>
+
+<section class="fd-login card hidden" id="fdLogin" aria-labelledby="fdLoginTitle">
+  <h1 id="fdLoginTitle">Forecaster sign-in</h1>
+  <p class="muted">Use your forecaster account (the same one as the old outlook tool).</p>
+  <form id="fdLoginForm">
+    <label class="fd-field"><span>Email</span><input type="email" id="fdLoginEmail" autocomplete="username" required></label>
+    <label class="fd-field"><span>Password</span><input type="password" id="fdLoginPass" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p class="fd-err" id="fdLoginErr" role="alert"></p>
+  </form>
+</section>
+
+<main class="fd hidden" id="fdMain">
+  <!-- Outlook list -->
+  <aside class="fd-list" aria-label="Outlooks">
+    <div class="fd-list-head">
+      <button class="btn primary" id="fdNew">+ New outlook</button>
+      <label class="btn" title="Import KML files drawn in Google Earth">KML<input type="file" id="fdKml" accept=".kml,application/vnd.google-earth.kml+xml" multiple hidden></label>
+    </div>
+    <div class="seg fd-filter" role="group" aria-label="Show">
+      <button data-filter="all" aria-pressed="true">All</button><button data-filter="draft" aria-pressed="false">Drafts</button><button data-filter="live" aria-pressed="false">Published</button>
+    </div>
+    <div class="fd-items" id="fdItems"></div>
+  </aside>
+
+  <!-- Map + drawing tools -->
+  <section class="fd-mapwrap">
+    <div id="fdMap" aria-label="Outlook drawing map"></div>
+    <div class="fd-tools card" role="toolbar" aria-label="Drawing tools">
+      <div class="fd-cats" id="fdCats"></div>
+      <span class="fd-sep"></span>
+      <button class="fd-tool" data-tool="polygon" title="Draw a shape point by point (P)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 18 7 5l10 2 3 10-9 3z"/></svg><span>Shape</span></button>
+      <button class="fd-tool" data-tool="freehand" title="Freehand: hold and drag to draw (F)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 15c2-6 5-9 8-7s-1 7 2 8 4-4 6-6"/></svg><span>Freehand</span></button>
+      <button class="fd-tool" data-tool="edit" title="Select and edit points (E); double-click a shape to move its points"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 3 14 8-6 1.5L10 19z"/></svg><span>Edit</span></button>
+      <button class="fd-tool" id="fdDelete" title="Delete the selected shape (Delete)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg><span>Delete</span></button>
+      <span class="fd-sep"></span>
+      <button class="fd-tool" id="fdUndo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Undo</span></button>
+      <button class="fd-tool" id="fdRedo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg><span>Redo</span></button>
+      <button class="fd-tool" id="fdTidy" title="Tidy: smooth the outlines, merge overlapping shapes of the same category, and make each category wrap the higher ones (T)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/></svg><span>Tidy</span></button>
+    </div>
+    <div class="fd-layers card" id="fdLayers">
+      <span class="kicker">Map layers</span>
+      <div class="fd-row"><small>HOCO as</small><span class="seg fd-gstyle" role="group" aria-label="How HOCO is drawn"><button data-gstyle="lines" aria-pressed="true" title="Category outlines (5/15/30/45/60%) over your shapes, easy to trace">Lines</button><button data-gstyle="fill" aria-pressed="false" title="HOCO's own coloured bands under your shapes">Bands</button></span></div>
+      <label class="fd-row" title="How strongly the HOCO guidance shows"><small>HOCO opacity</small><input type="range" id="fdGuideOp" min="0.15" max="0.9" step="0.05" value="0.6"></label>
+      <label class="fd-row"><span>Previous version outline</span><input type="checkbox" class="switch" id="fdPrevOn" checked></label>
+      <label class="fd-row"><span>Lightning in the valid period</span><input type="checkbox" class="switch" id="fdStrikesOn"></label>
+      <small class="muted" id="fdStrikesInfo"></small>
+    </div>
+    <button class="btn fd-laybtn" id="fdLayBtn" type="button" aria-expanded="false" aria-controls="fdLayers">Layers</button>
+    <div class="fd-key card" id="fdKey"></div>
+    <div class="fd-hint card hidden" id="fdHint"></div>
+  </section>
+
+  <!-- Editor -->
+  <aside class="fd-edit" aria-label="Outlook details">
+    <div class="fd-mode" id="fdMode"></div>
+
+    <section class="fd-sec">
+      <h2>Validity <small class="muted">UK time</small></h2>
+      <div class="fd-presets">
+        <label class="fd-field"><span>Outlook day</span><input type="date" id="fdDay"></label>
+        <div class="seg" role="group" aria-label="Window">
+          <button data-win="06" aria-pressed="true" title="06:00 to 05:59 next day">06–06</button><button data-win="12" aria-pressed="false" title="12:00 to 11:59 next day">12–12</button><button data-win="custom" aria-pressed="false">Custom</button>
+        </div>
+      </div>
+      <div class="fd-stack">
+        <label class="fd-field fd-inline"><span>From</span><input type="datetime-local" id="fdFrom"></label>
+        <label class="fd-field fd-inline"><span>To</span><input type="datetime-local" id="fdTo"></label>
+      </div>
+    </section>
+
+    <section class="fd-sec" id="fdHocoSec">
+      <h2>HOCO guidance
+        <span class="seg fd-guide" role="group" aria-label="HOCO product shown under the drawing"><button data-guide="off" aria-pressed="true">Off</button><button data-guide="automated" aria-pressed="false">Trad</button><button data-guide="ai" aria-pressed="false">AI</button></span>
+      </h2>
+      <div class="fd-hoco hidden" id="fdHocoBody">
+        <div class="fd-runhead"><small class="muted" id="fdRunsTitle"></small>
+          <span class="fd-picks"><button data-pick="latest" title="Only the newest run">Latest</button><button data-pick="all" title="Every run: an ensemble">All</button><button data-pick="none">None</button></span></div>
+        <div class="fd-runs" id="fdRuns" role="group" aria-label="HOCO runs for this outlook day"></div>
+        <div class="fd-blend hidden" id="fdBlendRow"><small class="muted">Ensemble of the ticked runs</small>
+          <div class="seg" role="group" aria-label="How runs are combined"><button data-blend="mean" aria-pressed="true" title="Average chance across the ticked runs">Mean</button><button data-blend="max" aria-pressed="false" title="Highest chance in any ticked run">Highest</button></div></div>
+        <small class="fd-guideinfo" id="fdGuideInfo"></small>
+        <button class="btn" id="fdFromHoco">Use what's shown as a draft</button>
+        <small class="muted fd-note">5% → Low, 15% → Slight, 30% → Enhanced, 45% → Moderate, 60% → High. Then Tidy to smooth.</small>
+      </div>
+    </section>
+    <section class="fd-sec">
+      <h2>Discussion <small class="muted" id="fdWords">0 words</small></h2>
+      <div class="fd-chips" id="fdSections"></div>
+      <textarea id="fdText" rows="12" placeholder="What's expected, where, when, and how confident you are…"></textarea>
+    </section>
+
+    <section class="fd-sec hidden" id="fdUpdateSec">
+      <h2>What changed <small class="muted">in this update</small></h2>
+      <input type="text" id="fdChange" maxlength="200" placeholder="e.g. Enhanced extended north into the Midlands; timing brought forward">
+      <small class="muted">Added to the top of the discussion as “UPDATE …”, so readers see it first.</small>
+    </section>
+
+    <section class="fd-sec">
+      <h2>Before publishing</h2>
+      <ul class="fd-checks" id="fdChecks"></ul>
+    </section>
+
+    <section class="fd-sec fd-more">
+      <h2>More</h2>
+      <div class="fd-two">
+        <button class="btn" id="fdPreview" title="Open this outlook in HOCO exactly as readers will see it (with radar and strikes)">Preview in HOCO</button>
+        <button class="btn" id="fdPoster">Poster</button>
+      </div>
+      <button class="btn" id="fdCorrect" title="Fix a typo or small mistake without issuing a new version">Correct in place</button>
+      <label class="fd-row"><span>Save a poster with each publish</span><input type="checkbox" class="switch" id="fdPosterOnPublish" checked></label>
+      <button class="btn fd-danger" id="fdDeleteDraft">Delete draft</button>
+    </section>
+    <div class="fd-actions">
+      <button class="btn primary big" id="fdPublish">Publish</button>
+      <button class="btn" id="fdSaveDraft">Save draft</button>
+    </div>
+  </aside>
+</main>
+
+<!-- phones: one panel at a time -->
+<nav class="fd-tabs hidden" id="fdTabs" aria-label="Forecast Desk">
+  <button data-tab="list" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Outlooks</button>
+  <button data-tab="map" aria-pressed="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>Draw</button>
+  <button data-tab="edit" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h7"/></svg>Details &amp; publish</button>
+</nav>
+<div class="fd-toast hidden" id="fdToast" role="status"></div>
+<script>
+  // Phones: tabs for the list, the map and the details. Picking an outlook (or "New outlook") goes to the map.
+  (() => {
+    const $ = (id) => document.getElementById(id), body = document.body;
+    const setTab = (t) => { body.dataset.fdtab = t; $('fdTabs').querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === t)));
+      if (t === 'map') setTimeout(() => dispatchEvent(new Event('resize')), 30); };
+    setTab('map');
+    $('fdTabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); };
+    $('fdItems').addEventListener('click', (e) => { if (e.target.closest('[data-id]')) setTimeout(() => setTab('map'), 0); });
+    $('fdNew').addEventListener('click', () => setTimeout(() => setTab('map'), 0));
+    $('fdLayBtn').onclick = () => { const open = body.classList.toggle('fd-lay-open'); $('fdLayBtn').setAttribute('aria-expanded', String(open)); };
+    // the tab bar shows with the desk (after sign-in); remember this device as a forecaster's, for the site's small Desk link
+    new MutationObserver(() => { const on = !$('fdMain').classList.contains('hidden'); $('fdTabs').classList.toggle('hidden', !on);
+      try { if (on) localStorage.setItem('hocoDesk', '1'); } catch (e) { } }).observe($('fdMain'), { attributes: true, attributeFilter: ['class'] });
+    $('fdSignOut').addEventListener('click', () => { try { localStorage.removeItem('hocoDesk'); } catch (e) { } });
+  })();
+</script>
+<script type="module" src="forecaster.js?v=31"></script>
+</body>
+</html>

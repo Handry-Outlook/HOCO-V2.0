@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Forecaster outlooks · HOCO</title>
+<meta name="robots" content="noindex">
+<script>
+  // The outlook archive is now part of the HOCO archive (forecaster, automatic and AI).
+  const q = new URLSearchParams(location.search), u = new URL('archive.html', location.href);
+  u.searchParams.set('product', 'manual'); if (q.get('day')) u.searchParams.set('day', q.get('day'));
+  location.replace(u.href);
+</script>
+<meta http-equiv="refresh" content="0; url=archive.html?product=manual">
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body><p>Opening the archive… <a href="archive.html?product=manual">Continue</a></p></body>
+</html>

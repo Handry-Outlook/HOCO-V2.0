@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en-GB" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Archive · HOCO</title>
+<meta name="description" content="Every HOCO thunderstorm forecast: the forecaster's outlooks, the automatic forecast and AI HOCO, with maps, lightning, radar and how each one verified.">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
+<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="outlooks.css?v=9">
+<link rel="stylesheet" href="site.css?v=6">
+<link rel="stylesheet" href="archive.css?v=11">
+<meta name="theme-color" content="#1a2a44">
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body class="oa-body site-body" data-mode="archive">
+<nav class="site" data-page="archive" aria-label="Main"></nav>
+<script src="site.js?v=7"></script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 0v14m6-12v14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m4 17 5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="15.5" cy="9" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 3 5.5 13.4h5.6L10.3 21l8.2-11h-5.7z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="pband">
+  <div class="wrap">
+    <div class="kick">Archive</div>
+    <h1 id="pTitle">Past thunderstorm forecasts</h1>
+    <p id="pText">Every forecast HOCO has issued. Open a day for its map with the lightning and radar that followed, and how it verified.</p>
+    <div class="bar">
+      <div class="ppills" role="group" aria-label="Forecast" id="prods">
+        <button class="ppill" data-p="manual" aria-pressed="false">Forecaster</button>
+        <button class="ppill" data-p="traditional" aria-pressed="false">Automatic</button>
+        <button class="ppill" data-p="ai" aria-pressed="false">AI HOCO</button>
+        <button class="ppill" data-p="hourcast" aria-pressed="false">Hourcast</button>
+      </div>
+      <label class="sr" for="aRegion">Region</label>
+      <select id="aRegion"></select>
+    </div>
+    <div class="bar">
+      <div class="pseg" role="group" aria-label="View" id="aView"><button data-v="list" aria-pressed="true">List</button><button data-v="calendar" aria-pressed="false">Calendar</button></div>
+      <div class="pseg" role="group" aria-label="Year" id="aYears"></div>
+      <div class="pseg" role="group" aria-label="Level" id="aMin"></div>
+      <span class="count" id="aCount" aria-live="polite"></span>
+    </div>
+  </div>
+</header>
+
+<main class="oa-main" id="oaMain" aria-busy="true">
+  <div class="oa-loading"><span class="oa-spin"></span>Loading…</div>
+</main>
+
+<!-- one day -->
+<section class="oa-detail hidden" id="oaDetail" aria-labelledby="oaDTitle">
+  <header class="oa-dhead">
+    <button class="oa-icon" id="oaBack" aria-label="Back to the list" title="Back"><svg width="20" height="20"><use href="#i-back"/></svg></button>
+    <div class="oa-dtitle">
+      <h2 id="oaDTitle"></h2>
+      <div class="oa-dsub"><span class="oa-chip" id="oaDChip"></span><span id="oaDSub"></span></div>
+    </div>
+    <div class="oa-dacts">
+      <a class="oa-btn ghost" id="oaOpen"><svg width="17" height="17"><use href="#i-map"/></svg><span>Open in HOCO</span></a>
+      <button class="oa-btn ghost" id="oaExportBtn" aria-haspopup="dialog"><svg width="17" height="17"><use href="#i-down"/></svg><span>Export</span></button>
+      <button class="oa-btn primary" id="oaShare"><svg width="17" height="17"><use href="#i-share"/></svg><span>Share</span></button>
+    </div>
+  </header>
+  <div class="oa-switch" id="oaSwitch" role="group" aria-label="Forecast for this day"></div>
+  <div class="oa-versions" id="oaVersions" role="group" aria-label="Version"></div>
+  <div class="oa-dbody">
+    <div class="oa-mapwrap">
+      <div id="oaMap" aria-label="Forecast map"></div>
+      <div class="oa-layers" id="oaLayers" role="group" aria-label="Map layers">
+        <label><input type="checkbox" class="switch" id="oaLayOutlook" checked><span>Forecast</span></label>
+        <label class="oa-opac" title="Forecast opacity"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg><input type="range" id="oaOpacity" min="10" max="100" step="5" value="55" aria-label="Forecast opacity"></label>
+        <label class="oa-sevl hidden" title="ESTOFEX-style severe thunderstorm levels"><input type="checkbox" class="switch" id="oaLaySevere" checked><span>Severe</span></label>
+        <label class="oa-obs"><input type="checkbox" class="switch" id="oaLayStrikes" checked><span>Lightning</span></label>
+        <label class="oa-obs"><input type="checkbox" class="switch" id="oaLayRadar"><span>Radar</span></label>
+      </div>
+      <div class="oa-future hidden" id="oaFuture"></div>
+      <div class="oa-time hidden" id="oaTime">
+        <button class="oa-icon play" id="oaPlay" aria-label="Play"><svg width="18" height="18"><use href="#i-play"/></svg></button>
+        <div class="oa-trange">
+          <input type="range" id="oaSlider" min="0" max="1" step="1" value="1" aria-label="Time">
+          <div class="oa-tticks" id="oaTicks"></div>
+        </div>
+        <div class="oa-tlabel"><b id="oaTLabel">–</b><small id="oaTInfo"></small></div>
+      </div>
+    </div>
+    <aside class="oa-side">
+      <dl class="oa-facts" id="oaFacts"></dl>
+      <div class="oa-key" id="oaKey"></div>
+      <h3>How it verified</h3>
+      <div class="av" id="oaVerify"></div>
+      <h3 id="oaTextHead">Discussion</h3>
+      <div class="oa-text" id="oaText"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- poster (forecaster outlooks) -->
+<div class="dlgwrap hidden" id="cookieDlg"></div>
+<div class="oa-modal hidden" id="oaPosterView" role="dialog" aria-modal="true" aria-labelledby="oaPTitle">
+  <section class="oa-sheet">
+    <header><b id="oaPTitle">Poster</b>
+      <span class="oa-sheet-acts"><button class="oa-btn toggle" id="oaPStrikes" aria-pressed="false" title="Show the lightning observed during the outlook"><svg width="17" height="17"><use href="#i-bolt"/></svg><span>Lightning</span></button>
+      <button class="oa-btn primary" id="oaDownload"><svg width="17" height="17"><use href="#i-down"/></svg><span>Download PNG</span></button>
+      <button class="oa-icon" id="oaPClose" aria-label="Close"><svg width="18" height="18"><use href="#i-x"/></svg></button></span>
+    </header>
+    <div class="oa-poster" id="oaPoster" aria-live="polite"></div>
+  </section>
+</div>
+<div class="oa-toast hidden" id="oaToast" role="status"></div>
+<footer class="site"></footer>
+<script type="module" src="archive.js?v=48"></script>
+</body>
+</html>

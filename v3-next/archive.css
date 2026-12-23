@@ -1,0 +1,120 @@
+/* Archive and forecasts pages (on top of outlooks.css and site.css) */
+.site-body.oa-body{background:#f4f7fa;--bg:#f4f7fa;--accent:#2c6092;--accent-text:#fff}
+.site-body .oa-main{padding-top:8px;min-height:50vh}
+.site-body .oa-detail{top:var(--navb,calc(var(--navh) + env(safe-area-inset-top)))}
+.site-body .oa-month{font-size:16px;font-weight:800;color:#1a2a44}
+.site-body .oa-card{border-color:#d9e3ef}
+.oa-meta .pk{display:flex;align-items:center;gap:6px}
+
+/* calendar */
+.acal{max-width:760px;margin:18px auto 30px;background:#fff;border:1px solid #d9e3ef;border-radius:14px;box-shadow:0 18px 45px rgba(15,23,42,.08);overflow:hidden}
+.acal-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #d9e3ef}
+.acal-head b{flex:1;text-align:center;font-size:16px;font-weight:800}
+.acal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:12px}
+.acal-grid .dow{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#64748b;text-align:center;padding:2px 0 4px}
+.acal-grid button{position:relative;aspect-ratio:1/0.82;border-radius:10px;border:1px solid #e3e9f1;background:#f6f8fb;color:#1f2937;font:700 14px Inter,system-ui;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:2px}
+.acal-grid button small{font-size:11px;font-weight:800;opacity:.85}
+.acal-grid button:hover{border-color:#2c6092}
+.acal-grid button[disabled]{cursor:default;opacity:.45;border-color:transparent;background:transparent}
+.acal-grid button.today{box-shadow:inset 0 0 0 2px #2c6092}
+.acal-key{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 14px 14px;font-size:12px;color:#64748b;border-top:1px solid #eef2f7}
+.acal-key span{display:inline-flex;align-items:center;gap:5px}
+.acal-key i{width:12px;height:12px;border-radius:3px}
+
+/* verification */
+.av{font-size:14px;line-height:1.5}
+.av .avbtn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;border:1.5px solid #2c6092;background:#fff;color:#2c6092;font:800 13px Inter,system-ui;cursor:pointer}
+.av .avbtn:hover{background:#eef4fb}
+.av .note{color:var(--muted);font-size:13px}
+.av .verdict{display:inline-block;font-weight:900;font-size:13px;letter-spacing:.03em;text-transform:uppercase;padding:4px 10px;border-radius:6px;margin-bottom:8px}
+.av .verdict.good{background:#d9f5e8;color:#0b6b43}.av .verdict.high{background:#fff1d6;color:#8a5200}.av .verdict.low{background:#fde2e1;color:#a11d1d}
+.av .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:6px 0 8px}
+.av .stats div{background:#f4f7fa;border-radius:10px;padding:10px}
+.av .stats b{display:block;font-size:22px;font-weight:900;line-height:1.1}
+.av .stats small{color:var(--muted);font-size:12px}
+.av table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.av td{padding:5px 4px;border-bottom:1px solid #eef2f7}
+.av td i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.av td:last-child{text-align:right;font-weight:700}
+
+/* forecasts page */
+.fc-sec{margin:22px 0 6px}
+.fc-sec h2{display:flex;align-items:baseline;gap:10px;margin:0 2px 4px;font-size:20px;font-weight:900;color:#1a2a44}
+.fc-sec h2 small{font-size:13px;font-weight:600;color:#64748b}
+.fc-sec > p{margin:0 2px 12px;color:#64748b;font-size:13.5px}
+.fc-none{background:#fff;border:1px dashed #c9d5e3;border-radius:14px;padding:18px;color:#64748b;font-size:14px}
+.oa-card .lead{position:absolute;bottom:9px;left:9px;z-index:1;background:rgba(26,42,68,.85);color:#fff;font:800 11px/1 Inter,system-ui;letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:6px}
+
+@media (max-width:760px){
+  .acal-grid{gap:4px;padding:8px}
+  .acal-grid button{font-size:13px;border-radius:8px}
+  .acal-grid button small{font-size:9.5px}
+  .av .stats b{font-size:19px}
+}
+
+/* forecast switch (same day, another forecast) */
+.oa-switch{display:flex;align-items:center;gap:8px;padding:8px 16px;background:#f4f7fa;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+.oa-switch .lbl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);flex:none}
+.oa-switch button{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border-radius:999px;border:1.5px solid #c9d5e3;background:#fff;color:#1f2937;font:700 12.5px/1 Inter,system-ui;cursor:pointer;flex:none}
+.oa-switch button i{width:10px;height:10px;border-radius:3px}
+.oa-switch button[aria-pressed="true"]{background:#2c6092;border-color:#2c6092;color:#fff}
+.oa-switch button[disabled]{opacity:.45;cursor:not-allowed}
+.oa-switch button small{font-weight:600;opacity:.75}
+
+/* runs: a slider instead of a long row of chips */
+.oa-versions.slide{gap:10px;overflow:visible}
+.rs-wrap{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding-top:4px}
+.rs-wrap input{width:100%;margin:0;accent-color:#2c6092}
+.rs-leads{display:flex;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.rs-leads span{border-top:3px solid var(--c);padding-top:3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs-read{flex:none;min-width:150px;display:flex;flex-direction:column;line-height:1.25}
+.rs-read b{font-size:14px}
+.rs-read small{font-size:11.5px;color:var(--muted)}
+.oa-versions .oa-icon{width:32px;height:32px;border-radius:9px}
+
+/* forecast not started yet */
+.oa-future{position:absolute;top:14px;left:14px;z-index:2;max-width:calc(100% - 80px);padding:9px 14px;border-radius:12px;background:#1a2a44;color:#fff;font-size:13px;font-weight:600;box-shadow:var(--shadow)}
+
+/* export menu */
+.oa-exp{position:relative}
+.oa-menu{position:absolute;right:0;top:44px;z-index:30;min-width:270px;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 18px 45px rgba(15,23,42,.18);padding:6px}
+.oa-menu button,.oa-menu a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:9px 11px;border:0;border-radius:8px;background:transparent;text-align:left;text-decoration:none;color:#1f2937;font:600 13.5px Inter,system-ui;cursor:pointer}
+.oa-menu button:hover,.oa-menu a:hover{background:#eef4fb}
+.oa-menu small{font-size:12px;font-weight:500;color:var(--muted)}
+.oa-menu hr{border:0;border-top:1px solid #eef2f7;margin:4px 6px}
+@media (max-width:760px){
+  .oa-switch{padding:7px 12px}
+  .rs-read{min-width:96px}
+  .rs-read b{font-size:13px}
+  .oa-versions.slide .lbl{display:none}
+  .oa-future{top:10px;left:10px}
+  .oa-menu{position:fixed;left:10px;right:10px;top:auto;bottom:10px;min-width:0}
+}
+.rs-leads em{font-style:normal}
+.rs-leads em.s{display:none}
+@media (max-width:760px){ .rs-leads em.l{display:none} .rs-leads em.s{display:inline} .rs-leads{font-size:9.5px;letter-spacing:.02em} }
+/* the full map's Export window over this page */
+.oa-xwrap{position:fixed;inset:0;z-index:60;background:rgba(7,13,22,.45)}
+.oa-xwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:normal;opacity:0;transition:opacity .15s}
+.oa-xwrap.ready iframe{opacity:1}
+.oa-xwrap.ready{background:transparent}
+.oa-xload{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;padding:12px 12px 12px 18px;border-radius:14px;background:#fff;box-shadow:0 18px 45px rgba(15,23,42,.25);font-weight:600;font-size:14px}
+.oa-xwrap.ready .oa-xload{display:none}
+#oaLite{position:absolute;inset:0;width:100%;height:100%;border:0;background:#e9edf2}
+.av a.avbtn{text-decoration:none;margin-top:6px}
+
+/* day page open: freeze the page behind it (iPhone otherwise scrolls that page, and the list shows through) */
+html.oa-lock,html.oa-lock body{overflow:hidden!important;height:100%;overscroll-behavior:none}
+html.oa-lock body{position:fixed;inset:0;width:100%}
+.site-body .oa-detail{bottom:0;overscroll-behavior:contain}
+.oa-dbody,.oa-side{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* no map for this day (none issued, or it could not be read) */
+.oa-thumb.none::after{content:'Map not available';position:absolute;inset:0;display:grid;place-items:center;color:#94a3b8;font-size:13px;font-weight:600}
+.oa-hcreg{display:inline-flex;gap:4px;margin:0 8px 4px 0;flex-wrap:wrap}
+.oa-hcreg button{font:inherit;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--border,#dbe2ea);background:#fff;color:#1f2937;cursor:pointer}
+.oa-hcreg button[aria-pressed=true]{background:#1a2a44;border-color:#1a2a44;color:#fff}
+.sevk{border:2px solid var(--sc);background:repeating-linear-gradient(135deg,var(--sc) 0 2px,transparent 2px 5px)!important}
+.sevk.l1{border-style:dashed}
+.oa-popsev{display:block;margin-top:6px;padding:5px 0 0 8px;border-left:3px solid var(--sc);font-size:12px;line-height:1.35}
+.oa-popsev b{display:block;color:var(--sc)}

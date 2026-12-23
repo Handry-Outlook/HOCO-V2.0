@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HOCO · Thunderstorm outlook & live radar</title>
+<meta name="description" content="Will there be thunderstorms today? The forecaster's outlook, HOCO's automatic forecast and Hourcast timing, with live rain radar and lightning.">
+<link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/home.html">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#1a2a44">
+<style>
+:root{
+  --navy:#1a2a44; --blue:#2c6092; --page:#f4f7fa; --line:#d9e3ef;
+  --text:#1f2937; --muted:#64748b; --red:#da2128; --shadow:0 18px 45px rgba(15,23,42,.10);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--page);color:var(--text);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+
+/* ---------- storm hero ---------- */
+.hero{position:relative;background:#26313f url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?q=80&w=2400&auto=format&fit=crop') center 40%/cover;color:#fff}
+.hero::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,18,32,.8) 0%,rgba(10,18,32,.5) 55%,rgba(10,18,32,.28) 100%)}
+.hero .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:28px;align-items:center;padding-top:30px;padding-bottom:30px}
+.hero .kick{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.85;display:flex;align-items:center;gap:8px}
+.hero .kick i{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 4px rgba(61,220,132,.25)}
+.hero h1{margin:10px 0 8px;font-size:clamp(28px,4.2vw,46px);line-height:1.08;font-weight:900;letter-spacing:-.02em;text-shadow:0 2px 20px rgba(0,0,0,.35)}
+.hero h1 em{font-style:normal;padding:0 .18em;border-radius:6px;text-shadow:none;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.hero p{margin:0;font-size:15.5px;line-height:1.5;opacity:.92;max-width:620px}
+.hero .act{margin-top:14px}
+.mo-note{display:flex;align-items:center;gap:10px;margin-top:14px;padding:8px 14px 8px 8px;border:0;border-radius:999px;background:#fff;color:#1a2a44;font:700 14px Inter,system-ui;box-shadow:0 8px 24px rgba(0,0,0,.3);cursor:pointer;text-align:left}
+.mo-note i{font-style:normal;font-weight:900;font-size:12px;padding:5px 10px;border-radius:999px}
+.mo-note b{color:#2c6092;white-space:nowrap}
+.mo-note:hover{transform:translateY(-1px)}
+.hbtn{height:40px;padding:0 16px;border-radius:999px;border:0;background:#fff;color:var(--navy);font-weight:800;font-size:13.5px}
+
+/* your-area card, in the spirit of the classic site's location card */
+.loc{background:#fff;color:var(--text);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden}
+.loc-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.loc-top svg{flex:none;color:var(--blue)}
+.loc-top b{font-size:15px;display:block;line-height:1.2}
+.loc-top small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
+.loc-top button{margin-left:auto;height:32px;padding:0 12px;border-radius:999px;border:1.5px solid var(--blue);background:#fff;color:var(--blue);font-weight:800;font-size:12px;white-space:nowrap;flex:none}
+.loc-days{display:grid;grid-template-columns:repeat(3,1fr)}
+.loc-days button{border:0;border-right:1px solid var(--line);background:#fff;padding:10px 6px 12px;display:grid;gap:6px;justify-items:center}
+.loc-days button:last-child{border-right:0}
+.loc-days small{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.loc-days i{font-style:normal;min-width:62px;height:28px;padding:0 8px;border-radius:6px;display:grid;place-items:center;font-weight:900;font-size:13px;background:#e9eef5;color:#6b7a8f}
+.loc-days button[aria-pressed="true"]{background:#eef4fb;box-shadow:inset 0 -3px 0 var(--blue)}
+.loc-days button[aria-pressed="true"] small{color:var(--blue)}
+.loc-note{padding:8px 14px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);background:#fafcfe}
+
+/* ---------- outlook band ---------- */
+.band{background:var(--blue);color:#fff;padding:34px 0 40px}
+.band .wrap{display:grid;grid-template-columns:330px minmax(0,1fr);gap:26px;align-items:start}
+.pills{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pill{height:46px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.06);color:#fff;font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase;line-height:1.1;padding:0 6px}
+.pill:hover{background:rgba(255,255,255,.14)}
+.pill[aria-pressed="true"]{background:#fff;color:var(--blue);border-color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+.pill[disabled]{opacity:.4;cursor:not-allowed}
+.pnote{margin:8px 2px 0;font-size:12.5px;opacity:.85;min-height:18px}
+.ttl{margin:22px 0 14px}
+.ttl span{display:block;font-size:24px;font-weight:300;opacity:.92}
+.ttl b{display:block;font-size:26px;font-weight:900;letter-spacing:.01em;text-transform:uppercase;line-height:1.1;margin-top:2px}
+.ladder{border-radius:8px;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.18)}
+.rung{display:flex;height:44px;transition:opacity .2s;position:relative}
+.rung + .rung{border-top:1px solid rgba(0,0,0,.06)}
+.rung.none{height:34px;background:#e6ecf3;color:#334155}
+.rung.none .n{font-size:14px}
+.rung .n{width:46px;display:grid;place-items:center;font-weight:900;font-size:18px;background:rgba(0,0,0,.14)}
+.rung .d{flex:1;display:flex;flex-direction:column;justify-content:center;padding-left:14px;min-width:0}
+.rung .d b{font-size:13px;font-weight:900;letter-spacing:.04em}
+.rung .d small{font-size:11px;font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ladder.has-level .rung{opacity:.4}
+.ladder.has-level .rung.at{opacity:1;box-shadow:inset 0 0 0 3px rgba(0,0,0,.55)}
+.rung.at::after{content:attr(data-tag);position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:10.5px;font-weight:900;letter-spacing:.06em;background:rgba(0,0,0,.75);color:#fff;padding:3px 8px;border-radius:999px}
+.cap{font-size:12.5px;font-style:italic;opacity:.85;margin:10px 2px 18px}
+.dark{display:block;width:100%;text-align:left;background:#161b22;color:#fff;border:0;border-left:5px solid #444;border-radius:6px;padding:14px 16px;box-shadow:0 6px 14px rgba(0,0,0,.25);text-decoration:none;cursor:default}
+a.dark{cursor:pointer}
+.dark b{display:block;font-size:15px;font-weight:900;letter-spacing:.03em;text-transform:uppercase}
+.dark small{display:block;font-size:11.5px;opacity:.7;margin-top:3px;letter-spacing:.04em;text-transform:uppercase;font-weight:600}
+.dark + .dark{margin-top:10px}
+.dark.r{border-left-color:#ffd23f}
+a.dark.r:hover{background:#1f2630}
+
+/* map card */
+.mapcard{background:#fff;color:var(--text);border-radius:12px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.maphead{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.maphead b{font-size:13.5px;font-weight:800;white-space:nowrap}
+.daysg{display:inline-grid;grid-template-columns:repeat(3,auto);background:#eef2f7;border-radius:999px;padding:3px}
+.daysg button{border:0;background:transparent;height:30px;padding:0 14px;border-radius:999px;font-weight:700;font-size:13px;color:var(--muted)}
+.daysg button[aria-pressed="true"]{background:var(--blue);color:#fff}
+.chip{margin-left:auto;background:#eef4fb;color:var(--blue);font-weight:800;font-size:12.5px;padding:7px 12px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+#frame{display:block;width:100%;height:clamp(460px,66vh,720px);border:0;background:#e9eef5}
+.mapfoot{display:flex;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.mapfoot .tip{font-weight:700;color:#2c6092}
+.mapfoot a{margin-left:auto;font-weight:800;color:var(--blue);text-decoration:none;white-space:nowrap}
+.sw{display:inline-block;width:18px;height:10px;border-radius:3px;vertical-align:middle;margin-right:5px}
+.sw.rad{background:linear-gradient(90deg,#6cc6ff,#2b8a3e,#ffe14d,#ff7b1c,#d9214f)}
+.sw.ltg{width:10px;height:10px;border-radius:50%;background:#ffd400;box-shadow:0 0 0 1.5px #6b5300}
+
+/* ---------- below ---------- */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:28px auto}
+.tile{display:block;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:18px;text-decoration:none;border-top:4px solid var(--blue);transition:transform .15s}
+.tile:hover{transform:translateY(-2px)}
+.tile b{display:block;font-size:15px;font-weight:800;margin-bottom:5px}
+.tile span{color:var(--muted);font-size:13.5px;line-height:1.45}
+.tile:nth-child(2){border-top-color:#ff7a21}.tile:nth-child(3){border-top-color:#10b981}.tile:nth-child(4){border-top-color:#b23cc7}
+.safe{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;background:#fff;border:1px solid var(--line);border-left:5px solid var(--red);border-radius:10px;padding:16px 18px;margin-bottom:30px;box-shadow:var(--shadow)}
+.safe b{font-size:15px}
+.safe p{margin:3px 0 0;color:var(--muted);font-size:13.5px;line-height:1.5}
+
+@media (max-width:1000px){
+  .hero .wrap{grid-template-columns:1fr}
+  .band .wrap{grid-template-columns:1fr;gap:0}
+  .band .side{display:contents}
+  .pills{order:1}.pnote{order:2}.ttl{order:3}.mapcard{order:4}.ladder{order:5;margin-top:18px}.cap{order:6}.darks{order:7}
+  .tiles{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:640px){
+  .wrap{padding:0 12px}
+  .hero .wrap{padding-top:20px;padding-bottom:20px;gap:16px}
+  .hero p{font-size:14.5px}
+  .band{padding:20px 0 26px}
+  .pill{height:42px;font-size:11px;letter-spacing:.03em}
+  .ttl{margin:16px 0 12px}.ttl span{font-size:19px}.ttl b{font-size:21px}
+  .maphead{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  .chip{max-width:100%;margin-left:0;order:3;width:100%;text-align:center}
+  #frame{height:min(70vh,560px)}
+  .mapfoot a{display:none}
+  .mapfoot{flex-wrap:wrap;gap:6px 12px;padding:9px 12px}
+  .mapfoot .tip{width:100%}
+  .tiles{grid-template-columns:1fr;gap:10px}
+}
+</style>
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body>
+<nav class="site" data-page="home" aria-label="Main"></nav>
+<script src="site.js?v=7"></script>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <div class="kick"><i></i><span id="heroDate">Today</span></div>
+      <h1 id="heroTitle">Checking the skies…</h1>
+      <p id="heroText">Loading the latest thunderstorm forecast, with live rain radar and lightning.</p>
+      <div class="act" id="heroAct" hidden><button class="hbtn" id="heroBtn" type="button"></button></div>
+      <button class="mo-note" id="moNote" type="button" hidden></button>
+    </div>
+    <div class="loc" aria-label="Your area">
+      <div class="loc-top">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+        <div><b id="locName">England</b><small id="locSub">Highest chance anywhere in the region</small></div>
+        <button type="button" id="locBtn">Locate me</button>
+      </div>
+      <div class="loc-days" id="days" role="group" aria-label="Forecast day"></div>
+      <div class="loc-note" id="locNote" hidden></div>
+    </div>
+  </div>
+</header>
+
+<section class="band" aria-label="Thunderstorm outlook">
+  <div class="wrap">
+    <div class="side">
+      <div class="pills" role="group" aria-label="Forecast type">
+        <button class="pill" type="button" data-p="manual" aria-pressed="false">Forecaster</button>
+        <button class="pill" type="button" data-p="traditional" aria-pressed="false">Automatic</button>
+        <button class="pill" type="button" data-p="hourcast" aria-pressed="false">Hourcast</button>
+      </div>
+      <p class="pnote" id="pnote"></p>
+      <div class="ttl"><span>Thunderstorm outlook</span><b id="ttlDate">Loading…</b></div>
+      <div class="ladder" id="ladder"></div>
+      <p class="cap" id="cap">Probability of lightning within 20 km (about 12 miles)</p>
+      <div class="darks">
+        <div class="dark" id="severeCard" hidden><b>Severe outline</b><small>Black outline: gusts 50 kt+, hail 2 cm+, tornado or flash flooding</small></div>
+        <a class="dark r" id="fullCard" href="./"><b>Open the full map →</b><small>AI HOCO · every run · compare · export · storm alerts</small></a>
+      </div>
+    </div>
+
+    <div class="mapcard">
+      <div class="maphead">
+        <b>Forecast day</b>
+        <div class="daysg" id="daysg" role="group" aria-label="Forecast day"></div>
+        <span class="chip" id="chip">Loading…</span>
+      </div>
+      <iframe id="frame" title="Thunderstorm risk map with rain radar and lightning" loading="eager"></iframe>
+      <div class="mapfoot"><span class="tip">Tap another region on the map to switch</span><span><i class="sw rad"></i>Rain radar</span><span><i class="sw ltg"></i>Lightning, newest in gold</span><a id="openFull" href="./">Open in full map →</a></div>
+    </div>
+  </div>
+</section>
+
+<main class="wrap">
+  <div class="tiles">
+    <a class="tile" href="forecasts.html"><b>Forecasts ahead</b><span>Outlooks still to come, and the latest automatic and AI forecasts for 3 days.</span></a>
+    <a class="tile" href="archive.html"><b>Archive</b><span>Every past forecast (forecaster, automatic and AI) with the lightning that followed.</span></a>
+    <a class="tile" href="scorecard.html"><b>How accurate is HOCO?</b><span>Forecasts checked against real lightning, day by day.</span></a>
+    <a class="tile" href="developers.html"><b>For developers</b><span>Put HOCO maps and data in your own site or app.</span></a>
+  </div>
+  <div class="safe"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#da2128" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+    <div><b>When thunder roars, go indoors</b><p>If you can hear thunder you are close enough to be struck. Stay inside until 30 minutes after the last rumble, and check official weather warnings for your area.</p></div></div>
+</main>
+
+<footer class="site"></footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const MANUAL = { 1: ['LOW', 'Low', '#67c6ac'], 2: ['SLGT', 'Slight', '#ffea00'], 3: ['ENH', 'Enhanced', '#ff7a21'], 4: ['MDT', 'Moderate', '#f91522'], 5: ['HIGH', 'High', '#b23cc7'] };
+  const BANDS = [[5, '#9fd8c4'], [10, '#66c2a4'], [15, '#b3e05a'], [20, '#fff200'], [30, '#ffb327'], [40, '#ff7f27'], [50, '#ff4127'], [60, '#e0182d'], [70, '#b0186b'], [80, '#8a2bbd'], [90, '#4b1fd1']];
+  // five levels on the ladder: the same words for every forecast; the colours follow what is on the map
+  const LEVELS = [['LOW', 5, 'Isolated storms possible'], ['SLIGHT', 15, 'Scattered storms possible'], ['ENHANCED', 30, 'Numerous storms, locally severe'], ['MODERATE', 45, 'Widespread storms likely'], ['HIGH', 60, 'Severe storms likely']];
+  // The automatic forecast's bands are a chance of lightning; how severe storms get is rated separately (Level 1-3).
+  const AUTO_TEXT = ['Isolated storms possible', 'Scattered storms possible', 'Numerous storms possible', 'Widespread storms likely', 'Storms very likely'];
+  const GB = ['England', 'Scotland'];
+  const band = (p) => { let c = null; for (const [m, f] of BANDS) if (p >= m) c = f; return c; };
+  const levelOf = (p) => { let l = 0; LEVELS.forEach(([, m], i) => { if (p >= m) l = i + 1; }); return l; };
+  const ink = (hex) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#111' : '#fff'; };
+  const addDays = (n) => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() + n); return t; };
+  const dayLabel = (d) => d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : addDays(d).toLocaleDateString('en-GB', { weekday: 'short' });
+  const dayWord = (d) => d === 0 ? 'today' : d === 1 ? 'tomorrow' : 'on ' + addDays(d).toLocaleDateString('en-GB', { weekday: 'long' });
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---------- region: link > the visitor's own choice > their location > their time zone ----------
+  const TZ = { 'Europe/London': 'England', 'Europe/Dublin': 'England', 'Europe/Belfast': 'England', 'Europe/Guernsey': 'England', 'Europe/Jersey': 'England', 'Europe/Isle_of_Man': 'England',
+    'Europe/Paris': 'France', 'Europe/Monaco': 'France', 'Europe/Andorra': 'France', 'Europe/Berlin': 'Germany', 'Europe/Vienna': 'Germany', 'Europe/Zurich': 'Germany', 'Europe/Amsterdam': 'Germany',
+    'Europe/Brussels': 'Germany', 'Europe/Luxembourg': 'Germany', 'Europe/Prague': 'Germany', 'Europe/Copenhagen': 'Germany', 'Europe/Warsaw': 'Poland',
+    'Europe/Vilnius': 'Baltics', 'Europe/Riga': 'Baltics', 'Europe/Tallinn': 'Baltics' };
+  const REG = { England: [-10.234, 48.788, 5.471, 56.578], Scotland: [-9.4482, 55.9161, 0, 60], France: [-7.0322, 39.9218, 13.0095, 52.0203],
+    Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481] };
+  const okRegion = (r) => Object.hasOwn(REG, r || '');
+  const regionAt = (lon, lat) => { let best = null, bd = Infinity;   // of the (overlapping) boxes holding the point, the nearest centre
+    for (const [id, [w, so, e, n]] of Object.entries(REG)) { if (lon < w || lon > e || lat < so || lat > n) continue;
+      const d = (((w + e) / 2 - lon) * Math.cos(lat * Math.PI / 180)) ** 2 + ((so + n) / 2 - lat) ** 2; if (d < bd) { bd = d; best = id; } } return best; };
+  let tzRegion = null; try { tzRegion = TZ[Intl.DateTimeFormat().resolvedOptions().timeZone] || null; } catch (e) { }
+  const q = new URLSearchParams(location.search);
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('hocoHome') || '{}'); } catch (e) { }
+  const want = {
+    region: okRegion(q.get('region')) ? q.get('region') : okRegion(saved.region) ? saved.region : tzRegion || 'England',
+    product: ['manual', 'traditional', 'hourcast'].includes(q.get('view')) ? q.get('view') : 'traditional',
+    day: 0
+  };
+  let userRegion = !!saved.byUser || okRegion(q.get('region'));
+  let picked = !!q.get('view');        // the visitor chose a forecast: don't switch it for them
+  let state = null, ready = false, here = null;
+
+  // ---------- the map: the full HOCO map in its simple "lite" form ----------
+  const frame = $('frame'), win = () => frame.contentWindow;
+  const viewParam = (u) => { if (want.product === 'manual') u.searchParams.set('view', 'manual'); if (want.product === 'hourcast') u.searchParams.set('view', 'timing'); };
+  (() => { const u = new URL('./', location.href);
+    ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
+    u.searchParams.set('region', want.region); u.searchParams.set('day', want.day); viewParam(u); frame.src = u.href; })();
+  const send = () => { if (ready) win().postMessage({ hoco: 'set', product: want.product, day: want.day, region: want.region, here }, location.origin); };
+  function syncLinks() {
+    const u = new URL('./', location.href); u.searchParams.set('region', want.region); u.searchParams.set('day', want.day); viewParam(u);
+    ['fullLink', 'openFull', 'fullCard'].forEach(id => $(id).href = u.href);
+  }
+  function choose(patch, byUser = true) {
+    Object.assign(want, patch);
+    if (byUser && patch.product) picked = true;
+    try { localStorage.setItem('hocoHome', JSON.stringify({ region: want.region, byUser: userRegion })); } catch (e) { }
+    render(); syncLinks(); send();
+  }
+  document.querySelectorAll('.pill').forEach(b => b.onclick = () => choose({ product: b.dataset.p }));
+  // Region: tap another region's box on the map (the map switches itself and tells this page)
+  function mapRegion(r) {
+    if (!okRegion(r) || r === want.region) return;
+    userRegion = true; if (here && here.region !== r) here = null;
+    choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+  }
+
+  // ---------- near you: the browser asks once; with permission kept, the page finds you on each visit ----------
+  function note(t) { $('locNote').textContent = t; $('locNote').hidden = !t; }
+  function located(pos, quiet) {
+    const lat = Math.round(pos.coords.latitude * 100) / 100, lon = Math.round(pos.coords.longitude * 100) / 100;   // ~1 km is plenty
+    const r = regionAt(lon, lat);
+    $('locBtn').textContent = 'Update';
+    if (!r) { here = null; note('HOCO does not cover where you are yet: it covers the UK, Ireland, France, Germany, Poland and the Baltics.'); return; }
+    note('');
+    if (quiet && userRegion && r !== want.region) return;
+    if (!quiet) userRegion = false;
+    here = { lat, lon, region: r };
+    if (r !== want.region) choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+    send(); render();
+  }
+  function locate(quiet) {
+    if (!navigator.geolocation) { if (!quiet) note('Location is not available on this device.'); return; }
+    if (!quiet) $('locBtn').textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition((p) => located(p, quiet), () => {
+      $('locBtn').textContent = 'Locate me'; if (!quiet) note('Could not get your location. Pick your region at the top instead.');
+    }, { maximumAge: 30 * 60e3, timeout: 12000 });
+  }
+  $('locBtn').onclick = () => locate(false);
+  try { navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') locate(true); }).catch(() => { }); } catch (e) { }
+
+  // ---------- drawing ----------
+  const current = () => state && !state.loading && state.product === want.product && state.day === want.day && state.region === want.region;
+  const pctOf = (t) => t === '<5%' ? 0 : /(\d+)%/.test(t || '') ? +RegExp.$1 : null;
+  function dayBadge(d) {
+    const info = state?.days?.[d];
+    if (!info || state.region !== want.region) return { t: '–' };
+    if (want.product === 'manual') { const c = MANUAL[info.manualRank]; return c ? { t: c[1].toUpperCase(), c: c[2] } : { t: 'None' }; }
+    let v = info.peak != null ? Math.round(info.peak) : null;
+    if (d === want.day && current() && state.summary && want.product !== 'hourcast') v = pctOf(state.peak) ?? v;
+    if (v == null) return { t: info.runs ? '…' : '–' };
+    return v >= 5 ? { t: v + '%', c: band(v) } : { t: '<5%' };
+  }
+  function render() {
+    const gb = GB.includes(want.region), s = current() ? state : null, manual = want.product === 'manual';
+    document.querySelectorAll('.pill').forEach(b => { const p = b.dataset.p; b.setAttribute('aria-pressed', p === want.product);
+      b.disabled = (p === 'manual' && !gb) || (p === 'hourcast' && state?.hourcast === false); });
+    const issued = state?.manualRegion ? state.days.filter(d => d.manualRank).length : 0;
+    $('pnote').textContent = {
+      manual: gb ? 'Drawn by our forecaster on thunderstorm days.' : 'Forecaster outlooks cover Great Britain only.',
+      traditional: `HOCO blends several weather models, every 3 hours.${gb && issued ? ' A forecaster outlook is out too.' : ''}`,
+      hourcast: 'When storms are most likely, one hour at a time (beta).'
+    }[want.product];
+    // a forecaster outlook is out for a day not on screen: say so, one tap to open it
+    const moDays = gb && state?.manualRegion ? state.days.map((d, i) => ({ i, c: MANUAL[d.manualRank] })).filter(x => x.c) : [];
+    const other = moDays.find(x => !(want.product === 'manual' && x.i === want.day));
+    $('moNote').hidden = !other || want.product === 'manual';
+    if (other && want.product !== 'manual') {
+      $('moNote').innerHTML = `<i style="background:${other.c[2]};color:${ink(other.c[2])}">${other.c[0]}</i>Our forecaster has issued an outlook for ${dayLabel(other.i).toLowerCase() === 'today' ? 'today' : dayLabel(other.i).toLowerCase() === 'tomorrow' ? 'tomorrow' : addDays(other.i).toLocaleDateString('en-GB', { weekday: 'long' })}<b>View →</b>`;
+      $('moNote').onclick = () => choose({ product: 'manual', day: other.i });
+    }
+    // days: your-area card and map header
+    $('days').innerHTML = [0, 1, 2].map(d => { const b = dayBadge(d);
+      return `<button type="button" data-d="${d}" aria-pressed="${d === want.day}"><small>${dayLabel(d)}</small><i${b.c ? ` style="background:${b.c};color:${ink(b.c)}"` : ''}>${esc(b.t)}</i></button>`; }).join('');
+    $('daysg').innerHTML = [0, 1, 2].map(d => `<button type="button" data-d="${d}" aria-pressed="${d === want.day}">${dayLabel(d)}</button>`).join('');
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => choose({ day: +b.dataset.d }, false));
+    // your area
+    const h = s?.here && here ? s.here : null;
+    $('locName').textContent = h ? `Near ${h.place}` : want.region;
+    $('locSub').textContent = !h ? 'Highest chance anywhere in the region'
+      : manual ? `${MANUAL[h.rank] ? MANUAL[h.rank][1] + ' risk' : 'Outside the risk areas'} where you are`
+      : `${h.risk != null && Math.round(h.risk) >= 5 ? Math.round(h.risk) + '% chance' : 'Under 5% chance'} where you are · days show the region's highest`;
+    // ladder
+    let lvl = 0;
+    const known = !!(s && s.summary && (manual || pctOf(s.peak) != null));
+    if (known) lvl = manual ? (+(Object.entries(MANUAL).find(([, v]) => v[0] === s.peak)?.[0]) || 0) : levelOf(pctOf(s.peak) || 0);
+    $('ladder').className = 'ladder' + (known ? ' has-level' : '');
+    $('ladder').innerHTML = `<div class="rung none${known && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
+      const col = manual ? MANUAL[i + 1][2] : band(min);
+      return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${manual ? text : AUTO_TEXT[i]}</small></span></div>`;
+    }).join('');
+    $('cap').textContent = manual ? 'Probability of lightning within 20 km (about 12 miles). Drawn by hand.' : 'Probability of lightning within 20 km (about 12 miles). The map shades every 5–10%.';
+    $('severeCard').hidden = !manual;
+    renderHero(s);
+  }
+  function renderHero(s) {
+    const when = dayWord(want.day), date = addDays(want.day), short = date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    $('heroDate').textContent = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + want.region;
+    $('heroAct').hidden = true;
+    if (!s) { $('heroTitle').textContent = 'Checking the skies…'; $('heroText').textContent = 'Loading the latest thunderstorm forecast, with live rain radar and lightning.'; $('chip').textContent = 'Loading…'; $('ttlDate').textContent = short; return; }
+    const valid = s.valid && s.valid !== '–' ? s.valid : '';
+    $('ttlDate').textContent = valid || short;
+    if (s.empty || !s.summary) {
+      $('ttlDate').textContent = short + ' · none issued';
+      if (want.product === 'manual') {
+        $('heroTitle').textContent = `No forecaster outlook ${when}`;
+        $('heroText').textContent = 'Our forecaster draws outlooks on thunderstorm days, mostly in summer. HOCO’s automatic forecast is always on.';
+        $('heroBtn').textContent = 'Show the automatic forecast'; $('heroBtn').onclick = () => choose({ product: 'traditional' }); $('heroAct').hidden = false;
+      } else {
+        $('heroTitle').textContent = `No forecast for ${when} yet`;
+        $('heroText').textContent = 'New forecasts arrive every 3 hours. The radar and lightning on the map are live.';
+      }
+      $('chip').textContent = 'Nothing issued'; return;
+    }
+    const hi = (word, col) => `<em style="background:${col};color:${ink(col)}">${word}</em>`;
+    if (want.product === 'manual') {
+      const e = Object.values(MANUAL).find(v => v[0] === s.peak);
+      $('heroTitle').innerHTML = e ? `${hi(e[1], e[2])} risk of thunderstorms ${when}` : `Thunderstorm outlook ${when}`;
+      $('heroText').textContent = `From our forecaster${s.issued && s.issued !== '–' ? ', issued ' + s.issued : ''}.${/severe/.test(s.where) ? ' Severe storms are possible inside the black outline.' : ''}`;
+      $('chip').textContent = valid ? 'Valid ' + valid : 'Forecaster outlook'; return;
+    }
+    // The map sends a first summary before its forecast has loaded (peak '–'): keep the loading text rather than
+    // briefly announcing 'Thunderstorms unlikely'.
+    if (pctOf(s.peak) == null) { $('heroTitle').textContent = 'Checking the skies…'; $('heroText').textContent = 'Loading the latest thunderstorm forecast, with live rain radar and lightning.'; $('chip').textContent = 'Loading…'; return; }
+    const pct = pctOf(s.peak) || 0, lv = levelOf(pct), near = s.where.startsWith('near ') ? s.where : '';
+    const word = lv ? LEVELS[lv - 1][0][0] + LEVELS[lv - 1][0].slice(1).toLowerCase() : '';
+    if (want.product === 'hourcast') {
+      const slot = s.window ? s.window.replace(/\s*\(.*\)/, '') : valid;
+      $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk ${slot ? 'at ' + esc(slot) : when}` : `Thunderstorms unlikely ${slot ? 'at ' + esc(slot) : when}`;
+      $('heroText').textContent = `Highest chance this hour: ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. Drag the hour slider under the map, or press play, to watch the day unfold.`;
+      $('chip').textContent = slot ? 'Showing ' + slot : 'Hourcast';
+      if (slot) $('ttlDate').textContent = slot;
+    } else {
+      $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk of thunderstorms ${when}` : `Thunderstorms unlikely ${when}`;
+      $('heroText').textContent = `Highest chance ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. HOCO’s automatic forecast${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}.`;
+      $('chip').textContent = valid ? 'Covers ' + valid : 'Automatic forecast';
+    }
+  }
+
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== win()) return;
+    if (e.data?.hoco === 'region') return mapRegion(e.data.region);
+    if (e.data?.hoco !== 'state') return;
+    const first = !ready; ready = true; state = e.data;
+    if (first && (here || state.product !== want.product || state.day !== want.day || state.region !== want.region)) send();
+    // The forecaster's outlook comes first when one is out for today (unless the visitor already chose).
+    if (!picked && state.manualReady && state.manualRegion && state.days[0]?.manualRank && want.product === 'traditional' && want.day === 0) { picked = true; choose({ product: 'manual' }, false); return; }
+    render();
+  });
+  render(); syncLinks();
+})();
+</script>
+</body>
+</html>
