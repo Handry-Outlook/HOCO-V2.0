@@ -103,7 +103,7 @@ export function openSettings() {
 // ------------------------------------------------------------------ compare maps: 1-4 maps side by side, 2 with swipe, or 4-panel severe hazards
 const C = { panes: [], hourcast: new Map(), days: [], maps: [], marks: [], link: true, syncing: false, day: 0, mode: 'side', split: 0.5, hazards: null };
 const typeLabel = (r) => (r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
-const typeCls = (r) => ({ timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
+const typeCls = (r) => ({ nowcast: 'ai', timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
 const runDay = (r) => { const s = r && (r.manual?.day ? new Date(r.manual.day + 'T12:00:00') : X.startOf(r)); if (!s) return null; const t = X.baseDay(); const d = Math.round((new Date(s).setHours(0, 0, 0, 0) - t) / 864e5); return d >= 0 && d <= 2 ? d : null; };
 function ensembles() { const me = X.auth?.currentUser?.uid; return X.S.runs.filter(r => r.type === 'human-mimic' && (r.userId === me || r.public) && r.cancelled !== true).slice(0, 12); }
 const extra = new Map();   // runs loaded from Tools › Runs that are not in the normal lists (archive, manual)
@@ -757,18 +757,20 @@ function relChart(f, o, n, { perfect = true, detailed = false } = {}) {
 }
 
 async function openRunVerification() {
-  const run = X.S.custom || X.S.current;
+  const run = X.S.nowcast ? X.nowcast?.exportRun?.() : (X.S.custom || X.S.current);
   if (!run) { X.toast('Select a forecast to verify.'); return; }
   const opener = document.activeElement;
   const region = X.REGIONS.find(r => r.id === run.region) || (run.region === 'GB' ? { west: -11, east: 2.5, south: 49.5, north: 61 } : null) || (run.region === 'UK'
     ? { west: -11, east: 3, south: 49, north: 61 }
     : X.REGIONS.find(r => r.id === X.S.region));
+  const isNowcast = run.type === 'nowcast';
   const windows = run.type === 'timing' ? X.hourcastRuns().filter(w => w.sourceRunId === run.sourceRunId) : [];
+  const hasMultiScope = windows.length > 1 || (isNowcast && (run.frameDurMin || 60) < 180);
   const displayTime = (date) => date ? `${X.dayDate(date)}, ${X.hhmm(date)}` : '–';
   const period = run.windowValidity || `${displayTime(X.startOf(run))} – ${displayTime(X.endOf(run))}`;
   const d = dialog(`<div class="rowbetween"><h2>Forecast verification</h2><button class="btn icon" data-x aria-label="Close verification">✕</button></div>
-    <p class="lead">${esc(typeLabel(run))} · ${esc(run.region || X.S.region)} · Issued ${esc(displayTime(X.created(run)))}</p>
-    ${windows.length > 1 ? `<label class="field"><span class="kicker">Verify</span><select id="verScope"><option value="selected">Selected window</option><option value="all">Whole Hourcast run</option></select></label>` : ''}
+    <p class="lead">${esc(isNowcast ? 'Nowcast (beta)' : typeLabel(run))} · ${esc(run.region || X.S.region)} · Issued ${esc(displayTime(X.created(run)))}</p>
+    ${hasMultiScope ? `<label class="field"><span class="kicker">Verify</span><select id="verScope"><option value="selected">${isNowcast ? 'Selected frame' : 'Selected window'}</option><option value="all">${isNowcast ? 'Whole 3-hour Nowcast' : 'Whole Hourcast run'}</option></select></label>` : ''}
     <p class="lead" id="verPeriod">${esc(period)}</p>
     <div id="verResults" class="accbody" aria-live="polite"></div>`, 'Forecast verification', true);
   const body = $('verResults'), scope = $('verScope');
@@ -787,7 +789,19 @@ async function openRunVerification() {
     pending = new AbortController();
     const controller = pending, { signal } = controller;
     const all = scope?.value === 'all';
-    const maps = all ? windows : [run];
+    let maps = all ? windows : [run];
+    if (all && isNowcast && X.nowcast?.exportFrames) {
+      const durMin = run.frameDurMin || 60;
+      const stepBy = Math.max(3, Math.round(durMin / 5));
+      const frames = await X.nowcast.exportFrames(stepBy);
+      const at = (ms) => ({ toDate: () => new Date(ms), toMillis: () => ms });
+      maps = frames.map((f, idx) => ({
+        id: `${run.id}-f${idx}`, type: 'nowcast', region: run.region,
+        validFrom: at(f.a), validTo: at(f.b), createdAt: run.createdAt,
+        windowValidity: `${X.hhmm(new Date(f.a))}–${X.hhmm(new Date(f.b))} (+${f.offsetMin}m)`,
+        geo: f.geo,
+      }));
+    }
     const start = X.startOf(maps[0])?.getTime();
     let end = X.endOf(maps.at(-1))?.getTime();
     // Automated full-period forecasts publish their end as the last included minute.
@@ -827,10 +841,10 @@ async function openRunVerification() {
       // Limit concurrent map downloads when the whole Hourcast run is selected.
       for (let i = 0; i < maps.length && !signal.aborted; i += 3) {
         const batch = await Promise.all(maps.slice(i, i + 3).map(async window => {
-          const geo = await X.fetchGeo(window);
+          const geo = window.geo || await X.fetchGeo(window);
           if (signal.aborted) return null;
-          const a = window.type === 'timing' ? X.startOf(window).getTime() : start;
-          const b = window.type === 'timing' ? X.endOf(window).getTime() : end;
+          const a = (window.type === 'timing' || window.type === 'nowcast') ? X.startOf(window).getTime() : start;
+          const b = (window.type === 'timing' || window.type === 'nowcast') ? X.endOf(window).getTime() : end;
           const windowPoints = all ? points.filter(point => point[2] >= a && point[2] < b) : points;
           const covered = intervals.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, b) - Math.max(from, a)), 0);
           return {

@@ -1279,7 +1279,7 @@ body.nowcast-on #nowPeriods{display:flex;align-items:center;gap:8px;min-width:0;
 #nowPeriods.loading .timing-spin{visibility:visible;animation:spin .8s linear infinite}
 body.nowcast-on .now-hint:not(.hidden){display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 100%;order:2;padding:5px 8px;border-radius:9px;background:var(--accent-soft);font-size:11.5px;line-height:1.35;color:var(--text)}
 .now-hint .btn.icon.sm{width:24px;height:24px;font-size:12px;flex:none;background:transparent;border:none}
-body.nowcast-on :is(.daytabs,#timingPeriods,.runrow,#runLabel,.allruns,#procChip,.aicmp,.changed,.plain,.plain-more,.mo-disc,.timing-details,.ctrls [data-compare],#verifyBtn,#hazardSplitBtn){display:none!important}
+body.nowcast-on :is(.daytabs,#timingPeriods,.runrow,#runLabel,.allruns,#procChip,.aicmp,.changed,.plain,.plain-more,.mo-disc,.timing-details,.ctrls [data-compare],#hazardSplitBtn){display:none!important}
 body.nowcast-on .summary.nc-loading #sumPeak,body.nowcast-on .summary.nc-loading #sumWhere{opacity:.48;transition:opacity .15s}
 body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:var(--muted);-webkit-user-select:text;user-select:text}.nowinfo p{margin:0 0 6px}.nowinfo b{color:var(--text)}
 .nc-base{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:10px;background:var(--chip);border:1px solid var(--border)}

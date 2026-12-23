@@ -343,9 +343,9 @@ export function createNowcast(X) {
     $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + prov;
   }
 
-  // the radar and lightning bar: an hour that has begun shows what then happened, like Hourcast; otherwise the hour before now
+  // the radar and lightning bar: on archive runs match the exact active frame window (e.g. 14:00–14:15) so radar sits at the end (14:15) and lightning covers that exact span; otherwise the hour before now
   function obs() {
-    const r = st.r, a = r.T + Math.round(st.step / 3) * 900, past = !r.live && a + 600 < now(), s = past ? a : r.T - 3600, e = past ? a + 3600 : r.T, k = `nowcast-${s}-${e}`;
+    const r = st.r, a = from(), durSec = st.dur * 60, past = !r.live && a + Math.min(300, durSec) < now(), s = past ? a : r.T - 3600, e = past ? a + durSec : r.T, k = `nowcast-${s}-${e}`;
     if (k === last) return; last = k;
     const at = (t) => ({ toDate: () => new Date(t * 1000), toMillis: () => t * 1000 });
     X.extras().onShownOutlook({ id: k, type: 'nowcast', region: S.region, validFrom: at(s), validTo: at(e), createdAt: at(r.T) });

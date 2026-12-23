@@ -1870,8 +1870,8 @@ export function initExport(deps) {
     const withKey = opts.key !== undefined ? !!opts.key : EX.key;
     const withBbox = opts.bbox !== undefined ? !!opts.bbox : EX.bbox;
     const withGraticule = opts.graticule !== undefined ? !!opts.graticule : (withBbox && EX.graticule);
-    const animRadar = run.type === 'nowcast' ? false : (opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar);
-    const animStrikes = run.type === 'nowcast' ? false : (opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes);
+    const animRadar = opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar;
+    const animStrikes = opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes;
     const includeSeverity = opts.severity !== undefined ? !!opts.severity : !!(EX.severity && (severityOn ? severityOn() : true));
     const wantHazards4 = (opts.layout || EX.layout) === 'hazards4' && includeSeverity && !X.spreadActive?.();
     const onProgress = opts.onProgress;
@@ -1949,33 +1949,53 @@ export function initExport(deps) {
 
     const drawSingleFrame = async (t, frameIdx, totalFrames) => {
       if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
-      if (animRadar && renderRadarCanvas) {
+      const nf = win.isNowcast && ncFrames ? ncFrames[Math.min(frameIdx, ncFrames.length - 1)] : null;
+      const nowMs = Date.now();
+      const obsRadarMs = nf
+        ? (nf.a < nowMs - RADAR_STEP ? frameOf(Math.min(nf.b, nowMs - RADAR_STEP)) : null)
+        : t;
+      const hasRadarNow = animRadar && renderRadarCanvas && obsRadarMs != null;
+      if (hasRadarNow) {
         const rdCtx = radarBuf.getContext('2d');
         radarBuf.width = frameW;
         radarBuf.height = frameH;
         rdCtx.clearRect(0, 0, frameW, frameH);
-        await renderRadarCanvas(radarBuf, nw, se, frameW, frameH, t, Math.round(proj.approxZoom)).catch(() => 0);
+        await renderRadarCanvas(radarBuf, nw, se, frameW, frameH, obsRadarMs, Math.round(proj.approxZoom)).catch(() => 0);
       }
 
       const d = new Date(t);
+      const frameEndMs = nf ? Math.min(nf.b, nowMs) : t;
+      const frameStrikes = (nf && animStrikes && nf.a < nowMs)
+        ? allStrikes.filter((p) => p.t >= nf.a && p.t < frameEndMs)
+        : null;
       let strikeCount = 0;
-      if (animStrikes) {
+      if (frameStrikes) {
+        strikeCount = frameStrikes.length;
+      } else if (animStrikes) {
         for (const p of allStrikes) { if (p.t <= t) strikeCount++; else break; }
       }
 
       const layout = computeLayout({
         W, H, run, extent, items,
         includeStrikes: animStrikes, includeRadar: animRadar, includeSeverity, hazards4, sevLevels,
-        withKey, withBbox, withGraticule, obsStamp: t, strikeCount,
+        withKey, withBbox, withGraticule, obsStamp: hasRadarNow ? obsRadarMs : (nf ? null : t), strikeCount,
       });
 
       const paintFrameContent = (ctx, mx, my, mw, mh, sevOverlay, sevScale) => {
         ctx.drawImage(baseCanvas, mx, my, mw, mh);
-        if (win.isNowcast && ncFrames) {
-          const nf = ncFrames[Math.min(frameIdx, ncFrames.length - 1)];
-          if (nf) {
-            drawNowcastPolys(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
-            if (nf.marks?.length) drawNowcastMarks(ctx, nf.marks, proj.project, mx, my, sevScale);
+        if (nf) {
+          drawNowcastPolys(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
+          if (hasRadarNow && radarBuf.width > 0) {
+            ctx.save();
+            ctx.globalAlpha = radarAlpha;
+            ctx.drawImage(radarBuf, mx, my, mw, mh);
+            ctx.restore();
+            drawRiskOutlines(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
+          }
+          if (nf.marks?.length) drawNowcastMarks(ctx, nf.marks, proj.project, mx, my, sevScale);
+          if (frameStrikes && frameStrikes.length) {
+            const ncDecay = Math.max(3 * 60000, (nf.b - nf.a) / 5);
+            drawAccumulatingStrikes(ctx, frameStrikes, frameEndMs, ncDecay, proj.project, mx, my, sevScale);
           }
           return;
         }
@@ -1994,9 +2014,8 @@ export function initExport(deps) {
         }
       };
 
-      const nfForStamp = win.isNowcast && ncFrames ? ncFrames[Math.min(frameIdx, ncFrames.length - 1)] : null;
-      const stampText = nfForStamp
-        ? `${fmtLocal(new Date(nfForStamp.a))}–${fmtLocal(new Date(nfForStamp.b))} (+${nfForStamp.offsetMin}m)`
+      const stampText = nf
+        ? `${fmtLocal(new Date(nf.a))}–${fmtLocal(new Date(nf.b))} (+${nf.offsetMin}m)`
         : `${fmtUtcShort(d)} · ${fmtLocal(d)} loc`;
 
       const commonArgs = {
@@ -2355,6 +2374,8 @@ export function initExport(deps) {
         <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small>${activeLayout === 'hazards4' ? 'Per-hazard Level 1–3 contours &amp; legend' : 'Hatched Level 1–3 contours &amp; legend'}</small></span><input type="checkbox" class="switch" id="exSeverity" ${EX.severity ? 'checked' : ''}></label>` : ''}
         ${!isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : run.type === 'nowcast' ? `
           <div class="note slim" style="margin:2px 0"><span>Animates the <b>next 3 hours</b> of Nowcast forecasts (${run.frameDurMin || 60} min per frame) using ${EX.file === 'video' ? '5-minute' : '15-minute'} steps.</span></div>
+          <label class="item layer"><span><b>Overlay rain radar</b><small>Observed radar at the end of each frame that has already passed (archive runs)</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
+          <label class="item layer"><span><b>Overlay lightning strikes</b><small>Observed strikes inside each frame window (archive runs)</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
         ` : `
           <label class="item layer"><span><b>Animate rain radar</b><small>Observed radar frames through the HOCO period</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
           <label class="item layer"><span><b>Accumulate lightning strikes</b><small>Strikes persist and decay in colour as storms evolve</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
