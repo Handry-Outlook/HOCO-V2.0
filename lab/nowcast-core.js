@@ -51,21 +51,23 @@ export async function radarFrame(G, ms, live = false) {
 }
 
 // ---- motion: where the pattern (radar and strikes together) was 30 minutes earlier. Cells per 15 minutes, smooth over the map.
-const TILE = 16, MAXS = 11; export const MOT = { pen: 0.001, sub: true };
-export function motion(G, A, B, last) {
+const TILE = 16, MAXS = 11; export const MOT = { pen: 0.001, sub: true, old: 0.5, turn: 0, fast: 1 };
+export function motion(G, pairs, last) {   // pairs of [now, 30 minutes before]; a second, older pair steadies it
   const { NC, NR, n } = G, tr = Math.ceil(NR / TILE), tc = Math.ceil(NC / TILE), S = 2 * MAXS + 1, sc = Array.from({ length: tr * tc }, () => new Float64Array(S * S)), w = new Float64Array(tr * tc);
-  for (let k = 0; k < n; k++) { const v = A[k]; if (v < 0.05) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t]; w[t] += v;
-    for (let dy = -MAXS; dy <= MAXS; dy++) { const y = r - dy; if (y < 0 || y >= NR) continue; for (let dx = -MAXS; dx <= MAXS; dx++) { const x = c - dx; if (x >= 0 && x < NC) { const d = v - B[y * NC + x]; s[(dy + MAXS) * S + dx + MAXS] += v * (1 - Math.min(1, Math.abs(d) * 1.2)); } } } }
+  for (const [A, B, pw] of pairs) for (let k = 0; k < n; k++) { const v = A[k] * pw, v0 = A[k]; if (v0 < 0.05) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t]; w[t] += v;
+    for (let dy = -MAXS; dy <= MAXS; dy++) { const y = r - dy; if (y < 0 || y >= NR) continue; for (let dx = -MAXS; dx <= MAXS; dx++) { const x = c - dx; if (x >= 0 && x < NC) { const d = v0 - B[y * NC + x]; s[(dy + MAXS) * S + dx + MAXS] += v * (1 - Math.min(1, Math.abs(d) * 1.2)); } } } }
   // best match, then its true peak between cells: whole cells alone only allow speeds in steps of 10 km/h
   const pen = MOT.pen, best = (s, tot) => { let m = -1, q = 0; const f = (i) => { const dy = ((i / S) | 0) - MAXS, dx = i % S - MAXS; return s[i] / (1 + pen * (dx * dx + dy * dy)); }; for (let i = 0; i < S * S; i++) { const v = f(i); if (v > m) { m = v; q = i; } } if (!(m > 0.15 * tot)) return null; let x = q % S, y = (q / S) | 0;
     const pk = (a, b, c) => { const d = a - 2 * b + c; return d < 0 ? clip((a - c) / 2 / d, -0.5, 0.5) : 0; }; if (MOT.sub && x > 0 && x < S - 1 && y > 0 && y < S - 1) { const dx = pk(f(q - 1), m, f(q + 1)), dy = pk(f(q - S), m, f(q + S)); x += dx; y += dy; } return [(x - MAXS) / 2, (y - MAXS) / 2]; };
   const add = (L) => { const o = new Float64Array(S * S); for (const t of L) for (let i = 0; i < S * S; i++) o[i] += sc[t][i]; return o; }, all = [...w.keys()], W0 = w.reduce((a, b) => a + b, 0);
-  const g = (W0 > 5 && best(add(all), W0)) || last?.g || [0, 0], U = new Float64Array(tr * tc), V = new Float64Array(tr * tc);
+  const g = (W0 > 5 && best(add(all), W0)) || last?.raw || last?.g || [0, 0], U = new Float64Array(tr * tc), V = new Float64Array(tr * tc);
   for (let r = 0; r < tr; r++) for (let c = 0; c < tc; c++) { const L = []; let wt = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (r + i >= 0 && r + i < tr && c + j >= 0 && c + j < tc) { L.push((r + i) * tc + c + j); wt += w[L.at(-1)]; }
     const m = wt > 12 ? best(add(L), wt) : null, a = m ? wt / (wt + 25) : 0; U[r * tc + c] = (m ? m[0] : 0) * a + g[0] * (1 - a); V[r * tc + c] = (m ? m[1] : 0) * a + g[1] * (1 - a); }
   const u = new Float32Array(n), v = new Float32Array(n);
   for (let k = 0; k < n; k++) { const y = clip((((k / NC) | 0) + 0.5) / TILE - 0.5, 0, tr - 1), x = clip((k % NC + 0.5) / TILE - 0.5, 0, tc - 1), r = Math.min(tr - 2, y | 0), c = Math.min(tc - 2, x | 0), a = y - r, b = x - c, f = (Q) => (Q[r * tc + c] * (1 - b) + Q[r * tc + c + 1] * b) * (1 - a) + (Q[(r + 1) * tc + c] * (1 - b) + Q[(r + 1) * tc + c + 1] * b) * a; u[k] = f(U); v[k] = f(V); }
-  return { g, u, v };
+  // organised storms tend to track to the right of, and a little faster than, the echoes themselves
+  const a = MOT.turn / R2D, C = Math.cos(a) * MOT.fast, Z = Math.sin(a) * MOT.fast; if (a || MOT.fast !== 1) { for (let k = 0; k < n; k++) { const p = u[k], q = v[k]; u[k] = p * C - q * Z; v[k] = p * Z + q * C; } return { g: [g[0] * C - g[1] * Z, g[0] * Z + g[1] * C], u, v, raw: g }; }
+  return { g, u, v, raw: g };
 }
 export function carry(G, F, mot, min) { const { NC, NR, n } = G, o = new Float32Array(n), s = min / 15; if (!F.some(v => v)) return o;   // value now upstream of each place
   for (let k = 0; k < n; k++) { const y = ((k / NC) | 0) - mot.v[k] * s, x = k % NC - mot.u[k] * s, r = Math.floor(y), c = Math.floor(x); if (r < 0 || c < 0 || r >= NR - 1 || c >= NC - 1) continue; const a = y - r, b = x - c, q = r * NC + c;
@@ -94,9 +96,10 @@ function trust(D, b0) {   // lightning seen in the last 2 hours against what Hou
   for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
   return m ? clip((so / m / G.n + 0.02) / (se / m / G.n + 0.02), 0.25, 2) : 1; }
 export function state(D, b0, given, tr) {   // given: motion worked out on the 5 km grid   // everything known at issue time
-  const { G } = D, n = G.n, T = D.t0 + b0 * 300, lag = D.lag ?? RLAG, fr = (m) => D.radar.get((T - (lag + m) * 60) * 1000) || null, z0 = fr(0), z1 = fr(15), z2 = fr(30);
+  const { G } = D, n = G.n, T = D.t0 + b0 * 300, lag = D.lag ?? RLAG, fr = (m) => D.radar.get((T - (lag + m) * 60) * 1000) || null, z0 = fr(0), z1 = fr(15), z2 = fr(30), z3 = fr(45);
   const pat = (z, a) => { const o = new Float32Array(n); if (z) for (let k = 0; k < n; k++) o[k] = clip((z[k] - 18) / 30, 0, 1); const s = G.blur(counts(G, D.bins, a - 3, a), 4); for (let k = 0; k < n; k++) if (s[k]) o[k] = Math.min(1.5, o[k] + 0.4 * Math.log1p(4 * s[k])); return G.blur(o, 3); };
-  const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = given || motion(G, pat(z0, b0 - Math.round(lag / 5)), pat(z0 ? z2 : null, b0 - 6 - Math.round(lag / 5)), lastOk); D.mot = mot; D.motB = b0;
+  const back = Math.round(lag / 5), pairs = given ? null : [[pat(z0, b0 - back), pat(z0 ? z2 : null, b0 - 6 - back), 1]]; if (pairs && z1 && z3 && MOT.old) pairs.push([pat(z1, b0 - 3 - back), pat(z3, b0 - 9 - back), MOT.old]);
+  const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = given || motion(G, pairs, lastOk); D.mot = mot; D.motB = b0;
   const live = footprint(G, D.bins, b0 - 3, b0), c0 = G.blur(counts(G, D.bins, b0 - 3, b0), 8), c1 = carry(G, G.blur(counts(G, D.bins, b0 - 6, b0 - 3), 8), mot, 15), core = new Float32Array(n), wet = new Float32Array(n), grow = new Float32Array(n), top = new Float32Array(n), hold = new Float32Array(n), born = new Float32Array(n), trend = new Float32Array(n), rate = new Float32Array(n);
   if (z0) { const q = z1 && carry(G, G.dilate(z1), mot, 15), q2 = z2 && carry(G, G.dilate(z2), mot, 30);
     for (let k = 0; k < n; k++) { const z = z0[k]; if (z >= 40) core[k] = clip((z - 40) / 10, 0, 1); if (z > 50) top[k] = clip((z - 50) / 12, 0, 1);
