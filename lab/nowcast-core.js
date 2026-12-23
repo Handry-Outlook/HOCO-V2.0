@@ -82,7 +82,11 @@ export const pointsOf = (g) => (g.features || []).filter(f => f.geometry?.type =
 // ---- one day (or the live feed): D = { G, t0, bins, radar: Map(ms -> frame), hc: [{a, b, g}] }
 export const RLAG = 10;   // the newest radar frame used is 10 minutes old
 // the hour's map from the newest Hourcast already issued at time T
-export const hcAt = (D, t, T) => { let m = null; for (const w of D.hc) if (t >= w.a && t < w.b && (w.i || 0) <= T && (!m || (w.i || 0) > (m.i || 0))) m = w; return m?.g; };
+export const hcStep = (D, t, T) => { let m = null; for (const w of D.hc) if (t >= w.a && t < w.b && (w.i || 0) <= T && (!m || (w.i || 0) > (m.i || 0))) m = w; return m; };
+// Each hourly map comes from the weather at the START of its hour, so between two hours both are used: 14:45 is a quarter of the 14:00 map and three quarters of the 15:00 one.
+export const BLEND = { mode: 1 };   // 1: maps sit at the start of the hour, 0.5: in the middle, 0: no blending
+export function hcAt(D, t, T) { const m = hcStep(D, t, T); if (!m || !BLEND.mode) return m?.g; const s = m.b - m.a, f = (t - m.a) / s - (BLEND.mode === 1 ? 0 : 0.5), o = hcStep(D, f >= 0 ? m.b + 1 : m.a - 1, T); if (!o || !f) return m.g; const w = Math.abs(f), key = m.a + '|' + o.a + '|' + (m.i || 0) + '|' + (o.i || 0) + '|' + w.toFixed(3), c = (D.hcm ??= new Map()); let g = c.get(key);
+  if (!g) { g = new Float32Array(D.G.n); for (let k = 0; k < g.length; k++) g[k] = (1 - w) * m.g[k] + w * o.g[k]; c.set(key, g); if (c.size > 60) c.delete(c.keys().next().value); } return g; }
 function trust(D, b0) {   // lightning seen in the last 2 hours against what Hourcast expected
   const { G } = D; D.slot ??= new Map(); let so = 0, se = 0, m = 0;
   for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
