@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=8';
-import { severe } from './nowcast-severe.js?v=8';
-import { flashes } from './nowcast-sat.js?v=8';
+import * as N from './nowcast-core.js?v=9';
+import { severe } from './nowcast-severe.js?v=9';
+import { flashes } from './nowcast-sat.js?v=9';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -44,7 +44,7 @@ async function hourcast(region, G, T) {
 const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
 // ---- the zoom box: a 2.5 km grid inside it, chance within 5 km, for the first hour. Storms coming in from 70 km around are included.
-let last = null, bw = null; async function zoom(q) { const L = last; if (!L || !L.S.z0) return; const [x0, y0, x1, y1] = q.box, mid = (y0 + y1) / 2, mx = 70 / (111.3 * Math.cos(mid / N.R2D)), R = { W: x0 - mx, E: x1 + mx, S: y0 - 0.63, N: y1 + 0.63 }, G = N.makeGrid(R, 2, 5), c = performance.now(); bw ??= W.box; if (!bw) return;
+let last = null, bw = null; async function zoom(q) { const L = last; if (!L || !L.S.z0) return; const [x0, y0, x1, y1] = q.box, mid = (y0 + y1) / 2, mx = 70 / (111.3 * Math.cos(mid / N.R2D)), R = { W: x0 - mx, E: x1 + mx, S: y0 - 0.63, N: y1 + 0.63 }, G = N.makeGrid(R, 2, 5), c = performance.now(); bw ??= W.box;
   const { D, S, T, P } = L, D2 = { G, t0: D.t0, NB: D.NB, lag: D.lag, ...N.binStrikes(G, P, D.t0, D.NB), radar: new Map(), hc: D.hc.filter(x => x.b > T - 7200 && x.a < T + 7200).map(x => ({ ...x, g: warp(x.g, D.G, G) })) }; G.clutter = null;
   await Promise.all([0, 15, 30].map(async m => { const ms = (T - (D.lag + m) * 60) * 1000, z = await N.radarFrame(G, ms, L.live, 7) || (L.live && await N.radarFrame(G, ms, false, 7)); if (z) { wipe(z, G, D.G); D2.radar.set(ms, z); } }));
   const mot = { g: S.mot.g.map(v => v * 2), u: warp(S.mot.u, D.G, G).map(v => v * 2), v: warp(S.mot.v, D.G, G).map(v => v * 2) }, S2 = N.state(D2, Math.round((T - D.t0) / 300), mot, S.trust); S2.speed = S.speed; const maps = [15, 30, 45, 60].map(m => { const p = N.predict(D2, S2, m, bw); return p && Uint8Array.from(p, v => Math.round(250 * v)); });
@@ -52,7 +52,7 @@ let last = null, bw = null; async function zoom(q) { const L = last; if (!L || !
 function warp(F, A, B) { const o = new Float32Array(B.n); for (let k = 0; k < B.n; k++) { const x = (B.lon(k % B.NC) - A.W) / A.DLON - 0.5, y = A.row(B.lat((k / B.NC) | 0)) - 0.5; const r = Math.max(0, Math.min(A.NR - 2, Math.floor(y))), c = Math.max(0, Math.min(A.NC - 2, Math.floor(x))), a = Math.max(0, Math.min(1, y - r)), b = Math.max(0, Math.min(1, x - c)), q = r * A.NC + c; o[k] = (F[q] * (1 - b) + F[q + 1] * b) * (1 - a) + (F[q + A.NC] * (1 - b) + F[q + A.NC + 1] * b) * a; } return o; }
 function wipe(z, B, A) { if (A.clutter) for (let k = 0; k < B.n; k++) if (z[k]) { const q = A.cell(B.lat((k / B.NC) | 0), B.lon(k % B.NC)); if (q >= 0 && A.clutter[q]) z[k] = 0; } }
 onmessage = async ({ data: q }) => { if (q.zoomOnly) { try { await zoom(q); } catch (e) { postMessage({ id: q.id, zoom: null }); } return; } const id = ++job, dead = () => id !== job, tm = {}; try {
-  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=8`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=9`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
   let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
   if (dead()) return; say(q.id, 'Loading radar…'); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
