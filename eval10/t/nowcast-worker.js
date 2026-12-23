@@ -171,7 +171,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   // a lightning feed that has stopped would look like every storm dying at once
   let europe = null; if (live) { let last = 0, before = 0; for (const p of P) if (p.t <= T && p.t > last) last = p.t; for (const p of P) if (p.t <= last && p.t > last - 3600) before++; europe = { gap: T - last, before }; }
   const gap = N.feedGap(D, b0Init, europe); if (gap && !q.nohold) { D.bins = N.holdStrikes(D, b0Init, gap, S.mot); D.slot = null; S = N.state(D, b0Init); }
-  const cuSoon = cumulus(GW, T, S.mot).catch(() => null);
+  const cuSoon = (q.noCu ? Promise.resolve(null) : cumulus(G, GW, T, S.mot, 60000)).catch(() => null);
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
@@ -237,7 +237,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   const RR = N.hourRadar(D, S), HH = N.STARTS.map(s => N.hcAligned(D, T + s * 60 + 1800, T)), first = N.STARTS.map((s, i) => { const u = N.unionOf(GW, out, i), h = HH[i]; return u && h ? N.hourMap(GW, N.hourInputs(GW, u, h, RR, S, s), check, at(s)) : null; });
   if (q.tab) { const known = Math.min(Date.now() / 1000, T + 10800), cols = N.NEW.length + 6, rows = [], nil = new Float32Array(GW.n), ND = N.NODES.map(s => { const i = s / 15; if (!first[i] || !HH[i] || T + s * 60 + 3600 > known) return null; const F = N.newInputs(D, S, EA, s, HH[i]); for (const f of N.NEW) F[f] ??= nil; return { s, F, p: first[i], y: GW.dilate(N.footprint(GW, D.bins, b0 + s / 5, b0 + s / 5 + 12)) }; });
     for (let r = (q.off || 0) % q.tab; r < GW.NR; r += q.tab) for (let c = (q.off * 7 || 0) % q.tab; c < GW.NC; c += q.tab) { const k = r * GW.NC + c; if (!GW.isIn(k)) continue; for (const N1 of ND) { if (!N1 || N.newWeight(N1.F, k) < .35) continue; rows.push(N1.s, GW.lat(r), GW.lon(c), N1.y[k], N1.p[k], HH[N1.s / 15][k]); for (const f of N.NEW) rows.push(N1.F[f][k]); } }
-    const R = Float32Array.from(rows); postMessage({ id: q.id, T, cols, tab: R, src: h.src, cu: cu ? cu.at : null, cuMs: tm.cu }, [R.buffer]); return; }
+    const R = Float32Array.from(rows); postMessage({ id: q.id, T, cols, tab: R, src: h.src, cu: cu ? cu.at : null }, [R.buffer]); return; }
   const hourly = N.newStorms(D, S, EA, first, HH, q.J ? (W.J ??= q.J) : W.fresh, q.fresh || (W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all')).map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
   tm.base = Math.round(performance.now() - c); c = performance.now(); for (let i = 0; i < out.length; i++) out[i] = GW.crop(out[i]); const sure = F.map((f, i) => f && GW.crop(N.certainty(f, GW, LE[i]))), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
