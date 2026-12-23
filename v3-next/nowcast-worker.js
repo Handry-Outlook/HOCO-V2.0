@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=21';
-import { severe, soundings } from './nowcast-severe.js?v=21';
-import { flashes } from './nowcast-sat.js?v=21';
+import * as N from './nowcast-core.js?v=22';
+import { severe, soundings } from './nowcast-severe.js?v=22';
+import { flashes } from './nowcast-sat.js?v=22';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -83,14 +83,15 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   let env = null, init = null;
   if (hot.points.length) {
     say(q.id, 'Checking sounding…', slot);
-    const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: 6, timeoutMs: 4000 });
+    const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: hot.points.length, timeoutMs: 4000 });
     if (dead()) return;
     const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air);
-    env = samples.length ? N.soundingField(G, samples) : null;
+    env = samples.length ? N.soundingField(G, samples, hot.sigmaKm) : null;
     if (samples.length) {
       const quiet = samples.filter(s => s.kind === 'quiet'), use = quiet.length ? quiet : samples;
       const avg = (fn) => use.reduce((a, s) => a + fn(s.air), 0) / use.length;
-      const score = avg(a => a.initScore);
+      const initNow = avg(a => a.initNow ?? a.initScore ?? 0);
+      const initPeak = avg(a => a.initPeak ?? a.initScore ?? 0);
       const capeMax = Math.round(Math.max(...use.map(s => s.air.capeMax3h ?? s.air.cape ?? 0)));
       const cinVals = use.map(s => s.air.cinNow).filter(Number.isFinite);
       const cinMinVals = use.map(s => s.air.cinMin3h).filter(Number.isFinite);
@@ -99,19 +100,24 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
       const liVals = use.map(s => s.air.liMin3h).filter(Number.isFinite);
       const liMin = liVals.length ? +Math.min(...liVals).toFixed(1) : null;
       const lapse = +avg(a => a.lapseMax || 0).toFixed(1);
+      const gammaM = +avg(a => a.gammaM || 5.5).toFixed(1);
+      const lclMin = Math.round(Math.min(...use.map(s => s.air.lclMin3h ?? 1000)));
       const spread = +avg(a => a.spreadMin3h ?? 0).toFixed(1);
-      const eroding = cinNow != null && cinMin3h != null && cinNow - cinMin3h >= 15;
-      const regime = score >= 0.60 ? 'supportive' : score >= 0.34 ? 'marginal' : 'unsupportive';
+      const rising = initPeak - initNow > 0.12;
+      const pctNow = Math.round(initNow * 100), pctPeak = Math.round(initPeak * 100);
       const note = !quiet.length
-        ? `Strong non-electrified radar core${samples.length > 1 ? 's' : ''} damped initially (CAPE up to ${capeMax} J/kg).`
-        : regime === 'supportive'
-          ? (eroding
-            ? `Little radar sign yet, but sounding looks supportive as cap erodes (CIN ${cinNow}→${cinMin3h} J/kg, CAPE up to ${capeMax} J/kg) — initiation may be delayed.`
-            : `Little radar sign yet, but sounding stays supportive (CAPE up to ${capeMax} J/kg) — initiation may simply be delayed.`)
-          : regime === 'marginal'
-            ? `Little radar sign and sounding looks marginal${cinNow != null && cinNow >= 40 ? ` / capped (CIN ${cinNow}${cinMin3h != null && cinMin3h !== cinNow ? `→${cinMin3h}` : ''} J/kg)` : ''} — quiet-area chances eased adaptively.`
-            : `Little radar sign and sounding looks unfavourable (CAPE up to ${capeMax} J/kg${cinNow != null && cinNow >= 60 ? `, CIN ${cinNow} J/kg` : ''}) — quiet-area initiation strongly damped.`;
-      init = { checked: hot.quietCount, coresChecked: hot.coreCount, got: samples.length, quietGot: quiet.length, score: Math.round(score * 100), capeMax, cinNow, cinMin3h, liMin, lapse, spread, regime, note };
+        ? `Non-electrified radar core${samples.length > 1 ? 's' : ''} relaxed initially via buoyancy (CAPE up to ${capeMax} J/kg).`
+        : rising
+          ? `Little radar sign yet, but sounding potential rises ${pctNow}%→${pctPeak}% over 3 h${cinNow != null && cinMin3h != null && cinMin3h < cinNow ? ` (CIN ${cinNow}→${cinMin3h} J/kg)` : ''} — initiation may simply be delayed.`
+          : initPeak >= 0.55
+            ? `Little radar sign yet, but sounding remains supportive (${pctNow}%→${pctPeak}%, CAPE up to ${capeMax} J/kg) — initiation may be delayed.`
+            : `Sounding initiation potential ${pctNow}%→${pctPeak}% (CAPE up to ${capeMax} J/kg${cinNow != null ? `, CIN ${cinNow} J/kg` : ''}) — quiet-area chances adjusted smoothly with Hourcast.`;
+      init = {
+        checked: hot.quietCount, coresChecked: hot.coreCount, got: samples.length, quietGot: quiet.length,
+        initNow: pctNow, initPeak: pctPeak, score: pctPeak,
+        capeMax, cinNow, cinMin3h, liMin, lapse, gammaM, lclMin, spread,
+        sigmaKm: Math.round(hot.sigmaKm), pThresh: Math.round(hot.pThresh * 100), note,
+      };
     }
   }
   say(q.id, 'Working it out…', slot); const b0 = (T - t0) / 300; let c = performance.now(); const [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];

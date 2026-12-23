@@ -148,104 +148,133 @@ export function row(F, S, k, x) {   // fills x, returns which rule applies: true
   if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; x[7] = F.past[k]; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return true; }
   x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k] * sup; x[5] = Math.log1p(20 * F.far[k]); x[6] = F.past[k]; x[7] = F.core[k] * sup; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return false; }
 const dot = (w, x) => { let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; return s; };
-// ---- sounding-gated initiation: sample quiet Hourcast hotspots (and non-electrified strong cores), interpolate smoothly, and adapt by Hourcast confidence + thermodynamics
+// ---- sounding-gated initiation: geometry-derived hotspot sampling, Gaussian sounding field, and physical relaxation / Bayesian retention
+export const TAU_CONV = 25;   // characteristic cumulus-to-electrification timescale (minutes)
+const P_CONTOUR_MIN = 0.05;   // lowest plotted HOCO probability contour
+const MAX_API_BATCH = 8;      // hard single-request ceiling for Open-Meteo rate hygiene
 const haversineKm = (la1, lo1, la2, lo2) => { const r = Math.PI / 180, dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r, a = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(a))); };
 export function initiationHotspots(D, S) {
   const { G } = D, n = G.n, hcPeak = new Float32Array(n);
+  let hcMax = 0;
   for (const s of [0, 60, 120]) {
     const h = hcAt(D, S.T + s * 60 + 1800, S.T);
     if (!h) continue;
-    for (let k = 0; k < n; k++) if (h[k] > hcPeak[k]) hcPeak[k] = h[k];
+    for (let k = 0; k < n; k++) {
+      if (h[k] > hcPeak[k]) hcPeak[k] = h[k];
+      if (hcPeak[k] > hcMax) hcMax = hcPeak[k];
+    }
   }
+  const midLat = 0.5 * (G.R.S + G.R.N);
+  const dOmKm = 0.5 * 111.32 * Math.max(0.2, Math.cos(midLat / R2D));   // Open-Meteo 0.5° sample spacing
+  const diagKm = Math.hypot(G.NC * G.KM, G.NR * G.KM);
+  const pThresh = hcMax >= P_CONTOUR_MIN ? Math.max(P_CONTOUR_MIN, hcMax / Math.E) : Infinity;
+
   const activeLive = G.dilate(G.dilate(S.live));
-  const activeRadar = S.z0 ? G.dilate(Uint8Array.from(S.z0, z => z >= 45 ? 1 : 0)) : null;
+  const coreField = S.core || (S.z0 ? Float32Array.from(S.z0, z => (z >= 40 ? clip((z - 40) / 10, 0, 1) : 0)) : null);
+  const activeRadar = coreField ? Uint8Array.from(coreField, v => v > 0 ? 1 : 0) : null;
+
   const quietCand = [], coreCand = [];
   for (let k = 0; k < n; k++) {
     if (activeLive[k]) continue;
-    if (hcPeak[k] >= 0.15 && !(activeRadar && activeRadar[k])) quietCand.push(k);
-    else if (S.z0 && S.z0[k] >= 45 && !S.still?.[k]) coreCand.push(k);
+    if (hcPeak[k] >= pThresh && !(activeRadar && activeRadar[k])) quietCand.push(k);
+    else if (coreField && coreField[k] > 0 && !S.still?.[k]) coreCand.push(k);
   }
   quietCand.sort((a, b) => hcPeak[b] - hcPeak[a]);
-  coreCand.sort((a, b) => S.z0[b] - S.z0[a]);
-  const points = [], farEnough = (la, lo) => points.every(p => haversineKm(la, lo, p.lat, p.lon) >= 70);
+  coreCand.sort((a, b) => (S.z0 ? S.z0[b] - S.z0[a] : coreField[b] - coreField[a]));
+
+  // Derive mesoscale decorrelation radius σ and Nyquist spacing from the quiet risk area itself
+  const areaQuiet = quietCand.length * G.KM * G.KM;
+  const rEq = Math.sqrt(areaQuiet / Math.PI);
+  const areaRatio = areaQuiet / Math.max(1, Math.PI * dOmKm * dOmKm);
+  const sigmaKm = areaQuiet > 0
+    ? clip(rEq / Math.sqrt(Math.max(1, Math.log(1 + areaRatio))), 2 * dOmKm, 0.35 * diagKm)
+    : 2.5 * dOmKm;
+  const minSepKm = Math.SQRT2 * sigmaKm;   // adjacent Gaussian kernels overlap at e^-1
+
+  const points = [], farEnough = (la, lo) => points.every(p => haversineKm(la, lo, p.lat, p.lon) >= minSepKm);
   let quietCount = 0, coreCount = 0;
   for (const k of quietCand) {
-    if (quietCount >= 5 || points.length >= 6) break;
+    if (points.length >= MAX_API_BATCH) break;
     const lat = G.lat((k / G.NC) | 0), lon = G.lon(k % G.NC);
     if (!farEnough(lat, lon)) continue;
     points.push({ lat, lon, kind: 'quiet', hcPeak: hcPeak[k] });
     quietCount++;
   }
   for (const k of coreCand) {
-    if (coreCount >= 2 || points.length >= 6) break;
+    if (points.length >= MAX_API_BATCH) break;
     const lat = G.lat((k / G.NC) | 0), lon = G.lon(k % G.NC);
     if (!farEnough(lat, lon)) continue;
-    points.push({ lat, lon, kind: 'core', hcPeak: hcPeak[k], dbz: S.z0[k] });
+    points.push({ lat, lon, kind: 'core', hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
     coreCount++;
   }
-  return { points, quietCount, coreCount };
+  return { points, quietCount, coreCount, sigmaKm, minSepKm, pThresh: Number.isFinite(pThresh) ? pThresh : 0 };
 }
-export function soundingField(G, samples) {
-  const n = G.n, w = new Float32Array(n), sup = new Float32Array(n), cape = new Float32Array(n), cinNow = new Float32Array(n), cinEroding = new Float32Array(n);
+export function soundingField(G, samples, sigmaKm) {
+  const n = G.n, w = new Float32Array(n), buoy = new Float32Array(n);
+  const curve = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   if (!samples?.length) return null;
-  const inv2s2 = 1 / (2 * 85 * 85), maxKm = 200;
   const valid = samples.filter(s => s?.air);
   if (!valid.length) return null;
+  const midLat = 0.5 * (G.R.S + G.R.N);
+  const sig = Math.max(25, Number.isFinite(sigmaKm) ? sigmaKm : 2.5 * 0.5 * 111.32 * Math.max(0.2, Math.cos(midLat / R2D)));
+  const inv2s2 = 1 / (2 * sig * sig), maxKm = 2.5 * sig, maxKm2 = maxKm * maxKm;
+  const kmPerLon = 111.32 * Math.cos(midLat / R2D), kmPerLat = 111.32;
   for (let k = 0; k < n; k++) {
     const la = G.lat((k / G.NC) | 0), lo = G.lon(k % G.NC);
-    let sw = 0, mx = 0, aSup = 0, aCape = 0, aCin = 0, aEro = 0;
+    let sw = 0, mx = 0, aB = 0, c0 = 0, c1 = 0, c2 = 0, c3 = 0;
     for (const s of valid) {
-      const d = haversineKm(la, lo, s.lat, s.lon);
-      if (d > maxKm) continue;
-      const wk = Math.exp(-d * d * inv2s2);
+      const dx = (lo - s.lon) * kmPerLon, dy = (la - s.lat) * kmPerLat;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxKm2) continue;
+      const wk = Math.exp(-d2 * inv2s2);
       if (wk > mx) mx = wk;
       sw += wk;
-      aSup += wk * (s.air.initScore ?? 0.5);
-      aCape += wk * (s.air.capeMax3h ?? s.air.cape ?? 0);
-      aCin += wk * (s.air.cinNow ?? 0);
-      aEro += wk * (s.air.cinEroding ?? 0);
+      const sc = s.air.initCurve || [s.air.initScore ?? 0.5, s.air.initScore ?? 0.5, s.air.initScore ?? 0.5, s.air.initScore ?? 0.5];
+      c0 += wk * sc[0]; c1 += wk * sc[1]; c2 += wk * sc[2]; c3 += wk * sc[3];
+      aB += wk * (s.air.buoyCurve?.[0] ?? s.air.initNow ?? s.air.initScore ?? 0.5);
     }
     if (sw > 0) {
       w[k] = mx;
-      sup[k] = aSup / sw;
-      cape[k] = aCape / sw;
-      cinNow[k] = aCin / sw;
-      cinEroding[k] = aEro / sw;
+      buoy[k] = aB / sw;
+      curve[0][k] = c0 / sw;
+      curve[1][k] = c1 / sw;
+      curve[2][k] = c2 / sw;
+      curve[3][k] = c3 / sw;
     }
   }
-  return { w, sup, cape, cinNow, cinEroding };
+  return { w, buoy, curve, sigmaKm: sig };
 }
-export function initMultiplier(L, hcVal, sup, cinNow, cinEroding) {
-  const hcConf = clip((hcVal - 0.10) / 0.55, 0, 1);
-  const envSup = clip(0.68 * sup + 0.32 * hcConf * (0.35 + 0.65 * sup), 0, 1);
-  const delayMin = cinNow > 40 && cinEroding > 15 ? clip(cinNow / 5, 0, 35) : 0;
-  const leadF = clip((L - (10 + 0.5 * delayMin)) / (60 + 0.5 * delayMin), 0, 1);
-  const shortMult = 0.25 + 0.50 * envSup;
-  const longMult = Math.min(1, 0.30 + 0.72 * envSup);
-  return clip(shortMult + (longMult - shortMult) * leadF, 0.15, 1);
+export function initMultiplier(L, hcVal, initL, init0) {
+  const pH = clip(hcVal, 0, 1);
+  const fGrow = 1 - Math.exp(-Math.max(0, L) / TAU_CONV);
+  const mEnv = clip(initL, 1e-3, 1) ** (1 - 0.5 * pH);
+  const mGrow = Math.max(1e-3, fGrow) ** (1 - 0.5 * clip(init0, 0, 1));
+  return clip(mEnv * mGrow, 0, 1);
 }
-export function coreInitDamp(L, coreVal, cape) {
-  const earlyW = clip((75 - L) / 60, 0, 1);
-  const lowCape = cape != null ? clip((350 - cape) / 300, 0, 1) : 0.45;
-  return clip(1 - earlyW * (0.20 + 0.32 * lowCape) * clip(coreVal, 0, 1), 0.35, 1);
+export function coreInitDamp(L, coreVal, pBuoy) {
+  const b = pBuoy == null ? 0.5 : clip(pBuoy, 0, 1);
+  return clip(1 - clip(coreVal, 0, 1) * (1 - b) * Math.exp(-Math.max(0, L) / TAU_CONV), 0, 1);
 }
 export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
   if (!F) return null;
   const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L];
+  const hr = clip(L / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
   for (let k = 0; k < G.n; k++) {
     if (row(F, S, k, x)) {
       P[k] = sg(dot(w.near, x));
       continue;
     }
     let p = sg(damp(dot(w.none, x)));
-    if (F.core[k] > 0.05) {
-      const capeK = env && env.w[k] > 0.15 ? env.cape[k] : null;
-      p *= coreInitDamp(L, F.core[k], capeK);
+    if (F.core[k] > 0) {
+      const pBuoyK = env && env.w[k] > 0 ? 0.5 + env.w[k] * (env.buoy[k] - 0.5) : 0.5;
+      p *= coreInitDamp(L, F.core[k], pBuoyK);
     }
-    if (env && env.w[k] > 0.05) {
-      const quietW = env.w[k] * (1 - clip(F.core[k] / 0.35, 0, 1)) * clip((F.h[k] - 0.05) / 0.10, 0, 1);
-      if (quietW > 0.01) {
-        const mult = initMultiplier(L, F.h[k], env.sup[k], env.cinNow[k], env.cinEroding[k]);
+    if (env && env.w[k] > 0) {
+      const quietW = env.w[k] * (1 - clip(F.core[k], 0, 1));
+      if (quietW > 0) {
+        const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
+        const init0 = env.curve[0][k];
+        const mult = initMultiplier(L, F.h[k], initL, init0);
         p *= 1 - quietW * (1 - mult);
       }
     }
@@ -274,7 +303,7 @@ export function selfCheck(D, b0, W) { const { G } = D, b = b0 - 6, m = D.mot, mb
 // Radar around each place for the hour view: strongest core, and whether the area of strong echo is growing.
 export function hourRadar(D, S) { const { G } = D, n = G.n, fr = (m) => echo(D, (S.T - (S.lag + m) * 60) * 1000), z0 = S.z0, z1 = fr(30) || fr(15), top = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), gr = new Float32Array(n); if (z0) { for (let k = 0; k < n; k++) { if (S.still?.[k]) continue; if (z0[k] > 45) top[k] = clip((z0[k] - 45) / 15, 0, 1); if (z0[k] >= 40) A[k] = 1; if (z1 && z1[k] >= 40) B[k] = 1; } }
   const a = G.blur(A, 12), b = z1 ? carry(G, G.blur(B, 12), S.mot, 30) : a; for (let k = 0; k < n; k++) { gr[k] = clip(Math.log((a[k] + 0.01) / (b[k] + 0.01)), -1.5, 1.5) * clip(Math.max(a[k], b[k]) * 20, 0, 1); } return { top: G.dilate(G.dilate(top)), grow: gr }; }
-export function hourInputs(G, any, hc, R, S, s) { const near = G.blur(any, 8), wide = G.blur(any, 22), a = new Float32Array(G.n), b = new Float32Array(G.n), c = new Float32Array(G.n), lone = new Float32Array(G.n), sg = 5 + 0.12 * (s + 30), mv = (F) => carry(G, G.blur(F, sg), S.mot, s + 30 + S.lag - 7.5); const top = mv(R.top), loneScale = s < 45 ? 0.65 + 0.35 * (s / 45) : 1; for (let k = 0; k < G.n; k++) { a[k] = lo4(near[k]); b[k] = lo4(wide[k]); c[k] = lo4(hc[k]); lone[k] = Math.sqrt(top[k]) * clip((-2 - a[k]) / 3, 0, 1) * loneScale; } const sv = (F, age) => carry(G, G.blur(G.dilate(F), sg), S.mot, s + 30 + age - 7.5); const fl = sv(S.flash, S.liAge), co = sv(S.cool, S.irAge), both = new Float32Array(G.n); for (let k = 0; k < G.n; k++) both[k] = Math.sqrt(top[k] * Math.max(fl[k], co[k])) * clip((-2 - a[k]) / 3, 0, 1); return [a, b, c, top, lone, mv(R.grow), fl, both]; }
+export function hourInputs(G, any, hc, R, S, s) { const near = G.blur(any, 8), wide = G.blur(any, 22), a = new Float32Array(G.n), b = new Float32Array(G.n), c = new Float32Array(G.n), lone = new Float32Array(G.n), sg = 5 + 0.12 * (s + 30), mv = (F) => carry(G, G.blur(F, sg), S.mot, s + 30 + S.lag - 7.5); const top = mv(R.top), loneScale = 1 - 0.5 * Math.exp(-Math.max(0, s) / TAU_CONV); for (let k = 0; k < G.n; k++) { a[k] = lo4(near[k]); b[k] = lo4(wide[k]); c[k] = lo4(hc[k]); lone[k] = Math.sqrt(top[k]) * clip((-2 - a[k]) / 3, 0, 1) * loneScale; } const sv = (F, age) => carry(G, G.blur(G.dilate(F), sg), S.mot, s + 30 + age - 7.5); const fl = sv(S.flash, S.liAge), co = sv(S.cool, S.irAge), both = new Float32Array(G.n); for (let k = 0; k < G.n; k++) both[k] = Math.sqrt(top[k] * Math.max(fl[k], co[k])) * clip((-2 - a[k]) / 3, 0, 1); return [a, b, c, top, lone, mv(R.grow), fl, both]; }
 // lone: a strong core with no lightning near it yet. h: [base, near, wide, Hourcast, top, lone, growth, satellite flashes, a lone core with flashes or fast cooling above it, self-check]
 export function hourMap(G, X, r, h) { const o = new Float32Array(G.n), z0 = h[0] + h[9] * r; for (let k = 0; k < G.n; k++) { let z = z0; for (let j = 0; j < 8; j++) z += h[j + 1] * X[j][k]; o[k] = sg(z); } return o; }
 

@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=21';
+import * as N from './nowcast-core.js?v=22';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -89,48 +89,80 @@ export function parseSounding(h) {
   const es = (t) => 6.112 * Math.exp(17.67 * t / (t + 243.5)), q = (t, rh, p) => { const e = es(t) * rh / 100; return .622 * e / (p - e); }, qs = [[1000, .622 * es(g('dew_point_2m')) / 1000], ...LV.map(p => [p, q(g(`temperature_${p}hPa`), g(`relative_humidity_${p}hPa`), p)]), [300, 0]];
   let pw = 0; for (let i = 1; i < qs.length; i++) pw += (qs[i - 1][1] + qs[i][1]) / 2 * (qs[i - 1][0] - qs[i][0]) * 100 / 9.81;
 
-  // Initiation thermodynamics across T..T+3h (nowIdx..len-1)
+  // Physics-derived hourly initiation potential I(t) across T..T+3h (no heuristic scoring weights)
+  const Rd = 287.05, Rv = 461.5, GRAV = 9.80665, Cp = 1004.7, Lv = 2.501e6;
+  const GAMMA_D = (GRAV / Cp) * 1000;          // dry adiabatic lapse rate (~9.761 K/km)
+  const CAPE_0 = 0.5 * 20 * 20;                // kinetic energy scale for 20 m/s charge-separation updraft (200 J/kg)
+  const moistAdiabat = (tC, pHpa) => {
+    const tK = tC + 273.15, eSat = es(tC);
+    const rs = Math.max(0, 0.622 * eSat / Math.max(10, pHpa - eSat));
+    return GAMMA_D * (1 + (Lv * rs) / (Rd * tK)) / (1 + (Lv * Lv * rs) / (Cp * Rv * tK * tK));
+  };
+  const layerLapse = (t1, p1, t2, p2) => {
+    if (!Number.isFinite(t1) || !Number.isFinite(t2)) return null;
+    const tAvgC = 0.5 * (t1 + t2), tAvgK = tAvgC + 273.15;
+    const dzKm = (Rd * tAvgK / GRAV) * Math.log(p1 / p2) / 1000;
+    const gammaEnv = (t1 - t2) / dzKm;
+    const gammaM = moistAdiabat(tAvgC, 0.5 * (p1 + p2));
+    const frac = clip((gammaEnv - gammaM) / Math.max(0.1, GAMMA_D - gammaM), 0, 1);
+    return { gammaEnv, gammaM, frac };
+  };
+
   const fIdx = []; for (let i = nowIdx; i < len; i++) fIdx.push(i);
-  const fVals = (k) => fIdx.map(i => g(k, i)).filter(Number.isFinite);
-  const capeNow = Number.isFinite(g('cape')) ? g('cape') : 0;
-  const futCape = fVals('cape');
-  const capeMax3h = futCape.length ? Math.max(...futCape) : capeNow;
-  const capeTrend = capeMax3h - capeNow;
+  const rawInitCurve = [], rawBuoyCurve = [];
+  let capeMax3h = 0, cinMin3h = null, liMin3h = null, lapseMax = 0, gammaMRef = 5.5, lclMin3h = Infinity, spreadMin3h = Infinity;
+  for (const i of fIdx) {
+    const cVal = Number.isFinite(g('cape', i)) ? Math.max(0, g('cape', i)) : 0;
+    if (cVal > capeMax3h) capeMax3h = cVal;
+    const pCape = cVal / (cVal + CAPE_0);
+    const liVal = g('lifted_index', i);
+    const pBuoy = Number.isFinite(liVal) ? Math.sqrt(pCape / (1 + Math.exp(liVal / 2))) : pCape;
+    if (Number.isFinite(liVal)) liMin3h = liMin3h == null ? liVal : Math.min(liMin3h, liVal);
+
+    const cinRaw = g('convective_inhibition', i);
+    const cinAbs = Number.isFinite(cinRaw) ? Math.abs(cinRaw) : null;
+    if (cinAbs != null && i > nowIdx) cinMin3h = cinMin3h == null ? cinAbs : Math.min(cinMin3h, cinAbs);
+    const eBL = 50 + 0.08 * cVal;              // boundary-layer kinetic energy scale (J/kg)
+    const pCap = cinAbs != null ? Math.exp(-cinAbs / eBL) : 1;
+
+    const l85 = layerLapse(g('temperature_850hPa', i), 850, g('temperature_500hPa', i), 500);
+    const l75 = layerLapse(g('temperature_700hPa', i), 700, g('temperature_500hPa', i), 500);
+    const bestL = (l85 && (!l75 || l85.frac >= l75.frac)) ? l85 : l75;
+    const pLapse = bestL ? bestL.frac : 0;
+    if (bestL && bestL.gammaEnv > lapseMax) { lapseMax = bestL.gammaEnv; gammaMRef = bestL.gammaM; }
+
+    const t2 = g('temperature_2m', i), td2 = g('dew_point_2m', i);
+    const spread = Number.isFinite(t2) && Number.isFinite(td2) ? Math.max(0, t2 - td2) : 8;
+    const zLcl = 125 * spread;                 // Espy's LCL approximation (m)
+    if (spread < spreadMin3h) spreadMin3h = spread;
+    if (zLcl < lclMin3h) lclMin3h = zLcl;
+    const fzH = Number.isFinite(g('freezing_level_height', i)) ? Math.max(1500, g('freezing_level_height', i)) : 3000;
+    const rh850 = g('relative_humidity_850hPa', i), rh700 = g('relative_humidity_700hPa', i);
+    const rhMid = Number.isFinite(rh850) && Number.isFinite(rh700) ? clip(0.5 * (rh850 + rh700) / 100, 0, 1) : 0.5;
+    const pMoist = clip(Math.sqrt(rhMid) * Math.exp(-zLcl / fzH), 0, 1);
+
+    const initT = clip(pCap * Math.sqrt(pBuoy * (pBuoy + pLapse + pMoist) / 3), 0, 1);
+    rawInitCurve.push(initT);
+    rawBuoyCurve.push(pBuoy);
+  }
+  const pad4 = (arr, fb) => { const base = arr.length ? arr : [fb]; return Array.from({ length: 4 }, (_, k) => base[Math.min(k, base.length - 1)]); };
+  const initCurve = pad4(rawInitCurve, 0);
+  const buoyCurve = pad4(rawBuoyCurve, 0);
+  const capeNow = Number.isFinite(g('cape')) ? Math.max(0, g('cape')) : 0;
   const cinRawNow = g('convective_inhibition');
   const cinNow = Number.isFinite(cinRawNow) ? Math.abs(cinRawNow) : null;
-  const futCin = fIdx.slice(1).map(i => g('convective_inhibition', i)).filter(Number.isFinite).map(Math.abs);
-  const cinMin3h = futCin.length ? Math.min(...futCin) : cinNow;
-  const cinEroding = cinNow != null && cinMin3h != null ? Math.max(0, cinNow - cinMin3h) : 0;
-  const futLi = fVals('lifted_index');
-  const liMin3h = futLi.length ? Math.min(...futLi) : null;
-  let lr850_500 = 0, lr700_500 = 0, spreadMin3h = Infinity, tdMax3h = -Infinity, rhMidMax3h = 0;
-  for (const i of fIdx) {
-    const t850 = g('temperature_850hPa', i), t700 = g('temperature_700hPa', i), t500 = g('temperature_500hPa', i);
-    if (Number.isFinite(t850) && Number.isFinite(t500)) lr850_500 = Math.max(lr850_500, (t850 - t500) / 4.1);
-    if (Number.isFinite(t700) && Number.isFinite(t500)) lr700_500 = Math.max(lr700_500, (t700 - t500) / 2.6);
-    const t2 = g('temperature_2m', i), td2 = g('dew_point_2m', i);
-    if (Number.isFinite(t2) && Number.isFinite(td2)) spreadMin3h = Math.min(spreadMin3h, Math.max(0, t2 - td2));
-    if (Number.isFinite(td2)) tdMax3h = Math.max(tdMax3h, td2);
-    const rh850 = g('relative_humidity_850hPa', i), rh700 = g('relative_humidity_700hPa', i);
-    if (Number.isFinite(rh850) && Number.isFinite(rh700)) rhMidMax3h = Math.max(rhMidMax3h, 0.5 * (rh850 + rh700));
-  }
-  const lapseMax = Math.max(lr850_500, lr700_500);
+  if (cinMin3h == null) cinMin3h = cinNow;
   if (!Number.isFinite(spreadMin3h)) spreadMin3h = 8;
-  if (!Number.isFinite(tdMax3h)) tdMax3h = 8;
-
-  const capeS = clip((capeMax3h + Math.max(0, capeTrend) * 0.25 - 40) / 560, 0, 1);
-  const liS = liMin3h != null ? clip((1 - liMin3h) / 6, 0, 1) : capeS;
-  const sInst = 0.7 * capeS + 0.3 * liS;
-  const cinEff = cinNow != null ? Math.min(cinNow, (cinMin3h ?? cinNow) + 0.35 * cinEroding) : null;
-  const sCap = cinEff != null ? 1 - clip((cinEff - 15) / 165, 0, 1) : 0.65;
-  const sLapse = clip((lapseMax - 5.2) / 2.2, 0, 1);
-  const sMoist = 0.5 * clip((15 - spreadMin3h) / 11, 0, 1) + 0.25 * clip((tdMax3h - 4) / 11, 0, 1) + 0.25 * clip((rhMidMax3h - 30) / 50, 0, 1);
-  const initScore = clip((0.45 * sInst + 0.25 * sLapse + 0.30 * sMoist) * (0.25 + 0.75 * sCap), 0, 1);
+  if (!Number.isFinite(lclMin3h)) lclMin3h = 1000;
+  const initNow = initCurve[0];
+  const initPeak = Math.max(...initCurve);
+  const initScore = initPeak;
 
   return {
     cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
-    capeNow, capeMax3h, capeTrend, cinNow, cinMin3h, cinEroding, liMin3h, lr850_500, lr700_500, lapseMax, spreadMin3h, tdMax3h, rhMidMax3h, initScore,
+    capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h,
+    initCurve, buoyCurve, initNow, initPeak, initScore,
   };
 }
 
