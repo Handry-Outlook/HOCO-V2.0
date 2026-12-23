@@ -29,7 +29,7 @@ export async function sample(D, log, pn = 1 / 40, pp = 0.5) {
   return { key: D.cfg.key, grp: D.cfg.grp || D.cfg.key, out, clim };
 }
 // how strongly each input is held back: near = strikes upstream; none = [Hourcast, distance and past lightning], [radar inputs]
-export const RIDGE = { near: 3000, none: 1000, radar: 30 }; const RAD = new Set([2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14]), rv = (rule, u) => rule ? (RAD.has(u) ? RIDGE.radar : RIDGE.none) : RIDGE.near;
+export const RIDGE = { near: 3000, none: 1000, radar: 30 }; const RAD = new Set([2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]), rv = (rule, u) => rule ? (RAD.has(u) ? RIDGE.radar : RIDGE.none) : RIDGE.near;
 export function fit(sets, li, rule, use, dayW = true) {   // weighted ridge logistic; use: which inputs may enter. Days count equally in lightning area.
   const m = use.length, w = new Float64Array(m); w[0] = -2; const pos = sets.map(s => { const q = s.out[li][rule]; let a = 0; for (let i = 0; i < q.y.length; i++) if (q.y[i]) a += q.w[i]; return a; }), mean = pos.reduce((a, b) => a + b, 0) / sets.length;
   for (let it = 0; it < 30; it++) { const g = new Float64Array(m), A = Array.from({ length: m }, () => new Float64Array(m)); let tot = 0;
@@ -38,7 +38,7 @@ export function fit(sets, li, rule, use, dayW = true) {   // weighted ridge logi
     const M = A.map((r, i) => [...r, g[i]]); for (let i = 0; i < m; i++) { const pv = M[i][i]; for (let j = i; j <= m; j++) M[i][j] /= pv; for (let r = 0; r < m; r++) if (r !== i) { const f = M[r][i]; for (let j = i; j <= m; j++) M[r][j] -= f * M[i][j]; } }
     let mx = 0; for (let j = 0; j < m; j++) mx = Math.max(mx, Math.abs(M[j][m])); const sc = mx > 1.5 ? 1.5 / mx : 1; for (let j = 0; j < m; j++) w[j] += sc * M[j][m]; if (mx < 1e-4) break; }
   const full = new Array(N.NF).fill(0); use.forEach((u, j) => full[u] = +w[j].toFixed(4)); return full; }
-export const SETS = { now: [[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]], top: [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], sat: [[...Array(15).keys()], [...Array(15).keys()]] };
+export const SETS = { now: [[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]], top: [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], sat: [[...Array(17).keys()], [...Array(17).keys()]] };
 export const fitAll = (sets, use) => Object.fromEntries(N.LEADS.map((L, li) => [L, { near: fit(sets, li, 0, use[0]), none: fit(sets, li, 1, use[1]) }]));
 export async function cross(S, names, log) { const eng = S.filter(s => !/Scot/.test(s.key)), R = {}, W1 = {}; for (const nm of names) for (const g of [...new Set(eng.map(s => s.grp)), 'Scot']) { const tr = g === 'Scot' ? eng : eng.filter(s => s.grp !== g), te = g === 'Scot' ? S.filter(s => /Scot/.test(s.key)) : eng.filter(s => s.grp === g), W = {};
   for (let li = 0; li < N.LEADS.length; li++) { W[N.LEADS[li]] = { near: fit(tr, li, 0, SETS[nm][0]), none: fit(tr, li, 1, SETS[nm][1]) }; await nap(); } if (g === 'Scot') W1[nm] = W; for (const s of te) (R[s.key] ??= {})[nm] = test(s, W); log?.('fit ' + nm + ' ' + g); } return { R, W: W1 }; }
