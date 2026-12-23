@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=20';
+import * as N from './nowcast-core.js?v=21';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -16,18 +16,123 @@ export function track(D, S) { const { G } = D, fr = [0, 15, 30, 45, 60].map(m =>
 export function flashes(D, S, c) { const { G } = D, R = 12 / G.KM, v = c.m || (() => { const k = Math.round(c.y) * G.NC + Math.round(c.x); return [S.mot.u[k] || 0, S.mot.v[k] || 0]; })(), o = []; for (let j = 0; j < 9; j++) { const s = (S.lag + 2.5 - (j * 5 + 2.5)) / 15, x = c.x + v[0] * s, y = c.y + v[1] * s; let q = 0; for (const k of D.bins[S.b0 - 1 - j] || []) if (hyp(k % G.NC + .0 - x, ((k / G.NC) | 0) - y) <= R) q++; o.push(q / 5); }
   const now = (o[0] + o[1]) / 2, ds = []; for (let i = 1; i < 7; i++) ds.push(((o[i] + o[i + 1]) - (o[i + 1] + o[i + 2])) / 2); const m = ds.reduce((a, b) => a + b, 0) / ds.length, sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) ** 2, 0) / ds.length), step = now - (o[1] + o[2]) / 2, before = (o[2] + o[3] + o[4]) / 3; return { rate: now, jump: now >= 4 && (step > Math.max(2, 2 * sd) || now > 2.5 * before + 2), series: o }; }
 
-// ---- soundings: at most a dozen points on a half-degree grid, one request, kept for the hour
-const LV = [925, 850, 700, 500], VARS = [...LV.flatMap(p => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`]), 'cape', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'], air = new Map();
+// ---- soundings: at most a dozen points on a half-degree grid, one request, kept for the hour (with ±1h reuse, dedup, spacing & 429 backoff)
+const LV = [925, 850, 700, 500], VARS = [...LV.flatMap(p => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`]), 'cape', 'convective_inhibition', 'lifted_index', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'], air = new Map(), inflight = new Map();
+const MIN_GAP_MS = 1200;
+let lastReqAt = 0, backoffUntil = 0;
 export const airKey = (la, lo, T) => `${(Math.round(la * 2) / 2).toFixed(1)}|${(Math.round(lo * 2) / 2).toFixed(1)}|${Math.round(T / 3600)}`;
-export async function soundings(pts, T) { const need = [...new Set(pts.map(p => airKey(p[0], p[1], T)))].filter(k => !air.has(k)).slice(0, 12); if (need.length) { const P = need.map(k => k.split('|')), h = Math.round(T / 3600) * 3600, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
-    try { const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(0) })}`); if (!r.ok) throw Error(r.status); const j = await r.json(); (Array.isArray(j) ? j : [j]).forEach((x, i) => air.set(need[i], read(x.hourly))); while (air.size > 200) air.delete(air.keys().next().value); } catch (e) { for (const k of need) air.set(k, null); setTimeout(() => need.forEach(k => air.get(k) || air.delete(k)), 60000); } }
-  return pts.map(p => air.get(airKey(p[0], p[1], T)) || null); }
-function read(h) { const g = (k) => h?.[k]?.at(-1), cape = Math.max(...(h?.cape || [0]).map(x => x || 0)),   // storms use up the energy the model shows, so the most in the last 6 hours counts
-   uv = (s, d) => s == null ? null : [-s * Math.sin(d / N.R2D), -s * Math.cos(d / N.R2D)], w = { s: uv(g('wind_speed_10m'), g('wind_direction_10m')) }; for (const p of LV) w[p] = uv(g(`wind_speed_${p}hPa`), g(`wind_direction_${p}hPa`)); if (!w.s || !w[500] || g('cape') == null) return null;
-  const sh = (a, b) => hyp(a[0] - b[0], a[1] - b[1]), mean = [0, 1].map(i => (w[850][i] + w[700][i] + w[500][i]) / 3), d = [w[500][0] - w.s[0], w[500][1] - w.s[1]], L = hyp(...d) || 1, rm = [mean[0] + 7.5 * d[1] / L, mean[1] - 7.5 * d[0] / L]; let srh = 0; const seq = [w.s, w[925], w[850], w[700]].filter(Boolean); for (let i = 1; i < seq.length; i++) { const [a, b] = [seq[i - 1], seq[i]]; srh += (b[0] - rm[0]) * (a[1] - rm[1]) - (a[0] - rm[0]) * (b[1] - rm[1]); }
+function cachedAir(la, lo, T) {
+  const lat = (Math.round(la * 2) / 2).toFixed(1), lon = (Math.round(lo * 2) / 2).toFixed(1), h = Math.round(T / 3600);
+  for (const d of [0, -1, 1]) {
+    const k = `${lat}|${lon}|${h + d}`;
+    if (air.has(k)) return air.get(k);
+  }
+  return undefined;
+}
+export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) {
+  if (!pts.length) return [];
+  const misses = [], waitInflight = [];
+  for (const p of pts) {
+    if (cachedAir(p[0], p[1], T) !== undefined) continue;
+    const k = airKey(p[0], p[1], T);
+    if (inflight.has(k)) waitInflight.push(inflight.get(k));
+    else if (!misses.includes(k)) misses.push(k);
+  }
+  if (waitInflight.length) await Promise.all(waitInflight);
+  const need = misses.filter(k => !air.has(k) && !inflight.has(k)).slice(0, maxPts);
+  if (need.length && Date.now() >= backoffUntil) {
+    const job = (async () => {
+      const wait = MIN_GAP_MS - (Date.now() - lastReqAt);
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      if (Date.now() < backoffUntil) return;
+      lastReqAt = Date.now();
+      const P = need.map(k => k.split('|')), h = Math.round(T / 3600) * 3600, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
+      try {
+        const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(3) })}`, ac ? { signal: ac.signal } : undefined);
+        if (r.status === 429 || r.status >= 500) {
+          backoffUntil = Date.now() + 60000;
+          throw Error(r.status);
+        }
+        if (!r.ok) throw Error(r.status);
+        const j = await r.json();
+        (Array.isArray(j) ? j : [j]).forEach((x, i) => air.set(need[i], parseSounding(x.hourly)));
+        while (air.size > 200) air.delete(air.keys().next().value);
+      } catch (e) {
+        for (const k of need) if (!air.has(k)) air.set(k, null);
+        setTimeout(() => need.forEach(k => { if (!air.get(k)) air.delete(k); }), 60000);
+      } finally {
+        if (timer) clearTimeout(timer);
+        need.forEach(k => inflight.delete(k));
+      }
+    })();
+    need.forEach(k => inflight.set(k, job));
+    await job;
+  }
+  return pts.map(p => cachedAir(p[0], p[1], T) || null);
+}
+export function parseSounding(h) {
+  const len = h?.cape?.length || h?.temperature_2m?.length || 0;
+  if (!len) return null;
+  const nowIdx = Math.min(6, len - 1);
+  const g = (k, i = nowIdx) => h?.[k]?.[i];
+  const pastCape = (h?.cape || [0]).slice(0, nowIdx + 1).map(x => Number.isFinite(x) ? x : 0);
+  const cape = Math.max(0, ...pastCape);   // storms use up the energy the model shows, so the most in the last 6 hours counts
+  const uv = (s, d) => s == null || d == null ? null : [-s * Math.sin(d / N.R2D), -s * Math.cos(d / N.R2D)];
+  const w = { s: uv(g('wind_speed_10m'), g('wind_direction_10m')) };
+  for (const p of LV) w[p] = uv(g(`wind_speed_${p}hPa`), g(`wind_direction_${p}hPa`));
+  if (!w.s || !w[500] || g('cape') == null) return null;
+  const sh = (a, b) => hyp(a[0] - b[0], a[1] - b[1]), mean = [0, 1].map(i => (w[850][i] + w[700][i] + w[500][i]) / 3), d = [w[500][0] - w.s[0], w[500][1] - w.s[1]], L = hyp(...d) || 1, rm = [mean[0] + 7.5 * d[1] / L, mean[1] - 7.5 * d[0] / L];
+  let srh = 0; const seq = [w.s, w[925], w[850], w[700]].filter(Boolean); for (let i = 1; i < seq.length; i++) { const [a, b] = [seq[i - 1], seq[i]]; srh += (b[0] - rm[0]) * (a[1] - rm[1]) - (a[0] - rm[0]) * (b[1] - rm[1]); }
   // water in the air column, from humidity at each level (mm)
-  const es = (t) => 6.112 * Math.exp(17.67 * t / (t + 243.5)), q = (t, rh, p) => { const e = es(t) * rh / 100; return .622 * e / (p - e); }, qs = [[1000, .622 * es(g('dew_point_2m')) / 1000], ...LV.map(p => [p, q(g(`temperature_${p}hPa`), g(`relative_humidity_${p}hPa`), p)]), [300, 0]]; let pw = 0; for (let i = 1; i < qs.length; i++) pw += (qs[i - 1][1] + qs[i][1]) / 2 * (qs[i - 1][0] - qs[i][0]) * 100 / 9.81;
-  return { cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw, dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean }; }
+  const es = (t) => 6.112 * Math.exp(17.67 * t / (t + 243.5)), q = (t, rh, p) => { const e = es(t) * rh / 100; return .622 * e / (p - e); }, qs = [[1000, .622 * es(g('dew_point_2m')) / 1000], ...LV.map(p => [p, q(g(`temperature_${p}hPa`), g(`relative_humidity_${p}hPa`), p)]), [300, 0]];
+  let pw = 0; for (let i = 1; i < qs.length; i++) pw += (qs[i - 1][1] + qs[i][1]) / 2 * (qs[i - 1][0] - qs[i][0]) * 100 / 9.81;
+
+  // Initiation thermodynamics across T..T+3h (nowIdx..len-1)
+  const fIdx = []; for (let i = nowIdx; i < len; i++) fIdx.push(i);
+  const fVals = (k) => fIdx.map(i => g(k, i)).filter(Number.isFinite);
+  const capeNow = Number.isFinite(g('cape')) ? g('cape') : 0;
+  const futCape = fVals('cape');
+  const capeMax3h = futCape.length ? Math.max(...futCape) : capeNow;
+  const capeTrend = capeMax3h - capeNow;
+  const cinRawNow = g('convective_inhibition');
+  const cinNow = Number.isFinite(cinRawNow) ? Math.abs(cinRawNow) : null;
+  const futCin = fIdx.slice(1).map(i => g('convective_inhibition', i)).filter(Number.isFinite).map(Math.abs);
+  const cinMin3h = futCin.length ? Math.min(...futCin) : cinNow;
+  const cinEroding = cinNow != null && cinMin3h != null ? Math.max(0, cinNow - cinMin3h) : 0;
+  const futLi = fVals('lifted_index');
+  const liMin3h = futLi.length ? Math.min(...futLi) : null;
+  let lr850_500 = 0, lr700_500 = 0, spreadMin3h = Infinity, tdMax3h = -Infinity, rhMidMax3h = 0;
+  for (const i of fIdx) {
+    const t850 = g('temperature_850hPa', i), t700 = g('temperature_700hPa', i), t500 = g('temperature_500hPa', i);
+    if (Number.isFinite(t850) && Number.isFinite(t500)) lr850_500 = Math.max(lr850_500, (t850 - t500) / 4.1);
+    if (Number.isFinite(t700) && Number.isFinite(t500)) lr700_500 = Math.max(lr700_500, (t700 - t500) / 2.6);
+    const t2 = g('temperature_2m', i), td2 = g('dew_point_2m', i);
+    if (Number.isFinite(t2) && Number.isFinite(td2)) spreadMin3h = Math.min(spreadMin3h, Math.max(0, t2 - td2));
+    if (Number.isFinite(td2)) tdMax3h = Math.max(tdMax3h, td2);
+    const rh850 = g('relative_humidity_850hPa', i), rh700 = g('relative_humidity_700hPa', i);
+    if (Number.isFinite(rh850) && Number.isFinite(rh700)) rhMidMax3h = Math.max(rhMidMax3h, 0.5 * (rh850 + rh700));
+  }
+  const lapseMax = Math.max(lr850_500, lr700_500);
+  if (!Number.isFinite(spreadMin3h)) spreadMin3h = 8;
+  if (!Number.isFinite(tdMax3h)) tdMax3h = 8;
+
+  const capeS = clip((capeMax3h + Math.max(0, capeTrend) * 0.25 - 40) / 560, 0, 1);
+  const liS = liMin3h != null ? clip((1 - liMin3h) / 6, 0, 1) : capeS;
+  const sInst = 0.7 * capeS + 0.3 * liS;
+  const cinEff = cinNow != null ? Math.min(cinNow, (cinMin3h ?? cinNow) + 0.35 * cinEroding) : null;
+  const sCap = cinEff != null ? 1 - clip((cinEff - 15) / 165, 0, 1) : 0.65;
+  const sLapse = clip((lapseMax - 5.2) / 2.2, 0, 1);
+  const sMoist = 0.5 * clip((15 - spreadMin3h) / 11, 0, 1) + 0.25 * clip((tdMax3h - 4) / 11, 0, 1) + 0.25 * clip((rhMidMax3h - 30) / 50, 0, 1);
+  const initScore = clip((0.45 * sInst + 0.25 * sLapse + 0.30 * sMoist) * (0.25 + 0.75 * sCap), 0, 1);
+
+  return {
+    cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
+    dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
+    capeNow, capeMax3h, capeTrend, cinNow, cinMin3h, cinEroding, liMin3h, lr850_500, lr700_500, lapseMax, spreadMin3h, tdMax3h, rhMidMax3h, initScore,
+  };
+}
 
 // ---- rain over the last hour plus the next one, as storms pass over (mm). Uses the usual summer storm relation, capped so hail does not count as rain.
 const rateOf = (z) => z.rain || Float32Array.from(z, x => N.MMH[Math.min(99, x)] * 0.35);

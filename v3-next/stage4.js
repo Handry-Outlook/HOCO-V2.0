@@ -309,17 +309,43 @@ function showVerificationMap(entries, selected, region, buildReference, returnTo
   setVerificationWindow(selected);
 }
 
-function setVerificationWindow(index) {
+function setVerificationWindow(index, inPlace = false) {
   const verification = C.verification;
-  const entry = verification.entries[index];
-  const reference = verification.buildReference(verification.region, entry.points, X.BANDS.map(band => band.min));
-  Object.assign(verification, { index, entry, reference });
+  if (!verification?.entries?.length) return;
+  const i = Math.max(0, Math.min(verification.entries.length - 1, index));
+  const entry = verification.entries[i];
+  const reference = entry._ref || (entry._ref = verification.buildReference(verification.region, entry.points, X.BANDS.map(band => band.min)));
+  Object.assign(verification, { index: i, entry, reference });
   C.panes = [entry.run.id, 'observed-reference'];
   stopObs();
   const { west, east, south, north } = verification.region;
   const strikes = entry.points.filter(([lon, lat]) => lon >= west - 0.5 && lon <= east + 0.5 &&
     lat >= south - 0.5 && lat <= north + 0.5).map(([lon, lat, t]) => ({ lon, lat, t })).sort((a, b) => a.t - b.t);
   Object.assign(CO, { t: null, t0: null, t1: null, list: strikes, listKey: '', note: '' });
+  const el = $('compare');
+  if (inPlace && C.maps.length === 2 && el && !el.classList.contains('hidden')) {
+    const titleSub = el.querySelector('.cx-title small');
+    if (titleSub) titleSub.textContent = entry.label;
+    const sl = $('cxVerWindow'), out = $('cxVerWindowOut'), prev = $('cxVerPrev'), next = $('cxVerNext');
+    const max = verification.entries.length - 1;
+    if (sl) {
+      sl.value = String(i);
+      sl.style.setProperty('--pct', max > 0 ? `${(i / max * 100).toFixed(1)}%` : '100%');
+      sl.setAttribute('aria-valuetext', entry.label);
+    }
+    if (out) out.textContent = entry.label;
+    if (prev) prev.disabled = i <= 0;
+    if (next) next.disabled = i >= max;
+    const covSpan = el.querySelector('.cx-reference-key > span:last-child');
+    if (covSpan) {
+      covSpan.textContent = `Busiest 10 min within 20 km: 1 strike = 5%, 30 = 50%, 300+ = 90%${entry.coverage < 1 ? ` · ${(entry.coverage * 100).toFixed(2)}% time coverage` : ''}`;
+    }
+    loadPane(0);
+    loadPane(1);
+    renderObsBar();
+    applyObsAll();
+    return;
+  }
   drawCompare();
 }
 const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -353,8 +379,12 @@ function drawCompare() {
   const reg = X.REGIONS.find(r => hazards ? X.regionMatches?.(r.id, hazards.run) : r.id === X.S.region) || X.REGIONS.find(r => r.id === X.S.region);
   const dt = X.baseDay(); dt.setDate(dt.getDate() + C.day);
   const verificationWindows = verification?.entries.length > 1
-    ? `<select id="cxVerWindow" aria-label="Hourcast window">${verification.entries.map((entry, i) =>
-      `<option value="${i}"${i === verification.index ? ' selected' : ''}>${esc(entry.label)}</option>`).join('')}</select>`
+    ? `<div class="cx-ver-slider" role="group" aria-label="Forecast window">
+        <button class="btn icon sm" id="cxVerPrev" aria-label="Previous window" title="Previous window"${verification.index <= 0 ? ' disabled' : ''}>‹</button>
+        <input type="range" id="cxVerWindow" min="0" max="${verification.entries.length - 1}" step="1" value="${verification.index}" style="--pct:${verification.entries.length > 1 ? (verification.index / (verification.entries.length - 1) * 100).toFixed(1) : 100}%" aria-label="Forecast window" aria-valuetext="${esc(verification.entry.label)}">
+        <button class="btn icon sm" id="cxVerNext" aria-label="Next window" title="Next window"${verification.index >= verification.entries.length - 1 ? ' disabled' : ''}>›</button>
+        <output id="cxVerWindowOut" for="cxVerWindow">${esc(verification.entry.label)}</output>
+      </div>`
     : '';
   let titleHtml = `<b>Compare maps</b><small>${esc(reg?.name || X.S.region)} · ${n} map${n > 1 ? 's' : ''}</small>`;
   let toolsHtml = '';
@@ -442,7 +472,9 @@ function drawCompare() {
   if ($('cmpAdd')) $('cmpAdd').onclick = (e) => { e.stopPropagation(); if (C.panes.length >= 4) return; openMenu(C.panes.length, $('cmpAdd')); };
   if ($('cmpLink')) $('cmpLink').onchange = (e) => { C.link = e.target.checked; };
   if ($('cmpExportHazards')) $('cmpExportHazards').onclick = () => E()?.openExport?.({ layout: 'hazards4', run: C.hazards?.run });
-  if ($('cxVerWindow')) $('cxVerWindow').onchange = (e) => { setVerificationWindow(+e.target.value); $('cxVerWindow').focus(); };
+  if ($('cxVerWindow')) $('cxVerWindow').oninput = (e) => setVerificationWindow(+e.target.value, true);
+  if ($('cxVerPrev')) $('cxVerPrev').onclick = () => { if (C.verification?.index > 0) setVerificationWindow(C.verification.index - 1, true); };
+  if ($('cxVerNext')) $('cxVerNext').onclick = () => { if (C.verification && C.verification.index < C.verification.entries.length - 1) setVerificationWindow(C.verification.index + 1, true); };
   $('cmpClose').onclick = closeCompare;
   const zoomAll = (d) => { const lead = C.maps[0]; if (!lead) return; if (C.mode === 'swipe' || C.link || verification) lead.easeTo({ zoom: lead.getZoom() + d, duration: 250 }); else C.maps.forEach(o => o.easeTo({ zoom: o.getZoom() + d, duration: 250 })); };
   $('cxZoomIn').onclick = () => zoomAll(1); $('cxZoomOut').onclick = () => zoomAll(-1);

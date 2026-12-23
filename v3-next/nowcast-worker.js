@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=20';
-import { severe } from './nowcast-severe.js?v=20';
-import { flashes } from './nowcast-sat.js?v=20';
+import * as N from './nowcast-core.js?v=21';
+import { severe, soundings } from './nowcast-severe.js?v=21';
+import { flashes } from './nowcast-sat.js?v=21';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -78,9 +78,45 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   if (live) { for (lag = 5; lag <= 30; lag += 5) if (await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
   const D = { G, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
   const [h] = await Promise.all([hourcast(region, G, T, base), ...rf.map(async ms => { const z = await frame(region, 1, ms, live); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
-  say(q.id, 'Working it out…', slot); const b0 = (T - t0) / 300; let c = performance.now(); const S = N.state(D, b0), [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];
+  const b0Init = (T - t0) / 300, S = N.state(D, b0Init);
+  const hot = N.initiationHotspots(D, S);
+  let env = null, init = null;
+  if (hot.points.length) {
+    say(q.id, 'Checking sounding…', slot);
+    const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: 6, timeoutMs: 4000 });
+    if (dead()) return;
+    const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air);
+    env = samples.length ? N.soundingField(G, samples) : null;
+    if (samples.length) {
+      const quiet = samples.filter(s => s.kind === 'quiet'), use = quiet.length ? quiet : samples;
+      const avg = (fn) => use.reduce((a, s) => a + fn(s.air), 0) / use.length;
+      const score = avg(a => a.initScore);
+      const capeMax = Math.round(Math.max(...use.map(s => s.air.capeMax3h ?? s.air.cape ?? 0)));
+      const cinVals = use.map(s => s.air.cinNow).filter(Number.isFinite);
+      const cinMinVals = use.map(s => s.air.cinMin3h).filter(Number.isFinite);
+      const cinNow = cinVals.length ? Math.round(cinVals.reduce((a, b) => a + b, 0) / cinVals.length) : null;
+      const cinMin3h = cinMinVals.length ? Math.round(cinMinVals.reduce((a, b) => a + b, 0) / cinMinVals.length) : null;
+      const liVals = use.map(s => s.air.liMin3h).filter(Number.isFinite);
+      const liMin = liVals.length ? +Math.min(...liVals).toFixed(1) : null;
+      const lapse = +avg(a => a.lapseMax || 0).toFixed(1);
+      const spread = +avg(a => a.spreadMin3h ?? 0).toFixed(1);
+      const eroding = cinNow != null && cinMin3h != null && cinNow - cinMin3h >= 15;
+      const regime = score >= 0.60 ? 'supportive' : score >= 0.34 ? 'marginal' : 'unsupportive';
+      const note = !quiet.length
+        ? `Strong non-electrified radar core${samples.length > 1 ? 's' : ''} damped initially (CAPE up to ${capeMax} J/kg).`
+        : regime === 'supportive'
+          ? (eroding
+            ? `Little radar sign yet, but sounding looks supportive as cap erodes (CIN ${cinNow}→${cinMin3h} J/kg, CAPE up to ${capeMax} J/kg) — initiation may be delayed.`
+            : `Little radar sign yet, but sounding stays supportive (CAPE up to ${capeMax} J/kg) — initiation may simply be delayed.`)
+          : regime === 'marginal'
+            ? `Little radar sign and sounding looks marginal${cinNow != null && cinNow >= 40 ? ` / capped (CIN ${cinNow}${cinMin3h != null && cinMin3h !== cinNow ? `→${cinMin3h}` : ''} J/kg)` : ''} — quiet-area chances eased adaptively.`
+            : `Little radar sign and sounding looks unfavourable (CAPE up to ${capeMax} J/kg${cinNow != null && cinNow >= 60 ? `, CIN ${cinNow} J/kg` : ''}) — quiet-area initiation strongly damped.`;
+      init = { checked: hot.quietCount, coresChecked: hot.coreCount, got: samples.length, quietGot: quiet.length, score: Math.round(score * 100), capeMax, cinNow, cinMin3h, liMin, lapse, spread, regime, note };
+    }
+  }
+  say(q.id, 'Working it out…', slot); const b0 = (T - t0) / 300; let c = performance.now(); const [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];
   // the forecast itself, on 5 km cells. Where we are less sure it is also smoothed more.
-  for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f)); }
+  for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f, env)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
   const check = N.selfCheck(D, b0, w), at = (s) => { const i = s / 30, a = hw[Math.floor(i)], b = hw[Math.ceil(i)], f = i % 1; return a.map((x, j) => x * (1 - f) + b[j] * f); };
   const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); return u && h ? Uint8Array.from(N.upsample(N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)), G, G2), x => Math.round(250 * x)) : null; });
@@ -98,9 +134,10 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     strikesTrustWindow: [T - 7200, T], strikesSource: [...strikeSrcs].join(' + ') || 'UKWX',
     hourcast: { src: h.src, note: h.note, id: h.id || null, issued: h.issued || null, manual: !!h.manual, windows: h.hc.length },
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
+    initiation: init,
     soundings: { air: null, asked: null },
   };
-  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
+  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
   flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
