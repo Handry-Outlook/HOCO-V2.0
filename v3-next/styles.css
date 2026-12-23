@@ -1303,6 +1303,9 @@ body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:v
 .nc-sv-spin{background:#b00020}
 .nc-pop-dot,.nc-chip-dot{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
 .nc-chip-dot{margin-right:5px;vertical-align:-1px}
+.sev-chip-btn{cursor:pointer;text-align:left;transition:background .12s,border-color .12s}
+.sev-chip-btn:hover{background:var(--accent-soft);border-color:var(--accent)}
+.sev-chip-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .sev-chip-past{opacity:.78;font-style:italic}
 .nc-why{margin:4px 0 8px;padding-left:17px;font-size:12.5px;line-height:1.4}.nc-foot{font-size:12px;color:var(--muted)}
 @media (max-width:640px){

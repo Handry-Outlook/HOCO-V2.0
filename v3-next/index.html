@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=34">
+<link rel="stylesheet" href="styles.css?v=35">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -219,7 +219,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=8";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=10";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -276,7 +276,7 @@ const PLACES = [['London',51.51,-0.13],['Brighton',50.82,-0.14],['Southampton',5
 
 // ---------- state ----------
 let Tools = { onRuns() {}, signedOut() {}, openTab() {} };
-let Extras = { onShown() {}, onShownOutlook() {}, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
+let Extras = { onShown() {}, onShownOutlook() {}, syncNowcastObs() { return Promise.resolve(); }, prefetchRadar() {}, obsActive() { return false; }, obsRadarOn() { return false; }, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
 let Stage4 = { canInstall: () => false, renderAds() {}, startTutorial() {}, openSettings() {}, openAccuracy() {}, install() {}, openEmbed() {}, openUpgrade() {}, openApi() {}, openEurope() {}, openCompare() {}, openHazardSplit() {}, renderSettings() {}, comparing: () => false, loadTo() {}, installBanner() {} };
 const SET_DEFAULTS = { outlines: true, severity: true, mapStyle: 'default', opacity: 1, radarOpacity: 0.85, region: '', changed: true, palette: 'standard', strikesDefault: false, notifyRuns: true };
 const SETTINGS = (() => { try { const s = { ...SET_DEFAULTS, ...JSON.parse(localStorage.getItem('hocoSettings') || '{}') }; if (s.mapStyle === 'standard' && !s.styleV2) s.mapStyle = 'default'; return s; } catch (e) { return { ...SET_DEFAULTS }; } })();
@@ -912,7 +912,7 @@ syncPeriodControls();
 $('timingMode').onclick = () => { closeNowcast(); setTiming(true); };
 // ---------- Nowcast (beta): the next 3 hours from live radar and lightning, on this same map (nowcast-mode.js) ----------
 const nowcast = createNowcast({
-  S, $, BANDS, bandLabel, setGeo, setNotice, renderSummaryPeak, measureDock, nearestPlace,
+  S, $, BANDS, bandLabel, setGeo, syncVerify, setNotice, renderSummaryPeak, measureDock, nearestPlace,
   map: () => map, extras: () => Extras, dark: () => mapIsDark(),
   setting: (k) => SETTINGS[k], toast,
   async listHourcasts(region, dayKey) {
@@ -1194,13 +1194,16 @@ function setVerificationAvailable(available) {
   button.dataset.ready = String(available);
   button.disabled = !available || !button.onclick;
 }
+function syncVerify() {
+  setVerificationAvailable(!!(S.custom || S.current || (S.nowcast && nowcast.exportRun?.())));
+}
 function setGeo(g) {
   if (S.geo !== g) {
     spreadGrid = decodeSpread(g);
     $('probe').classList.add('hidden');
   }
   S.geo = g; S.obsGeo = null; const src = map.getSource('hoco');
-  setVerificationAvailable(!!(S.custom || S.current || (S.nowcast && nowcast.exportRun?.())));
+  syncVerify();
   if (src) src.setData(g); else if (map.isStyleLoaded()) addLayers();
   if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(g));
   syncSpread();
@@ -1762,7 +1765,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=87').then((m) => {
+import('./extras.js?v=88').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
@@ -1779,7 +1782,7 @@ import('./extras.js?v=87').then((m) => {
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------
-import('./stage4.js?v=54').then((m) => {
+import('./stage4.js?v=55').then((m) => {
   m.initStage4({ goVerifiable: async () => {   // yesterday's Day 0 has ended and has lightning data
       if (S.nowcast) closeNowcast();
       if (S.timing) setTiming(false);
@@ -1787,7 +1790,7 @@ import('./stage4.js?v=54').then((m) => {
       // the first run of that day covers the whole day, so it is the fairest one to score
       S.day = 0; if (S.byDay[0].length) { S.idx[0] = 0; S.follow[0] = false; } renderAll();
       for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 250)); if (!$('verifyBtn').disabled && S.geo) { $('verifyBtn').click(); break; } }
-    }, nowcast, hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
+    }, nowcast, syncVerify, hourcastRuns: timing.runs, hourcastWindows: timing.windowsFor, measureDock, baseDay, extras: () => Extras, map, S, BANDS, REGIONS, db, auth, storage, doc, getDoc, getDocs, query, collection, where, orderBy, limit, addDoc, ref, getDownloadURL, toast, fetchGeo, peakOf, created, startOf, endOf, hhmm, dayName, dayDate, dateKey, nearestPlace, regionMatches,
     colorExpr, fillColor, styleUrl, applySettings, setTheme, setProduct, setRegion, runsFor, riskAt: riskAtGeo, embed: EMBED, goDay: (d) => { S.day = d; clearCustom(); renderAll(); },
     fetchSeverityGeo, getSeverityGeo: () => S.sevGeo, runMaxSeverity, runLabel, severityOn: () => SETTINGS.severity !== false,
     callable: (name) => async (data) => { const f = await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js'); return f.httpsCallable(f.getFunctions(app, 'us-central1'), name)(data); },

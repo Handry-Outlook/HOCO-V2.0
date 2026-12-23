@@ -35,10 +35,10 @@ export function createNowcast(X) {
   const st = {
     live: true, day: null, t: 0, step: 0, dur: 60, speed: 1, histOpen: false,
     base: null, run: null, baseId: 'auto', baseChoices: [], baseKey: '',
-    id: 0, r: null, timer: null, play: null, tick: null, marks: [],
+    id: 0, r: null, timer: null, play: null, playTok: 0, tick: null, marks: [], pops: [], hazCycle: {},
     severe: true, flash: false, loading: false, geo: new Map(), geoDur: 60, fresh: false,
   };
-  let worker = null, shapes = null, gen = 0, last = null, waiters = new Map();
+  let worker = null, shapes = null, gen = 0, last = null, lastPlaying = false, waiters = new Map();
   const now = () => Date.now() / 1000, today = () => ukLocal(Date.now()).slice(0, 10);
   const dayStart = () => fromUK((st.day || today()) + 'T00:00');
   const nextDay = (d) => new Date(Date.parse(d + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
@@ -91,6 +91,7 @@ export function createNowcast(X) {
       if (m.sharp) return;
       st.r = m;
       if (st.live) st.t = m.T;
+      X.syncVerify?.();
       dock();
       shape();
     };
@@ -230,9 +231,21 @@ export function createNowcast(X) {
   function live() { st.live = true; st.histOpen = false; st.day = null; st.t = 0; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; load(); }
   const nudge = (d) => { const v = st.live ? +$('nowStart').max : (st.t - dayStart()) / STEP; setStart(d < 0 ? Math.ceil(v) - 1 : Math.floor(v) + 1); };
   function stop() {
-    clearInterval(st.play); st.play = null;
+    st.playTok++;
+    clearTimeout(st.play); st.play = null;
     const btn = $('nowPlay');
     if (btn) { btn.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-label', 'Play the next 3 hours'); }
+  }
+  function prefetchAhead(fromStep, by, mx) {
+    if (!st.r || st.r.live || !X.extras().obsRadarOn?.()) return;
+    const times = [], limitMs = Date.now() - 60000;
+    let s = fromStep;
+    for (let i = 0; i < 3; i++) {
+      s = s >= mx ? 0 : Math.min(mx, Math.floor(s / by) * by + by);
+      const endMs = (st.r.T + s * 300 + st.dur * 60) * 1000;
+      if (endMs < limitMs) times.push(endMs);
+    }
+    if (times.length) X.extras().prefetchRadar?.(times);
   }
   function play() {
     if (st.play) { stop(); draw(); return; }
@@ -241,8 +254,26 @@ export function createNowcast(X) {
     btn.setAttribute('aria-pressed', 'true');
     btn.setAttribute('aria-label', 'Pause playback');
     const by = smooth ? 1 : 3, mx = maxStep();
-    const interval = Math.round((smooth ? 260 : 800) / st.speed);
-    st.play = setInterval(() => setStep(st.step >= mx ? 0 : Math.min(mx, Math.floor(st.step / by) * by + by), true), interval);
+    const tok = ++st.playTok;
+    prefetchAhead(st.step, by, mx);
+    const tick = async () => {
+      if (tok !== st.playTok || !S.nowcast || !st.r) return;
+      const t0 = performance.now();
+      st.step = st.step >= mx ? 0 : Math.min(mx, Math.floor(st.step / by) * by + by);
+      dock();
+      draw(true);
+      const syncObsNow = !st.r.live && !!X.extras().obsActive?.();
+      if (syncObsNow) {
+        prefetchAhead(st.step, by, mx);
+        await Promise.race([obs(true), new Promise(r => setTimeout(r, 2500))]);
+        if (tok !== st.playTok || !S.nowcast) return;
+      }
+      const baseDelay = Math.round((smooth ? 260 : 800) / st.speed);
+      const elapsed = performance.now() - t0;
+      const minDwell = syncObsNow ? Math.max(90, Math.round(140 / st.speed)) : 40;
+      st.play = setTimeout(tick, Math.max(minDwell, baseDelay - elapsed));
+    };
+    st.play = setTimeout(tick, 0);
   }
   function cycleSpeed() {
     const i = SPEEDS.indexOf(st.speed);
@@ -344,11 +375,21 @@ export function createNowcast(X) {
   }
 
   // the radar and lightning bar: on archive runs match the exact active frame window (e.g. 14:00–14:15) so radar sits at the end (14:15) and lightning covers that exact span; otherwise the hour before now
-  function obs() {
-    const r = st.r, a = from(), durSec = st.dur * 60, past = !r.live && a + Math.min(300, durSec) < now(), s = past ? a : r.T - 3600, e = past ? a + durSec : r.T, k = `nowcast-${s}-${e}`;
-    if (k === last) return; last = k;
+  function obs(playing = false) {
+    const r = st.r;
+    if (!r) return Promise.resolve();
+    const a = from(), durSec = st.dur * 60, past = !r.live && a + Math.min(300, durSec) < now(), s = past ? a : r.T - 3600, e = past ? a + durSec : r.T, k = `nowcast-${s}-${e}`;
+    if (k === last && (playing || !lastPlaying)) return Promise.resolve();
+    last = k; lastPlaying = !!playing;
     const at = (t) => ({ toDate: () => new Date(t * 1000), toMillis: () => t * 1000 });
-    X.extras().onShownOutlook({ id: k, type: 'nowcast', region: S.region, validFrom: at(s), validTo: at(e), createdAt: at(r.T) });
+    const run = {
+      id: k, type: 'nowcast', region: S.region,
+      validFrom: at(s), validTo: at(e), createdAt: at(r.T),
+      poolFrom: past ? r.T * 1000 : (r.T - 3600) * 1000,
+      poolTo: past ? (r.T + 10800) * 1000 : r.T * 1000,
+    };
+    const ex = X.extras();
+    return ex.syncNowcastObs ? ex.syncNowcastObs(run, { playing }) : (ex.onShownOutlook(run), Promise.resolve());
   }
 
   function layers() {
@@ -366,13 +407,35 @@ export function createNowcast(X) {
     return true;
   }
 
+  function hazardHtml(f, ks) {
+    return `${ks.map(k => `<div class="sp-head"><span class="nc-pop-dot nc-sv-${k}"></span><b>${NAME[k]}</b></div><ul class="nc-why">${f.h[k].why.map(w => `<li>${w[0].toUpperCase() + w.slice(1)}</li>`).join('')}</ul>`).join('')}<div class="nc-foot">Moving at about ${Math.round(f.sp / 5) * 5} km/h.${f.rate >= 1 ? ` ${Math.round(f.rate)} flashes a minute.` : ''} Experimental, not an official warning.</div>`;
+  }
+
+  function hazardLngLat(f) {
+    const s = st.step <= 9 ? st.step / 3 : 0;
+    const yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
+    return [f.lo + f.v[0] * s, latOf(my(f.la) - f.v[1] * s * yS * 2)];
+  }
+
+  function openHazardPop(f, ks, lngLat, pop = null) {
+    const map = X.map();
+    const usePop = pop || new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(hazardHtml(f, ks));
+    if (!pop) st.pops.push(usePop);
+    closeAllPopups();
+    usePop.setLngLat(lngLat).addTo(map);
+    $('probe')?.classList.add('hidden');
+    return usePop;
+  }
+
   // Severe markers: display ALL co-occurring hazard symbols inside each marker, avoid global `.spin` animation collision,
-  // stop click propagation so Mapbox doesn't open a second popup underneath, and keep summary badges honest across forecast hours.
+  // open popups directly (instead of Marker.setPopup) so e.stopPropagation() prevents Mapbox double-popups without breaking clicks,
+  // and make LHS hazard chips clickable buttons that pan to and open the hazard details.
   function extrasDraw(quick) {
     st.marks.forEach(m => m.remove()); st.marks = [];
+    st.pops.forEach(p => p.remove()); st.pops = [];
     const map = X.map(), on = S.nowcast && st.r && layers();
     if (!on) return;
-    const all = st.r.severe || [], show = st.severe && st.step <= 9 ? all : [], L = [], s = st.step / 3, yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
+    const all = st.r.severe || [], show = st.severe && st.step <= 9 ? all : [], L = [];
     for (const f of show) {
       const ks = RANK.filter(k => f.h[k]);
       if (!ks.length) continue;
@@ -382,17 +445,18 @@ export function createNowcast(X) {
       el.setAttribute('aria-label', ks.map(k => NAME[k]).join(', '));
       el.innerHTML = ks.map(k => `<span class="nc-sv-chip nc-sv-${k}" title="${NAME[k]}"><svg viewBox="0 0 24 24">${ICON[k]}</svg></span>`).join('');
       el.style.zIndex = String(10 - RANK.indexOf(ks[0]));
-      const pop = new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(
-        `${ks.map(k => `<div class="sp-head"><span class="nc-pop-dot nc-sv-${k}"></span><b>${NAME[k]}</b></div><ul class="nc-why">${f.h[k].why.map(w => `<li>${w[0].toUpperCase() + w.slice(1)}</li>`).join('')}</ul>`).join('')}<div class="nc-foot">Moving at about ${Math.round(f.sp / 5) * 5} km/h.${f.rate >= 1 ? ` ${Math.round(f.rate)} flashes a minute.` : ''} Experimental, not an official warning.</div>`
-      );
-      const stopEv = (e) => { e.stopPropagation(); };
-      el.addEventListener('mousedown', stopEv);
-      el.addEventListener('pointerdown', stopEv);
+      const pop = new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(hazardHtml(f, ks));
+      st.pops.push(pop);
+      const lngLat = hazardLngLat(f);
+      const mk = new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        closeAllPopups(pop.isOpen() ? pop.getElement() : null);
+        const wasOpen = pop.isOpen();
+        closeAllPopups();
+        if (!wasOpen) pop.setLngLat(mk.getLngLat()).addTo(map);
+        $('probe')?.classList.add('hidden');
       });
-      st.marks.push(new mapboxgl.Marker({ element: el }).setLngLat([f.lo + f.v[0] * s, latOf(my(f.la) - f.v[1] * s * yS * 2)]).setPopup(pop).addTo(map));
+      st.marks.push(mk);
       L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
     }
     map.getSource('nc-trk').setData(FC(L));
@@ -406,12 +470,24 @@ export function createNowcast(X) {
       box.innerHTML = '';
       box.classList.add('hidden');
     } else if (st.step <= 9) {
-      box.innerHTML = ks.map(k => `<span class="sev-chip"><i class="nc-chip-dot nc-sv-${k}"></i>${SHORT[k]} possible near ${X.nearestPlace(c[k][0].la, c[k][0].lo)}${c[k].length > 1 ? ` +${c[k].length - 1}` : ''}</span>`).join('');
+      box.innerHTML = ks.map(k => `<button type="button" class="sev-chip sev-chip-btn" data-hz="${k}" title="Show ${SHORT[k].toLowerCase()} details on map"><i class="nc-chip-dot nc-sv-${k}"></i>${SHORT[k]} possible near ${X.nearestPlace(c[k][0].la, c[k][0].lo)}${c[k].length > 1 ? ` +${c[k].length - 1}` : ''}</button>`).join('');
       box.classList.remove('hidden');
     } else {
-      box.innerHTML = `<span class="sev-chip sev-chip-past" title="Severe storm flags track existing radar cores over the first 45 minutes of the run">Run start (${fmt(st.r.T)}): ${ks.map(k => `${SHORT[k]} (${c[k].length})`).join(' · ')}</span>`;
+      box.innerHTML = ks.map(k => `<button type="button" class="sev-chip sev-chip-btn sev-chip-past" data-hz="${k}" title="Severe storm flags track existing radar cores over the first 45 minutes — click to view run-start detail"><i class="nc-chip-dot nc-sv-${k}"></i>Run start (${fmt(st.r.T)}): ${SHORT[k]} (${c[k].length})</button>`).join('');
       box.classList.remove('hidden');
     }
+    box.querySelectorAll('[data-hz]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const k = btn.dataset.hz, list = c[k] || [];
+        if (!list.length) return;
+        const idx = (st.hazCycle[k] || 0) % list.length;
+        st.hazCycle[k] = (idx + 1) % list.length;
+        const f = list[idx], fks = RANK.filter(x => f.h[x]), ll = hazardLngLat(f);
+        map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 7.2), duration: 400 });
+        openHazardPop(f, fks, ll);
+      };
+    });
     X.measureDock();
   }
 
@@ -504,7 +580,7 @@ export function createNowcast(X) {
 
   return {
     open({ t = null, run = null, base = null, dur = null } = {}) {
-      S.nowcast = true; last = null; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
+      S.nowcast = true; last = null; lastPlaying = false; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
       st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
       st.base = base; st.run = run; st.baseId = base?.id || 'auto';
       st.live = !t; st.histOpen = !st.live;
@@ -521,6 +597,7 @@ export function createNowcast(X) {
       stop(); clearTimeout(st.timer); clearInterval(st.tick); st.id++; st.loading = false;
       $('summary').classList.remove('nc-loading');
       st.marks.forEach(m => m.remove()); st.marks = [];
+      st.pops.forEach(p => p.remove()); st.pops = [];
       const map = X.map();
       for (const i of ['nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
       $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map');
@@ -536,14 +613,14 @@ export function createNowcast(X) {
       st.t = fromUK(`${key}T${st.r && !st.r.live ? h : '15:00'}`); load();
     },
     region() {
-      st.r = null; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; last = null;
+      st.r = null; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; last = null; lastPlaying = false;
       $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('nowInfo').innerHTML = ''; load();
     },
     live, step, play, stop, setDuration, durPhrase, exportRun, exportFrames,
     getDuration: () => st.dur,
     restyle() { if (S.nowcast) extrasDraw(); },
     recolour() { if (st.r) shape(); },
-    extras() { last = null; if (st.r) obs(); },
+    extras() { last = null; lastPlaying = false; if (st.r) obs(); },
     set(k, on) { st[k] = on; extrasDraw(); },
     get: (k) => st[k],
     at: () => ({ live: st.live, t: st.live ? now() : st.t, day: st.day }),

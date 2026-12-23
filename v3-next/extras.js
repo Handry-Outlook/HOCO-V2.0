@@ -82,12 +82,30 @@ const lon2x = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
 const radarCanvas = document.createElement('canvas');
 const MAIN_RADAR = { canvas: radarCanvas, key: '', tok: 0, id: 'radar' };
-let radarBusy = false, radarAgain = false;
-async function drawRadar() {
-  if (!O.radar || O.t == null) return;
-  if (radarBusy) { radarAgain = true; return; }
-  radarBusy = true;
-  try { await drawRadarFrame(); } finally { radarBusy = false; if (radarAgain) { radarAgain = false; drawRadar(); } }
+let radarBusy = false, radarAgain = false, radarFast = false, radarWaiters = [];
+function drawRadar(fast = false) {
+  if (!O.radar || O.t == null) return Promise.resolve();
+  radarFast = radarFast || !!fast;
+  return new Promise((resolve) => {
+    radarWaiters.push(resolve);
+    if (radarBusy) { radarAgain = true; return; }
+    radarBusy = true;
+    (async () => {
+      try {
+        do {
+          radarAgain = false;
+          const useFast = radarFast;
+          radarFast = false;
+          await paintRadar(X.map, MAIN_RADAR, O.t, O.playing || useFast, setObsInfo);
+        } while (radarAgain && O.radar && O.t != null);
+      } finally {
+        radarBusy = false;
+        const done = radarWaiters;
+        radarWaiters = [];
+        done.forEach(fn => fn());
+      }
+    })();
+  });
 }
 async function drawRadarFrame() {
   await paintRadar(X.map, MAIN_RADAR, O.t, O.playing, setObsInfo);
@@ -152,6 +170,23 @@ export async function paintRadar(map, st, t, playing, info) {
   if (!src) (st.add || addRadarLayer)(coords, map, st); else { src.setCoordinates(coords); src.play(); map.triggerRepaint(); requestAnimationFrame(() => requestAnimationFrame(() => map.getSource(st.id || 'radar')?.pause())); }
   info?.(got ? '' : 'No radar for this time');
   return got;
+}
+export function prefetchRadar(msList) {
+  if (!O.radar || !X?.map || !Array.isArray(msList) || !msList.length) return;
+  const cv = X.map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const nw = X.map.unproject([0, 0]), se = X.map.unproject([W, H]);
+  const win = radarTileWindow(nw, se, X.map.getZoom() + 0.5);
+  const n = 2 ** win.z;
+  const frames = [...new Set(msList.filter(Number.isFinite).map(frameOf))].slice(0, 4);
+  for (const frame of frames) {
+    for (let x = win.tx0; x <= win.tx1; x++) {
+      const wx = ((x % n) + n) % n;
+      for (let y = win.ty0; y <= win.ty1; y++) {
+        loadTile(frame, win.z, wx, y).catch(() => {});
+      }
+    }
+  }
 }
 export const newRadarState = (id = 'radar') => ({ canvas: document.createElement('canvas'), key: '', tok: 0, id });
 export function addCanvasRadar(coords, map, st, before, opacity = 0.85) {
@@ -332,15 +367,15 @@ function renderObsKeys() {
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
   const sel = $('radarPalette'); if (sel) sel.onchange = (e) => setRadarPalette(e.target.value);
 }
-function syncObs() {
+function syncObs(opts = {}) {
   const on = O.radar || O.strikes, bar = $('obsBar');
   document.body.classList.toggle('obs-on', on);
-  if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); X.measureDock(); return; }
+  if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); X.measureDock(); return Promise.resolve(); }
   bar.classList.remove('hidden'); renderObsKeys();
   const r = obsRange(O.run);
   if (!r || r.future) { $('obsSlider').disabled = true; $('obsPlay').disabled = true; $('obsNow').disabled = true;
     $('obsTitle').textContent = 'Not started yet'; $('obsLive').classList.add('hidden'); $('obsTicks').innerHTML = ''; $('obsFuture').style.width = '100%';
-    setObsInfo(`Radar and strikes appear once this forecast starts (${r ? fmtObs(r.s) : '–'})`); removeRadar(); removeStrikes(); X.measureDock(); return; }
+    setObsInfo(`Radar and strikes appear once this forecast starts (${r ? fmtObs(r.s) : '–'})`); removeRadar(); removeStrikes(); X.measureDock(); return Promise.resolve(); }
   [$('obsSlider'), $('obsPlay'), $('obsNow')].forEach(e => e.disabled = false);
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
@@ -357,10 +392,12 @@ function syncObs() {
   $('obsFuture').style.width = (100 - nowPct) + '%'; $('obsFuture').classList.toggle('hidden', nowPct >= 99.5);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(f => O.t0 + f * (O.t1 - O.t0));
   $('obsTicks').innerHTML = ticks.map((t, i) => `<span>${i === 0 || i === 3 ? fmtObs(t) : hm(t)}</span>`).join('');
-  setTime(O.t, true);
+  const p = setTime(O.t, !opts.keepStrikes, opts);
   X.measureDock();
+  return p;
 }
-async function setTime(ms, force) {
+let nowcastPool = null;
+async function setTime(ms, force, opts = {}) {
   O.t = Math.max(O.t0, Math.min(O.tNow ?? O.t1, ms));
   Snd?.setTime(O.t);
   const sl = $('obsSlider'); sl.value = Math.round((O.t - O.t0) / RADAR_STEP); sl.style.setProperty('--pct', sl.max > 0 ? sl.value / sl.max * 100 + '%' : '100%');
@@ -376,23 +413,43 @@ async function setTime(ms, force) {
     const key = `${start}|${end}`;
     if (force || O.strikeKey !== key || !O.strikeData) {
       O.strikeKey = key;
-      setObsInfo('Loading strikes…');
-      try {
-        const hits = await loadStrikes(start, end);
-        if (O.run !== run || !O.strikes || O.strikeKey !== key) return;
-        O.strikeData = hits;
-        O.strikeEnd = end;
-        O.strikeAt = Date.now();
-      } catch (error) {
-        if (O.run !== run || O.strikeKey !== key) return;
-        O.strikeData = [];
+      const usePool = run.type === 'nowcast' && Number.isFinite(run.poolFrom) && Number.isFinite(run.poolTo) && start >= run.poolFrom && end <= run.poolTo;
+      if (usePool) {
+        const poolKey = `${run.poolFrom}|${run.poolTo}`;
+        if (!nowcastPool || nowcastPool.key !== poolKey) {
+          setObsInfo('Loading strikes…');
+          nowcastPool = { key: poolKey, promise: loadStrikes(run.poolFrom, run.poolTo) };
+        }
+        try {
+          const allHits = await nowcastPool.promise;
+          if (O.run !== run || !O.strikes || O.strikeKey !== key) return;
+          O.strikeData = allHits.filter(p => p.t >= start && p.t < end);
+          O.strikeEnd = end;
+          O.strikeAt = Date.now();
+        } catch (error) {
+          if (O.run !== run || O.strikeKey !== key) return;
+          O.strikeData = [];
+        }
+        setObsInfo('');
+      } else {
+        setObsInfo('Loading strikes…');
+        try {
+          const hits = await loadStrikes(start, end);
+          if (O.run !== run || !O.strikes || O.strikeKey !== key) return;
+          O.strikeData = hits;
+          O.strikeEnd = end;
+          O.strikeAt = Date.now();
+        } catch (error) {
+          if (O.run !== run || O.strikeKey !== key) return;
+          O.strikeData = [];
+        }
+        setObsInfo('');
       }
-      setObsInfo('');
     }
     drawStrikes();
   }
   followHoco();
-  if (O.radar) await drawRadar();
+  if (O.radar) await drawRadar(!!opts.playing);
 }
 // In 'last24' the map shows the newest forecast that had been issued by the time on the slider.
 let hocoTok = 0;
@@ -980,11 +1037,23 @@ export function onShown(run, geo, prev) {
 }
 // Manual HOCO outlook on the map: radar and strikes for its period, without the place / change texts
 // (those are written for modelled percentages).
+export function obsActive() { return !!(O.radar || O.strikes); }
+export function obsRadarOn() { return !!O.radar; }
+export function syncNowcastObs(run, opts = {}) {
+  O.tempRun = true; if (O.hocoId !== undefined) O.hocoId = null; ++hocoTok; changeTok++;
+  if (lastDiff || changeState || diffOn) {
+    lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox();
+    document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden'));
+  }
+  O.run = run; Snd?.setRun(run);
+  if (!opts.playing) O.strikeData = null;
+  return syncObs({ playing: !!opts.playing, keepStrikes: !!opts.playing });
+}
 export function onShownOutlook(run) {
   O.tempRun = true; if (O.hocoId !== undefined) O.hocoId = null; ++hocoTok; changeTok++;
   lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox();
   document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden'));
-  O.run = run; Snd?.setRun(run); O.strikeData = null; syncObs();
+  O.run = run; Snd?.setRun(run); O.strikeData = null; return syncObs();
 }
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again

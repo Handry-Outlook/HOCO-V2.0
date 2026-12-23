@@ -102,7 +102,7 @@ export function openSettings() {
 
 // ------------------------------------------------------------------ compare maps: 1-4 maps side by side, 2 with swipe, or 4-panel severe hazards
 const C = { panes: [], hourcast: new Map(), days: [], maps: [], marks: [], link: true, syncing: false, day: 0, mode: 'side', split: 0.5, hazards: null };
-const typeLabel = (r) => (r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
+const typeLabel = (r) => (r?.type === 'nowcast' ? 'Nowcast (beta)' : r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
 const typeCls = (r) => ({ nowcast: 'ai', timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
 const runDay = (r) => { const s = r && (r.manual?.day ? new Date(r.manual.day + 'T12:00:00') : X.startOf(r)); if (!s) return null; const t = X.baseDay(); const d = Math.round((new Date(s).setHours(0, 0, 0, 0) - t) / 864e5); return d >= 0 && d <= 2 ? d : null; };
 function ensembles() { const me = X.auth?.currentUser?.uid; return X.S.runs.filter(r => r.type === 'human-mimic' && (r.userId === me || r.public) && r.cancelled !== true).slice(0, 12); }
@@ -790,6 +790,15 @@ async function openRunVerification() {
     const controller = pending, { signal } = controller;
     const all = scope?.value === 'all';
     let maps = all ? windows : [run];
+    if (isNowcast && !all && !run.geo) {
+      if (X.S.geo?.features?.length) {
+        maps = [{ ...run, geo: X.S.geo }];
+      } else if (X.nowcast?.exportFrames) {
+        const frames = await X.nowcast.exportFrames(1);
+        const hit = frames.find(f => f.step === run.step) || frames[0];
+        if (hit?.geo) maps = [{ ...run, geo: hit.geo }];
+      }
+    }
     if (all && isNowcast && X.nowcast?.exportFrames) {
       const durMin = run.frameDurMin || 60;
       const stepBy = Math.max(3, Math.round(durMin / 5));
@@ -1498,7 +1507,12 @@ export function initStage4(ctx) {
   document.querySelectorAll('[data-compare]').forEach(b => b.onclick = () => openCompare(2));
   const verify = $('verifyBtn');
   verify.onclick = openRunVerification;
-  verify.disabled = verify.dataset.ready !== 'true';
+  if (X.syncVerify) X.syncVerify();
+  else {
+    const ready = verify.dataset.ready === 'true' || !!(X.S.custom || X.S.current || (X.S.nowcast && X.nowcast?.exportRun?.()));
+    verify.dataset.ready = String(ready);
+    verify.disabled = !ready;
+  }
   addEventListener('keydown', (e) => {
     if (!$('cookieDlg').classList.contains('hidden')) {
       if (e.key === 'Escape') $('cookieDlg').querySelector('[data-x]')?.click();
