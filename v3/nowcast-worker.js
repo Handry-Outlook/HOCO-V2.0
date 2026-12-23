@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=13';
-import { severe } from './nowcast-severe.js?v=13';
-import { flashes } from './nowcast-sat.js?v=13';
+import * as N from './nowcast-core.js?v=14';
+import { severe } from './nowcast-severe.js?v=14';
+import { flashes } from './nowcast-sat.js?v=14';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -9,7 +9,10 @@ const grids = {}, grid = (r, f = 1) => grids[r + f] ??= N.makeGrid(r, f), strike
 const say = (id, m) => postMessage({ id, step: m });
 const again = async (u, o) => { for (let i = 0; ; i++) try { return await fetch(u, o); } catch (e) { if (i > 1) throw e; await new Promise(r => setTimeout(r, 700 * (i + 1))); } };
 
-async function dayStrikes(d, live) {   // archive files run 06:00 to 06:00 UTC; only the UK part is kept
+// UK and Ireland days up to 21 Dec 2026 are kept here as small files; anything else comes from the full European file
+let small = null; async function dayUK(d) { small ??= fetch('data/nowcast/strikes/index.json').then(r => r.json()).then(j => j.days).catch(() => ({})); const n = (await small)[d]; if (n == null) return null; if (!n) return []; const r = await again(`data/nowcast/strikes/${d}.bin`); if (!r.ok) return null; const b = new DataView(await r.arrayBuffer()), t0 = Date.parse(d + 'T06:00Z') / 1000, u = (i) => b.getUint16(i * 2, true); return Array.from({ length: n }, (_, i) => ({ t: t0 + 2 * u(i), lon: u(n + i) / 65535 * 18 - 11.5, lat: u(2 * n + i) / 65535 * 13 + 48 })); }
+let uk = true; async function dayStrikes(d, live) {
+  if (!live && uk) { const k = 'uk' + d; if (!strikes.has(k)) { const p = await dayUK(d).catch(() => null); if (p) keep(strikes, k, { p }, 6); } if (strikes.has(k)) return strikes.get(k); }   // archive files run 06:00 to 06:00 UTC; only the UK part is kept
   const c = strikes.get(d); if (c && (!live || Date.now() - c.at < 45000)) return c;
   const r = await again(live ? UKWX + '/europe' : `${UKWX}/archive/europe/${d}.json`, live ? { cache: 'no-cache' } : {}); if (!r.ok) throw Error('No lightning data for this time.');
   const j = await r.json(), p = []; for (const q of j.points || []) if (q.lon > -12 && q.lon < 29.5 && q.lat > 40.5 && q.lat < 61.5) p.push(q); return keep(strikes, d, { p, at: Date.now(), to: Date.parse(j.fetched_at) / 1000 }, 3); }
@@ -52,7 +55,7 @@ let last = null, bw = null; async function zoom(q) { const L = last; if (!L || !
 function warp(F, A, B) { const o = new Float32Array(B.n); for (let k = 0; k < B.n; k++) { const x = (B.lon(k % B.NC) - A.W) / A.DLON - 0.5, y = A.row(B.lat((k / B.NC) | 0)) - 0.5; const r = Math.max(0, Math.min(A.NR - 2, Math.floor(y))), c = Math.max(0, Math.min(A.NC - 2, Math.floor(x))), a = Math.max(0, Math.min(1, y - r)), b = Math.max(0, Math.min(1, x - c)), q = r * A.NC + c; o[k] = (F[q] * (1 - b) + F[q + 1] * b) * (1 - a) + (F[q + A.NC] * (1 - b) + F[q + A.NC + 1] * b) * a; } return o; }
 function wipe(z, B, A) { if (A.clutter) for (let k = 0; k < B.n; k++) if (z[k]) { const q = A.cell(B.lat((k / B.NC) | 0), B.lon(k % B.NC)); if (q >= 0 && A.clutter[q]) z[k] = 0; } }
 onmessage = async ({ data: q }) => { if (q.zoomOnly) { try { await zoom(q); } catch (e) { postMessage({ id: q.id, zoom: null }); } return; } const id = ++job, dead = () => id !== job, tm = {}; try {
-  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=13`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=14`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…');
   let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
   if (dead()) return; say(q.id, 'Loading radar…'); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
