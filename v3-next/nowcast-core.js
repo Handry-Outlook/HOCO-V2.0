@@ -120,7 +120,7 @@ export function hcAt(D, t, T) { const m = hcStep(D, t, T); if (!m || !BLEND.mode
 function trust(D, b0) {   // lightning seen in the last 2 hours against what Hourcast expected
   const { G } = D; D.slot ??= new Map(); let so = 0, se = 0, m = 0;
   for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
-  return m ? clip((so / m / G.n + 0.02) / (se / m / G.n + 0.02), 0.25, 2) : 1; }
+  return m ? clip((so / m / G.n + 0.02) / (se / m / G.n + 0.02), 0.5, 2) : 1; }
 export function state(D, b0, given, tr) {   // given: motion worked out on the 5 km grid   // everything known at issue time
   const { G } = D, n = G.n, T = D.t0 + b0 * 300, lag = D.lag ?? RLAG, fr = (m) => echo(D, (T - (lag + m) * 60) * 1000), z0 = fr(0), z1 = fr(15), z2 = fr(30), z3 = fr(45);
   const still = new Uint8Array(n), zs = [z0, z1, z2, z3].filter(Boolean); if (zs.length > 2) for (let k = 0; k < n; k++) { if (z0[k] < 18) continue; let a = 99, b = 0; for (const z of zs) { if (z[k] < a) a = z[k]; if (z[k] > b) b = z[k]; } if (b - a <= 3) still[k] = 1; }   // echoes that never change are not weather
@@ -244,44 +244,58 @@ export function soundingField(G, samples, sigmaKm) {
   }
   return { w, buoy, curve, sigmaKm: sig };
 }
-export function initMultiplier(L, hcVal, initL, init0) {
+export function initRefine(p, L, hcVal, initL, init0) {
+  const base = clip(p, 0, 1);
+  if (base <= 0) return 0;
   const pH = clip(hcVal, 0, 1);
+  const deficit = Math.min(0, 2 * clip(initL, 0, 1) - 1);   // 0 when supportive (I >= 0.5), down to -1 when hostile (I = 0)
+  const dLogit = 1.5 * deficit * (1 - pH) * Math.exp(-Math.max(0, L) / 60);
+  let outP = sg(lgt(base) + dLogit);
   const fGrow = 1 - Math.exp(-Math.max(0, L) / TAU_CONV);
-  const rEnv = clip(2 * initL, 1e-3, 1);   // neutral equilibrium at I = 0.5: supportive environments preserve Hourcast, capped/hostile damp smoothly
-  const mEnv = rEnv ** (1 - 0.5 * pH);
-  const mGrow = Math.max(1e-3, fGrow) ** (1 - 0.5 * clip(2 * init0, 0, 1));
-  return clip(mEnv * mGrow, 0, 1);
+  const growExp = (1 - pH) * (1 - 0.5 * clip(2 * init0, 0, 1)) * Math.exp(-Math.max(0, L) / 45);
+  outP *= Math.max(1e-3, fGrow) ** growExp;
+  return clip(outP, 0, 1);
+}
+export function initMultiplier(L, hcVal, initL, init0) {
+  return hcVal > 1e-6 ? initRefine(hcVal, L, hcVal, initL, init0) / hcVal : 1;
 }
 export function refineHourMap(G, pNow, hc, Fslice, s, env) {
   if (!pNow || !hc) return pNow;
   const n = G.n, Lm = s + 30;
   const hr = clip(Lm / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
-  const leadDecay = Math.exp(-Math.max(0, s) / 90);
+  const boostDecay = Math.exp(-Math.max(0, s) / 75);
+  const dampDecay = Math.exp(-Math.max(0, s) / 30);
   const obsSig = new Float32Array(n);
   if (Array.isArray(Fslice)) {
     for (const f of Fslice) {
       if (!f) continue;
       for (let k = 0; k < n; k++) {
-        const v = 1.3 * (f.live?.[k] || 0) + 0.8 * (f.core?.[k] || 0) + 0.5 * (f.past?.[k] || 0);
+        const v = 1.3 * (f.live?.[k] || 0) + 0.8 * (f.core?.[k] || 0);
         if (v > obsSig[k]) obsSig[k] = v > 1 ? 1 : v;
       }
     }
   }
   const obsSmooth = G.blur(obsSig, 6);
   const fGrow = 1 - Math.exp(-Math.max(0, Lm) / TAU_CONV);
-  const quietClearMult = Math.max(1e-3, fGrow) ** 0.5;
   const out = new Float32Array(n);
   for (let k = 0; k < n; k++) {
-    const obsW = clip(Math.max(obsSig[k], obsSmooth[k]) * leadDecay, 0, 1);
+    const obsStrength = clip(Math.max(obsSig[k], obsSmooth[k]), 0, 1);
+    const hcK = hc[k];
     let pRef;
-    if (env && env.w[k] > 0) {
+    if (hcK <= 0) {
+      pRef = 0;
+    } else if (env && env.w[k] > 0) {
       const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
       const init0 = env.curve[0][k];
-      const mult = initMultiplier(Lm, hc[k], initL, init0);
-      pRef = hc[k] * (1 - env.w[k] * (1 - mult));
+      const pSnd = initRefine(hcK, Lm, hcK, initL, init0);
+      pRef = hcK + env.w[k] * (pSnd - hcK);
     } else {
-      pRef = hc[k] * quietClearMult;
+      const growExp = 0.5 * (1 - clip(hcK, 0, 1)) * Math.exp(-Lm / 45);
+      pRef = hcK * (Math.max(1e-3, fGrow) ** growExp);
     }
+    const obsW = pNow[k] >= pRef
+      ? clip(obsStrength * boostDecay, 0, 1)
+      : clip(obsStrength * (1 - clip(hcK, 0, 1)) * dampDecay, 0, 1);
     out[k] = obsW * pNow[k] + (1 - obsW) * pRef;
   }
   return out;
@@ -309,8 +323,8 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
       if (quietW > 0) {
         const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
         const init0 = env.curve[0][k];
-        const mult = initMultiplier(L, F.h[k], initL, init0);
-        p *= 1 - quietW * (1 - mult);
+        const pRef = initRefine(p, L, F.h[k], initL, init0);
+        p = p + quietW * (pRef - p);
       }
     }
     P[k] = p;
