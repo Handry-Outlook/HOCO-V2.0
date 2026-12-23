@@ -51,12 +51,14 @@ export async function radarFrame(G, ms, live = false) {
 }
 
 // ---- motion: where the pattern (radar and strikes together) was 30 minutes earlier. Cells per 15 minutes, smooth over the map.
-const TILE = 16, MAXS = 11;
+const TILE = 16, MAXS = 11; export const MOT = { pen: 0.001, sub: true };
 export function motion(G, A, B, last) {
   const { NC, NR, n } = G, tr = Math.ceil(NR / TILE), tc = Math.ceil(NC / TILE), S = 2 * MAXS + 1, sc = Array.from({ length: tr * tc }, () => new Float64Array(S * S)), w = new Float64Array(tr * tc);
   for (let k = 0; k < n; k++) { const v = A[k]; if (v < 0.05) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t]; w[t] += v;
     for (let dy = -MAXS; dy <= MAXS; dy++) { const y = r - dy; if (y < 0 || y >= NR) continue; for (let dx = -MAXS; dx <= MAXS; dx++) { const x = c - dx; if (x >= 0 && x < NC) { const d = v - B[y * NC + x]; s[(dy + MAXS) * S + dx + MAXS] += v * (1 - Math.min(1, Math.abs(d) * 1.2)); } } } }
-  const best = (s, tot) => { let m = -1, q = 0; for (let i = 0; i < S * S; i++) { const dy = ((i / S) | 0) - MAXS, dx = i % S - MAXS, v = s[i] / (1 + 0.0025 * (dx * dx + dy * dy)); if (v > m) { m = v; q = i; } } return m > 0.15 * tot ? [(q % S - MAXS) / 2, (((q / S) | 0) - MAXS) / 2] : null; };
+  // best match, then its true peak between cells: whole cells alone only allow speeds in steps of 10 km/h
+  const pen = MOT.pen, best = (s, tot) => { let m = -1, q = 0; const f = (i) => { const dy = ((i / S) | 0) - MAXS, dx = i % S - MAXS; return s[i] / (1 + pen * (dx * dx + dy * dy)); }; for (let i = 0; i < S * S; i++) { const v = f(i); if (v > m) { m = v; q = i; } } if (!(m > 0.15 * tot)) return null; let x = q % S, y = (q / S) | 0;
+    const pk = (a, b, c) => { const d = a - 2 * b + c; return d < 0 ? clip((a - c) / 2 / d, -0.5, 0.5) : 0; }; if (MOT.sub && x > 0 && x < S - 1 && y > 0 && y < S - 1) { const dx = pk(f(q - 1), m, f(q + 1)), dy = pk(f(q - S), m, f(q + S)); x += dx; y += dy; } return [(x - MAXS) / 2, (y - MAXS) / 2]; };
   const add = (L) => { const o = new Float64Array(S * S); for (const t of L) for (let i = 0; i < S * S; i++) o[i] += sc[t][i]; return o; }, all = [...w.keys()], W0 = w.reduce((a, b) => a + b, 0);
   const g = (W0 > 5 && best(add(all), W0)) || last?.g || [0, 0], U = new Float64Array(tr * tc), V = new Float64Array(tr * tc);
   for (let r = 0; r < tr; r++) for (let c = 0; c < tc; c++) { const L = []; let wt = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (r + i >= 0 && r + i < tr && c + j >= 0 && c + j < tc) { L.push((r + i) * tc + c + j); wt += w[L.at(-1)]; }
