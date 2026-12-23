@@ -252,7 +252,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     soundings: { air: null, asked: null },
   };
   const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
-  postMessage(q.lean ? { id: q.id, T, hourly, hitHour, box: msg.box, dim: msg.dim, tm, gap: msg.meta.feedGap, src: h.src } : msg); return;
+  postMessage(q.lean ? { id: q.id, T, hourly, hitHour, box: msg.box, dim: msg.dim, tm, gap: msg.meta.feedGap, src: h.src, mot: q.mot ? { u: GW.crop(S.mot.u), v: GW.crop(S.mot.v), g: S.mot.g } : null } : msg); return;
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
   flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
   if (q.severe && S.z0) { const c = performance.now(); outline(h.hc, T + 900).then(o => severe(D, S, o)).then(r => { if (!dead()) postMessage({ id: q.id, slot, severe: r.flags.filter(f => G.cell(f.la, f.lo) >= 0), seen: r.cells, asked: r.asked, air: r.air, ms: Math.round(performance.now() - c) }); }).catch(e => postMessage({ id: q.id, slot, severe: [], failed: String(e.message || e) })); }
