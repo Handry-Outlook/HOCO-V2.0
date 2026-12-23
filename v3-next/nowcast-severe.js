@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=33';
+import * as N from './nowcast-core.js?v=34';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.

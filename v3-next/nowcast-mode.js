@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=33';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=34';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=33', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=34', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -371,6 +371,7 @@ export function createNowcast(X) {
     if (r.meta?.late) L.push(`<b>Running late:</b> the newest lightning data is ${r.meta.late} minutes old.`);
     L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
+    if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
     if (st.dur === 60) {
       const H = r.hitHour?.[i], P = r.hourly?.[i];
@@ -396,6 +397,7 @@ export function createNowcast(X) {
       if (m.initiation?.unavailable) sumParts.push('soundings unavailable');
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
+      const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
@@ -409,7 +411,7 @@ export function createNowcast(X) {
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
           ${alignRow}
-          ${initRow}
+          ${earlyRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
       </details>`;

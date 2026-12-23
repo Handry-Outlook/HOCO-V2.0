@@ -228,6 +228,20 @@ export function state(D, b0, given, tr) {   // given: motion worked out on the 5
   const trustField = localTrust(D, b0);
   return { T, b0, lag, mot, z0, still, past, live, liAge, irAge, sat: !!(sL[0] || sL[1] || sL[2]), flash: G.dilate(flash), many: G.dilate(many), cool: G.dilate(cool), cold: G.dilate(cold), core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), top: G.dilate(top), hold: G.dilate(hold), born: G.dilate(born), trend, rate, far: G.blur(live, 35), trust: tr ?? trust(D, b0), trustField, grow15, trend1h, passed, capBroken, speed };
 }
+// ---- new storms. Small showers growing on radar, with no lightning near them yet, were forecast about 40% too low. Learned from 7 storm days
+// (tested on days left out); it changes nothing where radar shows no developing shower or where storms already are.
+// Rows: hours starting now, +30, +60, +120 min. Columns: a growing shower, extra when the forecast is low, extra when satellites see unstable air.
+const EARLY = [[0, 0.28, 1.23, 0.53], [30, 0.19, 0.66, 0.66], [60, 0.10, 0.39, 0.81], [120, 0, 0, 0]];
+export function earlySigns(D, S, z0, z10, z30, li = null) { if (!z0) return null;
+  const { G } = D, n = G.n, f0 = Float32Array.from(z0), b = z10 && carry(G, G.dilate(Float32Array.from(z10)), S.mot, 10), c = z30 && carry(G, G.dilate(Float32Array.from(z30)), S.mot, 30), bg = G.blur(f0, 18), cell = new Float32Array(n), grow = new Float32Array(n), born = new Float32Array(n), m = G.clutter, f = G.fine, nc = G.NC / f;
+  for (let k = 0; k < n; k++) { const v = f0[k]; if (v < 25 || S.still?.[k] || m?.[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)]) continue; if (v >= 28) cell[k] = clip((v - bg[k] - 10) / 18, 0, 1); if (b) grow[k] = clip((v - Math.max(12, b[k])) / 15, 0, 1); if (c && v >= 30 && c[k] < 22) born[k] = clip((v - 25) / 15, 0, 1); }
+  const sm = (F) => G.blur(G.dilate(F), 8), A = [cell, grow, born].map(sm), sig = Float32Array.from(A[0], (x, k) => clip(Math.max(x, A[1][k], A[2][k]) / 0.5, 0, 1));
+  const near = G.blur(G.dilate(G.dilate(G.dilate(footprint(G, D.bins, S.b0 - 12, S.b0)))), 8), live = G.blur(footprint(G, D.bins, S.b0 - 6, S.b0), 8);
+  return { sig, near, live, li }; }
+export function earlyBoost(D, S, E, p, s) { if (!E || !p || s >= 120) return p; const { G } = D, i = EARLY.findIndex((r, j) => s < EARLY[j + 1][0]), a = EARLY[i], b = EARLY[i + 1], t = (s - a[0]) / (b[0] - a[0]), w = [1, 2, 3].map(j => a[j] * (1 - t) + b[j] * t), r = carry(G, E.sig, S.mot, s + 35), lv = carry(G, E.live, S.mot, s + 30), o = Float32Array.from(p);
+  for (let k = 0; k < G.n; k++) { if (!(r[k] > 0)) continue; const g = (1 - clip(E.near[k] * 1.5, 0, 1)) * (1 - clip(lv[k] / 0.06, 0, 1)); if (g <= 0) continue; const q = clip(p[k], 0.002, 0.995), z = Math.log(q / (1 - q)), u = E.li && Number.isFinite(E.li[k]) ? clip(-E.li[k] / 6.4, 0, 1) : 0; o[k] = Math.max(p[k], sg(z + g * r[k] * (w[0] + w[1] * clip((-1.4 - z) / 2.5, 0, 1) + w[2] * u))); }
+  return o; }
+
 // ---- lightning feed gaps. No strikes at all for 15 minutes or more, just after a busy spell, with strong storms still on radar, is a
 // missing feed and not dying storms. Returns the gap in 5-minute bins (0: none).
 export function feedGap(D, b0, europe = null) {
