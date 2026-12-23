@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=22';
-import { severe, soundings } from './nowcast-severe.js?v=22';
-import { flashes } from './nowcast-sat.js?v=22';
+import * as N from './nowcast-core.js?v=23';
+import { severe, soundings } from './nowcast-severe.js?v=23';
+import { flashes } from './nowcast-sat.js?v=23';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -108,10 +108,10 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
       const note = !quiet.length
         ? `Non-electrified radar core${samples.length > 1 ? 's' : ''} relaxed initially via buoyancy (CAPE up to ${capeMax} J/kg).`
         : rising
-          ? `Little radar sign yet, but sounding potential rises ${pctNow}%→${pctPeak}% over 3 h${cinNow != null && cinMin3h != null && cinMin3h < cinNow ? ` (CIN ${cinNow}→${cinMin3h} J/kg)` : ''} — initiation may simply be delayed.`
-          : initPeak >= 0.55
-            ? `Little radar sign yet, but sounding remains supportive (${pctNow}%→${pctPeak}%, CAPE up to ${capeMax} J/kg) — initiation may be delayed.`
-            : `Sounding initiation potential ${pctNow}%→${pctPeak}% (CAPE up to ${capeMax} J/kg${cinNow != null ? `, CIN ${cinNow} J/kg` : ''}) — quiet-area chances adjusted smoothly with Hourcast.`;
+          ? `Little radar sign yet, but sounding potential rises ${pctNow}%→${pctPeak}% over 3 h${cinNow != null && cinMin3h != null && cinMin3h < cinNow ? ` (CIN ${cinNow}→${cinMin3h} J/kg)` : ''} — keeping Hourcast's focused initiation area.`
+          : initPeak >= 0.50
+            ? `Little radar sign yet, but sounding supports initiation (${pctNow}%→${pctPeak}%, CAPE up to ${capeMax} J/kg) — preserving Hourcast's focused area.`
+            : `Sounding initiation potential ${pctNow}%→${pctPeak}% (CAPE up to ${capeMax} J/kg${cinNow != null ? `, CIN ${cinNow} J/kg` : ''}) — damping quiet areas smoothly from Hourcast.`;
       init = {
         checked: hot.quietCount, coresChecked: hot.coreCount, got: samples.length, quietGot: quiet.length,
         initNow: pctNow, initPeak: pctPeak, score: pctPeak,
@@ -125,7 +125,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f, env)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
   const check = N.selfCheck(D, b0, w), at = (s) => { const i = s / 30, a = hw[Math.floor(i)], b = hw[Math.ceil(i)], f = i % 1; return a.map((x, j) => x * (1 - f) + b[j] * f); };
-  const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); return u && h ? Uint8Array.from(N.upsample(N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)), G, G2), x => Math.round(250 * x)) : null; });
+  const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); if (!u || !h) return null; const pNow = N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)); const pRef = N.refineHourMap(G, pNow, h, F.slice(i, i + 4), s, env); return Uint8Array.from(N.upsample(pRef, G, G2), x => Math.round(250 * x)); });
   tm.base = Math.round(performance.now() - c); c = performance.now(); const sure = F.map((f, i) => f && N.certainty(f, G, LE[i])), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(N.hcStep(D, T + L * 60 - 450, T)?.g)), hcHour = N.STARTS.map(s => show(N.hcStep(D, T + s * 60 + 1799, T)?.g));

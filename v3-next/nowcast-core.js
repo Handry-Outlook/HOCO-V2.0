@@ -247,9 +247,44 @@ export function soundingField(G, samples, sigmaKm) {
 export function initMultiplier(L, hcVal, initL, init0) {
   const pH = clip(hcVal, 0, 1);
   const fGrow = 1 - Math.exp(-Math.max(0, L) / TAU_CONV);
-  const mEnv = clip(initL, 1e-3, 1) ** (1 - 0.5 * pH);
-  const mGrow = Math.max(1e-3, fGrow) ** (1 - 0.5 * clip(init0, 0, 1));
+  const rEnv = clip(2 * initL, 1e-3, 1);   // neutral equilibrium at I = 0.5: supportive environments preserve Hourcast, capped/hostile damp smoothly
+  const mEnv = rEnv ** (1 - 0.5 * pH);
+  const mGrow = Math.max(1e-3, fGrow) ** (1 - 0.5 * clip(2 * init0, 0, 1));
   return clip(mEnv * mGrow, 0, 1);
+}
+export function refineHourMap(G, pNow, hc, Fslice, s, env) {
+  if (!pNow || !hc) return pNow;
+  const n = G.n, Lm = s + 30;
+  const hr = clip(Lm / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
+  const leadDecay = Math.exp(-Math.max(0, s) / 90);
+  const obsSig = new Float32Array(n);
+  if (Array.isArray(Fslice)) {
+    for (const f of Fslice) {
+      if (!f) continue;
+      for (let k = 0; k < n; k++) {
+        const v = 1.3 * (f.live?.[k] || 0) + 0.8 * (f.core?.[k] || 0) + 0.5 * (f.past?.[k] || 0);
+        if (v > obsSig[k]) obsSig[k] = v > 1 ? 1 : v;
+      }
+    }
+  }
+  const obsSmooth = G.blur(obsSig, 6);
+  const fGrow = 1 - Math.exp(-Math.max(0, Lm) / TAU_CONV);
+  const quietClearMult = Math.max(1e-3, fGrow) ** 0.5;
+  const out = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    const obsW = clip(Math.max(obsSig[k], obsSmooth[k]) * leadDecay, 0, 1);
+    let pRef;
+    if (env && env.w[k] > 0) {
+      const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
+      const init0 = env.curve[0][k];
+      const mult = initMultiplier(Lm, hc[k], initL, init0);
+      pRef = hc[k] * (1 - env.w[k] * (1 - mult));
+    } else {
+      pRef = hc[k] * quietClearMult;
+    }
+    out[k] = obsW * pNow[k] + (1 - obsW) * pRef;
+  }
+  return out;
 }
 export function coreInitDamp(L, coreVal, pBuoy) {
   const b = pBuoy == null ? 0.5 : clip(pBuoy, 0, 1);

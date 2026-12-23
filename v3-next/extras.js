@@ -477,7 +477,7 @@ let lineSaved = null;
 let Snd = null, sndLoading = null;
 function soundings() {
   if (Snd) return Promise.resolve(Snd);
-  return sndLoading || (sndLoading = import('./soundings.js?v=17').then((m) => { m.initSoundings({ ...X, obsTime: () => (O.radar || O.strikes) && Number.isFinite(O.t) ? O.t : null }); Snd = m; m.setRun(O.run); return m; }));
+  return sndLoading || (sndLoading = import('./soundings.js?v=18').then((m) => { m.initSoundings({ ...X, obsTime: () => (O.radar || O.strikes) && Number.isFinite(O.t) ? O.t : null }); Snd = m; m.setRun(O.run); return m; }));
 }
 export function syncForecastLayers() {
   const map = X.map, spread = X.spreadActive();
