@@ -73,3 +73,16 @@ export async function births(D, W, log) { const G = D.G, first = [], fp = [...Ar
   const need = new Map(); for (const e of ev) for (const [i, L] of [15, 30, 45, 60].entries()) { const b = e.b + 3 - L / 5; if (b < 9 || b < (D.a - D.t0) / 300) continue; (need.get(b) || need.set(b, []).get(b)).push([e, L]); }
   for (const b of [...need.keys()].sort((x, y) => x - y)) { const S = N.state(D, b), P = {}; for (const [e, L] of need.get(b)) { const p = P[L] ??= N.predict(D, S, L, W); if (!p) continue; const r0 = (e.k / G.NC) | 0, c0 = e.k % G.NC; let m = 0; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (r0 + i >= 0 && r0 + i < G.NR && c0 + j >= 0 && c0 + j < G.NC) m = Math.max(m, p[(r0 + i) * G.NC + c0 + j]); (e.p ??= {})[L] = +(100 * m).toFixed(1); } log?.('births ' + D.cfg.key); await nap(); }
   return ev.map(e => [iso(D.t0 + e.b * 300).slice(5, 16), G.lat((e.k / G.NC) | 0).toFixed(1), G.lon(e.k % G.NC).toFixed(1), e.tot, e.p]); }
+// the seven storm runs from the maps bundled with the demo (no sign-in needed)
+export const GRP = { '2026-05-26': '26 May', '2026-05-27': '27 May', '2026-06-22': '22 Jun', '2026-06-25': 'J', '2026-06-26': 'J', '2026-08-27': '27 Aug', '2026-08-30': '30 Aug' };
+export async function loadDemo(d, log) { const G = N.makeGrid(d.region), { a, b } = d, t0 = Math.floor(a / 86400) * 86400, NB = Math.ceil((b - t0) / 300), days = [], pts = [];
+  for (let t = a - 7200 - 21600; t < b - 21600 + 86400; t += 86400) { const q = iso(t).slice(0, 10); if (!days.includes(q) && Date.parse(q + 'T06:00:00Z') / 1000 < b) days.push(q); }
+  for (const q of days) for (const p of await light(q)) if (p.lon > -11 && p.lon < 4 && p.lat > 49 && p.lat < 61.5) pts.push(p);
+  const D = { G, cfg: { key: d.id, grp: GRP[d.id], region: d.region }, t0, NB, a, b, ...N.binStrikes(G, pts, t0, NB), radar: new Map(), hc: [] };
+  const by = new Uint8Array(await new Response((await fetch(`/HOCO-V2.0/v3/data/nowcast/${d.id}.bin`)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), m = d.nc * d.nr;
+  for (let i = 0; i < by.length / m; i++) D.hc.push({ a: a + i * 3600, b: a + (i + 1) * 3600, i: 0, g: N.upsample(Float32Array.from(by.subarray(i * m, i * m + m), x => x / 250), { NC: d.nc, NR: d.nr }, { ...G, fine: 2 }) });
+  await frames(D, d.region, log); return D; }
+export async function frames(D, region, log) { const fr = []; for (let t = D.a - 1800; t <= D.b; t += 900) fr.push((t - N.RLAG * 60) * 1000); let ok = 0, q = fr.slice();
+  const work = async () => { while (q.length) { const ms = q.shift(), k = 'r|' + region + '|' + ms; let z = await get(k); if (!z) { z = await N.radarFrame(D.G, ms); if (z) await put(k, z); } if (z) { D.radar.set(ms, z); ok++; } log?.(`${D.cfg.key} radar ${ok}/${fr.length}`); } };
+  await Promise.all([work(), work(), work(), work()]); D.frames = [ok, fr.length]; }
+export async function held(S, nm, log) { const W = {}, R = {}; for (const g of [...new Set(S.map(s => s.grp)), 'all']) { const tr = g === 'all' ? S : S.filter(s => s.grp !== g), w = W[g] = {}; for (let li = 0; li < N.LEADS.length; li++) { w[N.LEADS[li]] = { near: fit(tr, li, 0, SETS[nm][0]), none: fit(tr, li, 1, SETS[nm][1]) }; await nap(); } if (g !== 'all') for (const s of S.filter(s => s.grp === g)) R[s.key] = test(s, w); log?.('fit ' + nm + ' ' + g); } return { W, R }; }
