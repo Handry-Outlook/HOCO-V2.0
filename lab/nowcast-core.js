@@ -133,3 +133,12 @@ export function upsample(P, G, G2) { const f = G2.fine, o = new Float32Array(G2.
 
 // How sure we are of the detail, 0 to 1: high beside live storms in the first hour, low far ahead or where nothing is happening
 export function certainty(F, G, L) { const o = new Float32Array(G.n), t = Math.exp(-(L - 15) / 50); for (let k = 0; k < G.n; k++) o[k] = t * clip(1.3 * F.live[k] + 0.8 * F.core[k] + 0.5 * F.past[k], 0, 1); return G.blur(o, 8); }
+
+// ---- the hour view: chance of lightning within 20 km in the hour from T+s, the same measure as Hourcast
+export const SLOTS = Array.from({ length: 12 }, (_, i) => 15 * (i + 1)), STARTS = Array.from({ length: 9 }, (_, i) => 15 * i), lo4 = (p) => { p = clip(p, 1e-4, 0.995); return Math.log(p / (1 - p)); };
+export function fillWeights(w) { if (!w.full) { for (const L of SLOTS) if (!w[L]) { const a = w[L - 15], b = w[L + 15], m = (x, y) => x.map((v, i) => (v + y[i]) / 2); w[L] = { near: m(a.near, b.near), none: m(a.none, b.none) }; } Object.defineProperty(w, 'full', { value: 1 }); } return w; }
+export const unionOf = (G, P, i) => { const o = new Float32Array(G.n).fill(1); for (let j = i; j < i + 4; j++) { if (!P[j]) return null; for (let k = 0; k < G.n; k++) o[k] *= 1 - P[j][k]; } for (let k = 0; k < G.n; k++) o[k] = 1 - o[k]; return o; };
+// how storms are doing against our own forecast of half an hour ago: above 0 they are lasting or growing more than expected, below 0 they are dying sooner
+export function selfCheck(D, b0, W) { const { G } = D, b = b0 - 6, m = D.mot, mb = D.motB, S = state(D, b), P = [15, 30].map(L => predict(D, S, L, W)); D.mot = m; D.motB = mb; if (!P[0] || !P[1]) return 0; let s = 60, o = 60; [0, 1].forEach(i => { const y = footprint(G, D.bins, b + 3 * i, b + 3 * i + 3); for (let k = 0; k < G.n; k++) { s += P[i][k]; o += y[k]; } }); return clip(Math.log(o / s), -1, 1); }
+export function hourInputs(G, any, hc) { const near = G.blur(any, 8), wide = G.blur(any, 22), a = new Float32Array(G.n), b = new Float32Array(G.n), c = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { a[k] = lo4(near[k]); b[k] = lo4(wide[k]); c[k] = lo4(hc[k]); } return [a, b, c]; }
+export function hourMap(G, X, r, h) { const o = new Float32Array(G.n), z0 = h[0] + h[4] * r; for (let k = 0; k < G.n; k++) o[k] = sg(z0 + h[1] * X[0][k] + h[2] * X[1][k] + h[3] * X[2][k]); return o; }
