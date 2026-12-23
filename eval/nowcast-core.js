@@ -528,20 +528,21 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
   if (O().oldPredict) { const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L], tf = S.tf; for (let k = 0; k < G.n; k++) P[k] = row(F, S, k, x, tf ? tf[k] : S.trust) ? sg(dot(w.near, x)) : sg(damp(dot(w.none, x))); return P; }
   const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L];
   const hr = clip(L / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
-  const hasRadar = !(S && S.z0 === null), tMid = Math.max(0, L - 7.5);
+  let zAdj = 0; const hasRadar = !(S && S.z0 === null), tMid = Math.max(0, L - 7.5);
   for (let k = 0; k < G.n; k++) {
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
     const init0 = hasEnv ? env.curve[0][k] : 0.5;
     const supK = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
-    const trustEff = S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust;
+    const trustEff = S.tf ? 1 + (S.tf[k] - 1) * Math.exp(-Math.max(0, L) / (O().localTau || 1e9)) : S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust;
     if (row(F, S, k, x, trustEff)) {
-      P[k] = sg(dot(w.near, x));
+      P[k] = sg(dot(w.near, x) + (S.adj ? S.adj(k, L) : 0));
       continue;
     }
     const supSlope = 0.5 + 0.4 * supK;
     const zRaw = dot(w.none, x);
-    let p = sg(zRaw < -2.94 ? zRaw : -2.94 + supSlope * (zRaw + 2.94));
+    zAdj = S.adj ? S.adj(k, L) : 0;
+    let p = sg(zAdj + (zRaw < -2.94 ? zRaw : -2.94 + supSlope * (zRaw + 2.94)));
     if (F.core[k] > 0) {
       const pBuoyK = hasEnv ? 0.5 + env.w[k] * (env.buoy[k] - 0.5) : 0.5;
       p *= coreInitDamp(L, F.core[k], pBuoyK);
