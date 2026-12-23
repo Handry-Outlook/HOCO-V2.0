@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=14';
+import * as N from './nowcast-core.js?v=16';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -49,5 +49,7 @@ export async function severe(D, S, inside = () => null) { const { G } = D, wet =
     say('gust', [[c.len > 60 && c.len > 2.2 * c.wid && sp >= 45 ? 'fast-moving line' : was >= 57 && c.peak <= was - 7 ? 'core just collapsed' : 'fast-moving storm', (c.len > 60 && c.len > 2.2 * c.wid && sp >= 45) || (was >= 57 && c.peak <= was - 7) || sp >= 70], [tag, ltg]], a && ['air supports strong gusts', a.cape >= 300 && (a.w700 >= 17 || (a.dry >= 50 && a.cape >= 800))], false);
     const others = T.filter(o => o !== c && hyp(o.x - c.x, o.y - c.y) * G.KM < 28 && o.peak >= c.peak - 5).length, ref = S.mot.g, turn = c.m && hyp(...ref) > .5 && hyp(...c.m) > .5 ? ((dir(c.m) - dir(ref) + 540) % 360) - 180 : 0;
     if (a && c.peak >= 58 && c.age >= 30) say('spin', [['long-lived, isolated storm', others === 0 && c.age >= 45], [`turning right of the others`, turn >= 15 && turn < 80], [tag, ltg]], ['wind shear supports rotation', (a.shear >= 18 && a.cape >= 500) || (a.shear >= 14 && a.srh >= 120 && a.cape >= 300)], false);
-    const ks = Object.keys(H); if (ks.length) { const [la, lo] = ll(c), k = 4 / G.KM * 0; out.push({ la, lo, peak: c.peak, age: c.age, rate: +c.f.rate.toFixed(1), jump: c.f.jump, sp: Math.round(sp), v: [v[0] * G.DLON, v[1]], len: Math.round(c.len), h: H, air: a && { cape: Math.round(a.cape), shear: Math.round(a.shear), srh: Math.round(a.srh), fz: Math.round(a.fz), pw: Math.round(a.pw) }, hatch, path: [60, 45, 30, 15, 0].map(m => p[m / 15]).filter(Boolean).map(ll), ahead: [15, 30, 45].map(m => [G.lat(c.y + v[1] * (m + S.lag) / 15), G.lon(c.x + v[0] * (m + S.lag) / 15)]) }); } });
+    if (H.flood) H.flood.mm = mm; const ks = Object.keys(H); if (ks.length) { const [la, lo] = ll(c), k = 4 / G.KM * 0; out.push({ la, lo, peak: c.peak, age: c.age, rate: +c.f.rate.toFixed(1), jump: c.f.jump, sp: Math.round(sp), v: [v[0] * G.DLON, v[1]], len: Math.round(c.len), h: H, air: a && { cape: Math.round(a.cape), shear: Math.round(a.shear), srh: Math.round(a.srh), fz: Math.round(a.fz), pw: Math.round(a.pw) }, hatch, path: [60, 45, 30, 15, 0].map(m => p[m / 15]).filter(Boolean).map(ll), ahead: [15, 30, 45].map(m => [G.lat(c.y + v[1] * (m + S.lag) / 15), G.lon(c.x + v[0] * (m + S.lag) / 15)]) }); } });
+  // on very wet days only the six wettest storms keep a flood flag, so the ones that matter stand out
+  out.filter(f => f.h.flood).sort((a, b) => b.h.flood.mm - a.h.flood.mm).slice(6).forEach(f => delete f.h.flood); for (let i = out.length - 1; i >= 0; i--) if (!Object.keys(out[i].h).length) out.splice(i, 1);
   return { flags: out, cells: T.length, asked: A.length, air: airs.filter(Boolean).length, rain: W }; }
