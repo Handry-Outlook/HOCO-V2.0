@@ -29,7 +29,7 @@ export async function sample(D, log, pn = 1 / 40, pp = 0.5) {
   return { key: D.cfg.key, grp: D.cfg.grp || D.cfg.key, out, clim };
 }
 // how strongly each input is held back: near = strikes upstream; none = [Hourcast, distance and past lightning], [radar inputs]
-export const RIDGE = { near: 3000, none: 3000, radar: 3000 }; const RAD = new Set([2, 3, 4, 7, 8, 9, 10]), rv = (rule, u) => rule ? (RAD.has(u) ? RIDGE.radar : RIDGE.none) : RIDGE.near;
+export const RIDGE = { near: 3000, none: 1000, radar: 30 }; const RAD = new Set([2, 3, 4, 7, 8, 9, 10]), rv = (rule, u) => rule ? (RAD.has(u) ? RIDGE.radar : RIDGE.none) : RIDGE.near;
 export function fit(sets, li, rule, use, dayW = true) {   // weighted ridge logistic; use: which inputs may enter. Days count equally in lightning area.
   const m = use.length, w = new Float64Array(m); w[0] = -2; const pos = sets.map(s => { const q = s.out[li][rule]; let a = 0; for (let i = 0; i < q.y.length; i++) if (q.y[i]) a += q.w[i]; return a; }), mean = pos.reduce((a, b) => a + b, 0) / sets.length;
   for (let it = 0; it < 30; it++) { const g = new Float64Array(m), A = Array.from({ length: m }, () => new Float64Array(m)); let tot = 0;
