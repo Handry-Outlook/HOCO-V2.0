@@ -1246,6 +1246,8 @@ body.xonly .xsolo-load button{width:40px;height:40px;border-radius:10px;border:1
 body.nowcast-on::before{content:"";position:fixed;inset:0;z-index:14;background:var(--bg)}
 body.nowcast-on :is(.summary,.dock,.obsbar,.ctrls,.probe,.empty,.skel,.myrun,.installbar,#searchBtn){visibility:hidden}
 #nowcastMode[hidden]{display:none}
+#timingNow{align-self:flex-start}
+body:not(.timing-active) #timingNow{display:none}
 @media (max-width:640px){
   .topbar .type{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}.topbar .type::-webkit-scrollbar{display:none}.topbar .type button{flex:none}
   .topbar #nowcastMode{font-size:12px;padding:0 6px}

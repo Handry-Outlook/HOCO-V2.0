@@ -676,6 +676,9 @@ async function showHourcast(run) {
   const now = Date.now(), cur = wins.findIndex(x => x.validFrom.toMillis() <= now && x.validTo.toMillis() > now);
   hcSelect(cur >= 0 ? cur : 0);
 }
+// each hour that has started links to its Nowcast: same hour, same Hourcast run as the base (radar goes back about a year)
+const nowLink = (w, part) => { const t = w.validFrom.toMillis(), now = Date.now(); if (t > now || t < now - 360 * 864e5) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value])), past = w.validTo.toMillis() <= now;
+  return `<br><a href="map.html?${new URLSearchParams({ view: 'nowcast', region: part.region, ...(past ? { t: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`, run: part.id } : {}) })}">${past ? `Nowcast from ${p.hour}:${p.minute}` : 'Live Nowcast'} (beta)</a>`; };
 async function hcSelect(i, playing = false) {
   const hc = D.hc; if (!hc || !hc.wins[i]) return;
   if (!playing) stopPlay();
@@ -691,7 +694,7 @@ async function hcSelect(i, playing = false) {
   drawSeverity(w);
   let pk = 0; for (const f of g.features || []) pk = Math.max(pk, riskOf(f.properties));
   const sl = sevLevel(w);
-  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 1 ? `${Math.round(pk)}% chance of lightning in this hour at most` : 'Under 1% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>`;
+  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 1 ? `${Math.round(pk)}% chance of lightning in this hour at most` : 'Under 1% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>${nowLink(w, hc.part)}`;
   $('oaKey').innerHTML = `<span><i style="background:${LOW_BAND.fill}"></i>This hour 1–5%</span>` + LEVELS.map((l, j) => `<span><i style="background:${band(LEVEL_MIN[j])}"></i>${l} ${LEVEL_MIN[j]}%+</span>`).join('') + (sl >= 1 ? sevKey(sl) : '');
   placeUnderLayers(); redrawObs();
   if (!playing) renderVerifyIntro(w);

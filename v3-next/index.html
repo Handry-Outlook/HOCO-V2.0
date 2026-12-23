@@ -63,6 +63,7 @@
   <p class="sev-desc hidden" id="sumSevDesc"></p>
   <button class="btn sm hazard-split-btn hidden" id="hazardSplitBtn" type="button" title="Split severe hazards into 4 panels (H)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>4-panel hazards</span></button>
   <div id="timingStatus" role="status"></div>
+  <button class="btn sm hidden" id="timingNow" title="Live radar and lightning, starting from this Hourcast hour"></button>
   <div class="legend mini" aria-label="Colour key: chance of lightning within 20 km"><div class="bar" id="legendBar"></div><div class="ticks"><span>5</span><span>15</span><span>30</span><span>50</span><span>70</span><span>90%</span></div></div>
   <div class="spread-key" id="spreadLegend" hidden></div>
   <div class="mo-key" id="moKey" aria-label="Manual HOCO categories"></div>
@@ -273,7 +274,7 @@ const supportsTiming = () => !S.custom && hourcastRegion(S.region);
 S.timing = params.get('view') === 'timing' && supportsTiming();
 let fullDayProduct = S.product;
 let initialWindow = S.timing ? params.get('window') : null;
-const wantRun = params.get('run');
+const wantNow = params.get('view') === 'nowcast', wantRun = wantNow ? null : params.get('run'), nowRun = params.get('run');
 let resolvingSharedRun = !!wantRun;
 if (manualRegion(S.region)) manual.watch();
 if (S.product === 'manual') manual.loadList();
@@ -759,6 +760,7 @@ const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
     $('summary').classList.toggle('has-timed-map', !!run);
     $('timingStatus').textContent = status;
     $('shareBtn').disabled = !run;
+    syncTimingNow(run);
     if (run) {
       $('sumValid').textContent = run.windowValidity;
       $('sumIssued').textContent = `${dayDate(created(run))}, ${hhmm(created(run))}`;
@@ -836,32 +838,49 @@ syncPeriodControls();
 $('timingMode').onclick = () => { closeNowcast(); setTiming(true); };
 // ---------- Nowcast (beta): its own page in a panel under the top bar, loaded only while the tab is open ----------
 // The map underneath keeps its state, so leaving the tab goes straight back to what was there.
-let nowFrame = null, nowAt = { t: null, area: null }, nowBack = null, nowWriting = false;
+let nowFrame = null, nowAt = { t: null, area: null, run: null }, nowBack = null, nowWriting = false;
 { const write = history.replaceState.bind(history); history.replaceState = (...a) => { if (S.nowcast && !nowWriting) { nowBack = a[2] ? String(new URL(a[2], location.href)) : nowBack; return; } return write(...a); }; }
 function nowcastUrl() {
   const u = new URL(location.href); u.search = ''; u.searchParams.set('view', 'nowcast'); u.searchParams.set('region', S.region);
-  if (nowAt.area) u.searchParams.set('area', nowAt.area); if (nowAt.t) u.searchParams.set('t', nowAt.t);
+  if (nowAt.area) u.searchParams.set('area', nowAt.area); if (nowAt.t) u.searchParams.set('t', nowAt.t); if (nowAt.t && nowAt.run) u.searchParams.set('run', nowAt.run);
   nowWriting = true; history.replaceState(null, '', u); nowWriting = false;
 }
 function loadNowcast() {
   nowFrame?.remove(); nowFrame = document.createElement('iframe'); nowFrame.className = 'nowframe'; nowFrame.title = 'Nowcast: chance of lightning in the next 3 hours'; nowFrame.allow = 'fullscreen';
-  nowFrame.src = 'nowcast.html?' + new URLSearchParams({ embed: 1, theme: effTheme(), region: nowAt.area || S.region, ...(nowAt.t ? { t: nowAt.t } : {}) }); document.body.append(nowFrame); nowcastUrl();
+  nowFrame.src = 'nowcast.html?' + new URLSearchParams({ embed: 1, theme: effTheme(), region: nowAt.area || S.region, ...(nowAt.t ? { t: nowAt.t } : {}), ...(nowAt.run ? { run: nowAt.run } : {}) }); document.body.append(nowFrame); nowcastUrl();
 }
-function openNowcast(at = {}) {
+// Every Hourcast hour that has started has a Nowcast to go with it: same hour, and that same run as its base.
+const ukLocal = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
+const hourPast = (run) => run?.validTo?.toMillis?.() <= Date.now();
+function syncTimingNow(run) {
+  const b = $('timingNow'), on = !EMBED && S.timing && !!run?.validFrom && nowcastRegion(S.region) && run.validFrom.toMillis() <= Date.now(); b.classList.toggle('hidden', !on);
+  if (on) b.textContent = hourPast(run) ? `Nowcast from ${ukLocal(run.validFrom.toMillis()).slice(11)}` : 'Live Nowcast';
+}
+$('timingNow').onclick = () => openNowcast();
+function hourBase(list) { const f = list.find(r => r.validFrom && r.geojsonUrl); return f ? { id: f.sourceRunId, own: !!f.ownerId, region: f.region, issued: (f.createdAt?.toMillis?.() || 0) / 1000 || null,
+  windows: list.map(r => ({ a: r.validFrom.toMillis() / 1000, b: r.validTo.toMillis() / 1000, u: r.geojsonUrl, sv: r.severity?.geojsonUrl || null })) } : null; }
+async function openNowcast(at = {}) {
   if (S.nowcast || EMBED || !nowcastRegion(S.region)) return;
-  nowBack = location.href; S.nowcast = true; nowAt = { t: at.t || (S.archive ? S.archive.date + 'T15:00' : null), area: at.area || null };
-  closePops(); document.body.classList.add('nowcast-on'); syncPeriodControls(); loadNowcast();
+  let t = at.t || null, run = at.run || null, base = null;
+  if (!t && S.timing && S.current?.validFrom) { base = hourBase(timing.runs()); if (hourPast(S.current)) t = ukLocal(S.current.validFrom.toMillis()); }
+  else if (!t && S.archive) {   // an archive day in another product: mid-afternoon, on that day's own Hourcast when the only one is a shared manual run
+    t = S.archive.date + 'T15:00'; const hc = S.archive.runs.filter(r => r.stormHour === true && r.status !== 'pending' && regionMatches(S.region, r) && startOf(r) && dateKey(startOf(r)) === S.archive.date);
+    if (hc.length && !hc.some(r => r.type === 'automated')) base = hourBase(await timing.windowsFor(hc[0]).catch(() => []));
+    if (S.nowcast) return;
+  }
+  nowBack = location.href; S.nowcast = true; window.hocoNowBase = base; nowAt = { t, area: at.area || null, run: run || (base && !base.own ? base.id : null) };
+  closePops(); timing.stopPlay(); document.body.classList.add('nowcast-on'); syncPeriodControls(); loadNowcast();
   $('nowcastMode').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function closeNowcast() {
   if (!S.nowcast) return;
   S.nowcast = false; nowFrame?.remove(); nowFrame = null; document.body.classList.remove('nowcast-on'); syncPeriodControls();
-  const u = new URL(nowBack || location.href); if (u.searchParams.get('view') === 'nowcast') u.searchParams.delete('view'); for (const k of ['t', 'area']) u.searchParams.delete(k);
+  const u = new URL(nowBack || location.href); if (u.searchParams.get('view') === 'nowcast') u.searchParams.delete('view'); for (const k of ['t', 'area']) u.searchParams.delete(k); window.hocoNowBase = null;
   if (S.timing) u.searchParams.set('view', 'timing'); history.replaceState(null, '', u); map?.resize();
 }
 $('nowcastMode').onclick = () => openNowcast();
 addEventListener('message', (e) => { if (e.origin !== location.origin || !nowFrame || e.source !== nowFrame.contentWindow || e.data?.hoco !== 'nowcast') return;
-  nowAt = { t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.data.t || '') ? e.data.t : null, area: e.data.region === 'Ireland' ? 'Ireland' : null }; nowcastUrl(); });
+  nowAt = { run: nowAt.run, t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.data.t || '') ? e.data.t : null, area: e.data.region === 'Ireland' ? 'Ireland' : null }; nowcastUrl(); });
 addEventListener('blur', () => { if (S.nowcast) closePops(); });   // a tap inside the panel closes any open menu
 function setNotice(text, back, kind) {
   document.querySelectorAll('[data-view]').forEach(v => { v.classList.toggle('hidden', !text); v.classList.toggle('arch', kind === 'arch'); if (text) { v.querySelector('[data-view-text]').textContent = text; v.querySelector('[data-view-back]').textContent = back; } });
@@ -1376,7 +1395,7 @@ if (LITE) {
 }
 for (const [id, p] of [['typeTrad', 'traditional'], ['typeAi', 'ai'], ['typeManual', 'manual']]) $(id).onclick = () => { closeNowcast(); setProduct(p); };
 syncPeriodControls();
-if (params.get('view') === 'nowcast') openNowcast({ t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('t') || '') ? params.get('t') : null, area: params.get('area') === 'Ireland' && S.region === 'England' ? 'Ireland' : null });
+if (params.get('view') === 'nowcast') openNowcast({ t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('t') || '') ? params.get('t') : null, area: params.get('area') === 'Ireland' && S.region === 'England' ? 'Ireland' : null, run: /^[\w-]{4,120}$/.test(nowRun || '') ? nowRun : null });
 function closePops() {
   document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden'));
   document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -1412,7 +1431,7 @@ function setRegion(id) {
   if (!manualRegion(id) && S.product === 'manual') S.product = fullDayProduct = (localStorage.getItem('hocoAutoProduct') === 'ai' && !traditionalOnlyRegion(id) ? 'ai' : 'traditional');
   if (manualRegion(id)) manual.watch();
   if (!hourcastRegion(id)) S.timing = false;
-  if (S.nowcast) { if (nowcastRegion(id)) { nowAt.area = null; loadNowcast(); } else closeNowcast(); }
+  if (S.nowcast) { if (nowcastRegion(id)) { nowAt.area = nowAt.run = null; window.hocoNowBase = null; loadNowcast(); } else closeNowcast(); }
   S.idx = [null, null, null];
   S.follow = [true, true, true];
   $('regionName').textContent = id;
