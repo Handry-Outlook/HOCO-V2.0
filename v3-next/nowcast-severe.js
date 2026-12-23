@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=30';
+import * as N from './nowcast-core.js?v=31';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -109,8 +109,8 @@ export function parseSounding(h) {
   };
 
   const fIdx = []; for (let i = nowIdx; i < len; i++) fIdx.push(i);
-  const rawInitCurve = [], rawBuoyCurve = [];
-  let capeMax3h = 0, cinMin3h = null, liMin3h = null, lapseMax = 0, gammaMRef = 5.5, lclMin3h = Infinity, spreadMin3h = Infinity;
+  const rawInitCurve = [], rawBuoyCurve = [], rawMaintCurve = [];
+  let capeMax3h = 0, cinMin3h = null, liMin3h = null, lapseMax = 0, gammaMRef = 5.5, lclMin3h = Infinity, spreadMin3h = Infinity, shearMax3h = 0;
   for (const i of fIdx) {
     const cVal = Number.isFinite(g('cape', i)) ? Math.max(0, g('cape', i)) : 0;
     if (cVal > capeMax3h) capeMax3h = cVal;
@@ -146,10 +146,25 @@ export function parseSounding(h) {
     const initT = clip(pInst * pCap * pBL, 0, 1);
     rawInitCurve.push(initT);
     rawBuoyCurve.push(pBuoy);
+
+    // Post-initiation storm maintenance / longevity potential (free of surface CIN once the cap is broken)
+    const wSi = uv(g('wind_speed_10m', i), g('wind_direction_10m', i)) || w.s;
+    const w5i = uv(g('wind_speed_500hPa', i), g('wind_direction_500hPa', i)) || w[500];
+    const sh6 = sh(w5i, wSi);
+    if (sh6 > shearMax3h) shearMax3h = sh6;
+    const pShear = (sh6 * sh6) / (sh6 * sh6 + 14 * 14);
+    const srhBonus = sh6 >= 10 && srh > 0 ? 0.20 * (srh / (srh + 150)) : 0;
+    const pOrg = clip(pShear + srhBonus, 0, 1);
+    const eStorm = 200 + 0.35 * cVal;
+    const pCapStorm = cinAbs != null ? Math.exp(-cinAbs / eStorm) : 1;
+    const pFuel = Math.max(pBuoy * pCapStorm, 0.75 * pElev * Math.sqrt(rhMid));
+    const maintT = clip(pFuel * (0.45 + 0.55 * pOrg), 0, 1);
+    rawMaintCurve.push(maintT);
   }
   const pad4 = (arr, fb) => { const base = arr.length ? arr : [fb]; return Array.from({ length: 4 }, (_, k) => base[Math.min(k, base.length - 1)]); };
   const initCurve = pad4(rawInitCurve, 0);
   const buoyCurve = pad4(rawBuoyCurve, 0);
+  const maintCurve = pad4(rawMaintCurve, 0);
   const capeNow = Number.isFinite(g('cape')) ? Math.max(0, g('cape')) : 0;
   const cinRawNow = g('convective_inhibition');
   const cinNow = Number.isFinite(cinRawNow) ? Math.abs(cinRawNow) : null;
@@ -159,12 +174,14 @@ export function parseSounding(h) {
   const initNow = initCurve[0];
   const initPeak = Math.max(...initCurve);
   const initScore = initPeak;
+  const maintNow = maintCurve[0];
+  const maintPeak = Math.max(...maintCurve);
 
   return {
     cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
-    capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h,
-    initCurve, buoyCurve, initNow, initPeak, initScore,
+    capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h, shearMax3h,
+    initCurve, buoyCurve, maintCurve, initNow, initPeak, initScore, maintNow, maintPeak,
   };
 }
 

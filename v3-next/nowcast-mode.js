@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=30';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=31';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=30', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=31', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -381,7 +381,7 @@ export function createNowcast(X) {
       if (satT?.length) sumParts.push(`${satT.length} sat`);
       if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
-      const initRow = m.initiation ? `<dt>Initiation sounding</dt><dd>${m.initiation.got}/${m.initiation.checked + m.initiation.coresChecked} points (σ ${m.initiation.sigmaKm} km${m.initiation.pThresh ? `, ≥${m.initiation.pThresh}%` : ''}) · potential ${m.initiation.initNow}%→${m.initiation.initPeak}% · CAPE ${m.initiation.capeMax} J/kg${m.initiation.cinNow != null ? ` · CIN ${m.initiation.cinNow}${m.initiation.cinMin3h != null && m.initiation.cinMin3h !== m.initiation.cinNow ? `→${m.initiation.cinMin3h}` : ''} J/kg` : ''}${m.initiation.liMin != null ? ` · LI ${m.initiation.liMin}` : ''} · lapse ${m.initiation.lapse} (Γm ${m.initiation.gammaM}) °C/km · LCL ${m.initiation.lclMin} m · T−Td ${m.initiation.spread}°C</dd>` : '';
+      const initRow = m.initiation ? `<dt>Initiation sounding</dt><dd>${m.initiation.got}/${m.initiation.checked + m.initiation.coresChecked + (m.initiation.stormChecked || 0)} points (σ ${m.initiation.sigmaKm} km${m.initiation.pThresh ? `, ≥${m.initiation.pThresh}%` : ''}) · potential ${m.initiation.initNow}%→${m.initiation.initPeak}% · CAPE ${m.initiation.capeMax} J/kg${m.initiation.cinNow != null ? ` · CIN ${m.initiation.cinNow}${m.initiation.cinMin3h != null && m.initiation.cinMin3h !== m.initiation.cinNow ? `→${m.initiation.cinMin3h}` : ''} J/kg` : ''}${m.initiation.liMin != null ? ` · LI ${m.initiation.liMin}` : ''} · lapse ${m.initiation.lapse} (Γm ${m.initiation.gammaM}) °C/km · LCL ${m.initiation.lclMin} m · T−Td ${m.initiation.spread}°C${m.initiation.maintMax != null ? ` · shear ${m.initiation.shearMax} m/s · longevity ${m.initiation.maintMax}%` : ''}</dd>` : '';
       prov = `<details class="nc-data">
         <summary>Data used · ${sumParts.join(' · ')}</summary>
         <dl>

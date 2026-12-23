@@ -308,8 +308,9 @@ export function hcAligned(D, t, T) {
 export function fields(D, S, L) {   // inputs for one lead time, moved to where they will be
   const { G } = D, h = hcAligned(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, R = G.rad(sig), mv = (F, m) => { const c = (S.memo ??= new Map()), k = F; let q = c.get(k); if (!q || q[0] !== R) { q = [R, G.blur(F, sig)]; c.set(k, q); } return carry(G, q[1], S.mot, m); };
   return { h, live: mv(S.live, L), core: mv(S.core, L + S.lag - 7.5), wet: mv(S.wet, L + S.lag - 7.5), grow: mv(S.grow, L + S.lag - 7.5), top: mv(S.top, L + S.lag - 7.5), hold: mv(S.hold, L + S.lag - 7.5), born: mv(S.born, L + S.lag - 7.5), past: mv(S.past, L), flash: mv(S.flash, L + S.liAge - 7.5), many: mv(S.many, L + S.liAge - 7.5), cool: mv(S.cool, L + S.irAge - 7.5), cold: mv(S.cold, L + S.irAge - 7.5), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
-export function row(F, S, k, x, trustEff = S.trust) {   // fills x, returns which rule applies: true when strikes are upstream
-  const h = lgt(F.h[k] * HC_K * trustEff), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
+export function row(F, S, k, x, trustEff = S.trust, hOverride = null) {   // fills x, returns which rule applies: true when strikes are upstream
+  const hVal = hOverride != null ? hOverride : F.h[k];
+  const h = lgt(hVal * HC_K * trustEff), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
   if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; x[7] = F.past[k]; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return true; }
   x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k] * sup; x[5] = Math.log1p(20 * F.far[k]); x[6] = F.past[k]; x[7] = F.core[k] * sup; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return false; }
 const dot = (w, x) => { let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; return s; };
@@ -338,14 +339,17 @@ export function initiationHotspots(D, S) {
   const coreField = S.core || (S.z0 ? Float32Array.from(S.z0, z => (z >= 40 ? clip((z - 40) / 10, 0, 1) : 0)) : null);
   const activeRadar = coreField ? Uint8Array.from(coreField, v => v > 0 ? 1 : 0) : null;
 
-  const quietCand = [], coreCand = [];
+  const quietCand = [], coreCand = [], stormCand = [];
   for (let k = 0; k < n; k++) {
+    if (S.live?.[k] > 0 || (coreField && coreField[k] >= 0.5 && !S.still?.[k])) stormCand.push(k);
     if (activeLive[k]) continue;
     if (hcPeak[k] >= pThresh && !(activeRadar && activeRadar[k])) quietCand.push(k);
     else if (coreField && coreField[k] > 0 && !S.still?.[k]) coreCand.push(k);
   }
   quietCand.sort((a, b) => hcPeak[b] - hcPeak[a]);
   coreCand.sort((a, b) => (S.z0 ? S.z0[b] - S.z0[a] : coreField[b] - coreField[a]));
+  const stormScore = (k) => (S.live?.[k] || 0) + 0.5 * (coreField?.[k] || 0) + 0.2 * (S.rate?.[k] || 0);
+  stormCand.sort((a, b) => stormScore(b) - stormScore(a));
 
   // Derive mesoscale decorrelation radius σ and Nyquist spacing from the quiet risk area itself
   const areaQuiet = quietCand.length * G.KM * G.KM;
@@ -355,16 +359,33 @@ export function initiationHotspots(D, S) {
     ? clip(rEq / Math.sqrt(Math.max(1, Math.log(1 + areaRatio))), 2 * dOmKm, 0.35 * diagKm)
     : 2.5 * dOmKm;
   const minSepKm = Math.SQRT2 * sigmaKm;   // adjacent Gaussian kernels overlap at e^-1
+  const stormSepKm = Math.max(45, 0.75 * minSepKm);
 
-  const points = [], farEnough = (la, lo) => points.every(p => haversineKm(la, lo, p.lat, p.lon) >= minSepKm);
-  const maxQuiet = coreCand.length ? MAX_API_BATCH - Math.min(2, coreCand.length) : MAX_API_BATCH;
-  let quietCount = 0, coreCount = 0;
+  const points = [], farEnough = (la, lo, sep = minSepKm) => points.every(p => haversineKm(la, lo, p.lat, p.lon) >= sep);
+  const stormDownstream = (k) => {
+    const r0 = (k / G.NC) | 0, c0 = k % G.NC;
+    const u = S.mot?.u?.[k] || 0, v = S.mot?.v?.[k] || 0;
+    const rd = clip(Math.round(r0 + 4 * v), 0, G.NR - 1), cd = clip(Math.round(c0 + 4 * u), 0, G.NC - 1);
+    return [G.lat(rd), G.lon(cd)];
+  };
+  const resStorm = stormCand.length ? Math.min(2, stormCand.length) : 0;
+  const resCore = coreCand.length ? Math.min(2, coreCand.length) : 0;
+  const maxQuiet = Math.max(2, MAX_API_BATCH - resStorm - resCore);
+  let quietCount = 0, coreCount = 0, stormCount = 0;
   for (const k of quietCand) {
     if (points.length >= maxQuiet) break;
     const lat = G.lat((k / G.NC) | 0), lon = G.lon(k % G.NC);
     if (!farEnough(lat, lon)) continue;
     points.push({ lat, lon, kind: 'quiet', hcPeak: hcPeak[k] });
     quietCount++;
+  }
+  const stormCap = Math.min(MAX_API_BATCH, points.length + resStorm);
+  for (const k of stormCand) {
+    if (points.length >= stormCap) break;
+    const [lat, lon] = stormDownstream(k);
+    if (!farEnough(lat, lon, stormSepKm)) continue;
+    points.push({ lat, lon, kind: 'storm', hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
+    stormCount++;
   }
   for (const k of coreCand) {
     if (points.length >= MAX_API_BATCH) break;
@@ -382,11 +403,21 @@ export function initiationHotspots(D, S) {
       quietCount++;
     }
   }
-  return { points, quietCount, coreCount, sigmaKm, minSepKm, pThresh: Number.isFinite(pThresh) ? pThresh : 0 };
+  if (points.length < MAX_API_BATCH) {
+    for (const k of stormCand) {
+      if (points.length >= MAX_API_BATCH) break;
+      const [lat, lon] = stormDownstream(k);
+      if (!farEnough(lat, lon, stormSepKm)) continue;
+      points.push({ lat, lon, kind: 'storm', hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
+      stormCount++;
+    }
+  }
+  return { points, quietCount, coreCount, stormCount, sigmaKm, minSepKm, pThresh: Number.isFinite(pThresh) ? pThresh : 0 };
 }
 export function soundingField(G, samples, sigmaKm) {
-  const n = G.n, w = new Float32Array(n), buoy = new Float32Array(n);
+  const n = G.n, w = new Float32Array(n), buoy = new Float32Array(n), shear = new Float32Array(n);
   const curve = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const maint = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
   if (!samples?.length) return null;
   const valid = samples.filter(s => s?.air);
   if (!valid.length) return null;
@@ -396,7 +427,7 @@ export function soundingField(G, samples, sigmaKm) {
   const kmPerLon = 111.32 * Math.cos(midLat / R2D), kmPerLat = 111.32;
   for (let k = 0; k < n; k++) {
     const la = G.lat((k / G.NC) | 0), lo = G.lon(k % G.NC);
-    let sw = 0, mx = 0, aB = 0, c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+    let sw = 0, mx = 0, aB = 0, aSh = 0, c0 = 0, c1 = 0, c2 = 0, c3 = 0, m0 = 0, m1 = 0, m2 = 0, m3 = 0;
     for (const s of valid) {
       const dx = (lo - s.lon) * kmPerLon, dy = (la - s.lat) * kmPerLat;
       const d2 = dx * dx + dy * dy;
@@ -406,18 +437,27 @@ export function soundingField(G, samples, sigmaKm) {
       sw += wk;
       const sc = s.air.initCurve || [s.air.initScore ?? 0.5, s.air.initScore ?? 0.5, s.air.initScore ?? 0.5, s.air.initScore ?? 0.5];
       c0 += wk * sc[0]; c1 += wk * sc[1]; c2 += wk * sc[2]; c3 += wk * sc[3];
+      const mf = s.air.maintPeak ?? s.air.initScore ?? 0.45;
+      const mc = s.air.maintCurve || [mf, mf, mf, mf];
+      m0 += wk * mc[0]; m1 += wk * mc[1]; m2 += wk * mc[2]; m3 += wk * mc[3];
       aB += wk * (s.air.buoyCurve?.[0] ?? s.air.initNow ?? s.air.initScore ?? 0.5);
+      aSh += wk * (s.air.shearMax3h ?? s.air.shear ?? 10);
     }
     if (sw > 0) {
       w[k] = mx;
       buoy[k] = aB / sw;
+      shear[k] = aSh / sw;
       curve[0][k] = c0 / sw;
       curve[1][k] = c1 / sw;
       curve[2][k] = c2 / sw;
       curve[3][k] = c3 / sw;
+      maint[0][k] = m0 / sw;
+      maint[1][k] = m1 / sw;
+      maint[2][k] = m2 / sw;
+      maint[3][k] = m3 / sw;
     }
   }
-  return { w, buoy, curve, sigmaKm: sig };
+  return { w, buoy, curve, maint, shear, sigmaKm: sig };
 }
 // Two-stage convective initiation latency (cumulus growth -> electrification), gated by observed convective readiness.
 export const initLatency = (tMin, tau = TAU_CONV) => { const u = Math.max(0, tMin) / Math.max(10, tau); return 1 - (1 + u) * Math.exp(-u); };
@@ -464,15 +504,19 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
     }
   }
   const liveSmooth = G.blur(liveSig, 6), obsSmooth = G.blur(obsSig, 6), readySmooth = G.blur(readySig, 6);
+  const speedKmMin = Number.isFinite(S?.speed) ? S.speed : 0.5;
+  const sigAdv = 4 + 0.35 * speedKmMin * Lm + 0.04 * Lm;
+  const blurGain = 1 + (sigAdv / 12) ** 2;   // analytic inverse 2D Gaussian dilution along the advected track
   const hasRadar = !(S && S.z0 === null);
   const out = new Float32Array(n);
   for (let k = 0; k < n; k++) {
-    const obsStrength = clip(Math.max(obsSig[k], obsSmooth[k]), 0, 1);
+    const trackStrength = clip(Math.max(obsSig[k], obsSmooth[k]) * blurGain, 0, 1);
     const liveStrength = clip(Math.max(liveSig[k], liveSmooth[k]), 0, 1);
     const hcK = hc[k];
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
     const init0 = hasEnv ? env.curve[0][k] : 0.5;
+    const maintL = hasEnv && env.maint ? env.maint[h0][k] * (1 - hf) + env.maint[h1][k] * hf : 0.45;
     const supEnv = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
     let pRef;
     if (hcK <= 0) {
@@ -493,22 +537,33 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       const gEff = readiness + (1 - readiness) * gInitH;
       pRef = 1 - (1 - clip(pRef, 0, 0.999)) ** gEff;
     }
-    let obsW;
+    let obsW, val;
     if (pNow[k] >= pRef) {
       const trendV = trendMax[k] > -2 ? trendMax[k] : 0;
       const trendMult = Math.exp(clip(trendV, -1, 1) * 0.25);
-      const envStretch = hasEnv ? (0.8 + 0.6 * clip(2 * initL, 0, 1)) : 1;
+      const envStretch = hasEnv ? 0.30 + 2.10 * (clip(maintL, 0, 1) ** 1.2) : 1.0;
       const tauStorm = 120 * overperf * holdMult * trendMult * (0.65 + 0.85 * vigor[k]) * envStretch;
-      const boostDecay = Math.exp(-Math.max(0, s) / Math.max(45, tauStorm));
-      obsW = clip(obsStrength * boostDecay, 0, 1);
+      const boostDecay = Math.exp(-Math.max(0, s) / Math.max(35, tauStorm));
+      obsW = clip(trackStrength * boostDecay, 0, 1);
+      let pStorm = pNow[k];
+      if (hasEnv && maintL > 0.45 && trackStrength > 0.20) {
+        const weakHcGap = 1 - clip(hcK / Math.max(0.20, maintL), 0, 1);
+        const maintBoost = env.w[k] * trackStrength * clip((maintL - 0.45) / 0.45, 0, 1) * weakHcGap * 0.95 * boostDecay;
+        pStorm = sg(lgt(pStorm) + maintBoost);
+      } else if (hasEnv && maintL < 0.25 && s >= 15) {
+        const deadDamp = 1.1 * env.w[k] * clip((0.25 - maintL) / 0.25, 0, 1) * (1 - Math.exp(-s / 45));
+        pStorm = sg(lgt(pStorm) - deadDamp);
+      }
+      val = obsW * pStorm + (1 - obsW) * pRef;
     } else if (s >= 30) {
       obsW = 0;   // never drag down non-developed Hourcast areas that may develop from +30 min onward
+      val = pRef;
     } else {
       const hcProt = (1 - clip(hcK, 0, 1)) ** 2;
       const sndProt = 1 - supEnv;
       obsW = clip(liveStrength * hcProt * dampDecay * sndProt, 0, 1);
+      val = obsW * pNow[k] + (1 - obsW) * pRef;
     }
-    let val = obsW * pNow[k] + (1 - obsW) * pRef;
     if (hcK >= 0.05 && coreSig[k] > 0 && supEnv > 0) {
       const initBoost = coreSig[k] * supEnv * Math.exp(-Math.max(0, s) / 90) * (0.35 + 0.65 * clip(hcK / 0.4, 0, 1));
       val = Math.min(0.92, val + (0.85 - val) * clip(initBoost * 0.45, 0, 0.45));
@@ -530,10 +585,20 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
     const init0 = hasEnv ? env.curve[0][k] : 0.5;
+    const maintL = hasEnv && env.maint ? env.maint[h0][k] * (1 - hf) + env.maint[h1][k] * hf : 0.45;
     const supK = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
     const trustEff = S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust;
-    if (row(F, S, k, x, trustEff)) {
-      P[k] = sg(dot(w.near, x));
+    let hOverride = null;
+    if (F.live[k] > 0.0009 && hasEnv && maintL > 0.45 && F.h[k] < maintL) {
+      const brokenCapLift = env.w[k] * clip((maintL - 0.45) / 0.45, 0, 1) * (maintL - F.h[k]) * 0.75;
+      hOverride = clip(F.h[k] + brokenCapLift, 0, 0.95);
+    }
+    if (row(F, S, k, x, trustEff, hOverride)) {
+      let z = dot(w.near, x);
+      if (hasEnv && maintL < 0.25 && L >= 30) {
+        z -= 1.2 * env.w[k] * clip((0.25 - maintL) / 0.25, 0, 1) * (1 - Math.exp(-Math.max(0, L - 15) / 45));
+      }
+      P[k] = sg(z);
       continue;
     }
     const supSlope = 0.5 + 0.4 * supK;

@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=30';
-import { severe, soundings } from './nowcast-severe.js?v=30';
-import { flashes } from './nowcast-sat.js?v=30';
+import * as N from './nowcast-core.js?v=31';
+import { severe, soundings } from './nowcast-severe.js?v=31';
+import { flashes } from './nowcast-sat.js?v=31';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -172,10 +172,12 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air);
     env = samples.length ? N.soundingField(G, samples, hot.sigmaKm) : null;
     if (samples.length) {
-      const quiet = samples.filter(s => s.kind === 'quiet'), use = quiet.length ? quiet : samples;
+      const quiet = samples.filter(s => s.kind === 'quiet'), stormSamples = samples.filter(s => s.kind === 'storm'), use = quiet.length ? quiet : samples;
       const avg = (fn) => use.reduce((a, s) => a + fn(s.air), 0) / use.length;
       const initNowMax = Math.max(...use.map(s => s.air.initNow ?? s.air.initScore ?? 0));
       const initPeakMax = Math.max(...use.map(s => s.air.initPeak ?? s.air.initScore ?? 0));
+      const maintMax = Math.round(Math.max(...samples.map(s => s.air.maintPeak ?? 0)) * 100);
+      const shearMax = Math.round(Math.max(...samples.map(s => s.air.shearMax3h ?? s.air.shear ?? 0)));
       const capeMax = Math.round(Math.max(...use.map(s => s.air.capeMax3h ?? s.air.cape ?? 0)));
       const cinVals = use.map(s => s.air.cinNow).filter(Number.isFinite);
       const cinMinVals = use.map(s => s.air.cinMin3h).filter(Number.isFinite);
@@ -189,16 +191,20 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
       const spread = +avg(a => a.spreadMin3h ?? 0).toFixed(1);
       const rising = initPeakMax - initNowMax > 0.12;
       const pctNow = Math.round(initNowMax * 100), pctPeak = Math.round(initPeakMax * 100);
-      const note = !quiet.length
-        ? `Non-electrified radar core${samples.length > 1 ? 's' : ''} relaxed initially via buoyancy (CAPE up to ${capeMax} J/kg).`
+      const stormLongNote = stormSamples.length > 0 && maintMax >= 55
+        ? `Active storm inflow supports longevity (${maintMax}%, shear up to ${shearMax} m/s).`
+        : '';
+      const baseNote = !quiet.length
+        ? (stormLongNote || `Non-electrified radar core${samples.length > 1 ? 's' : ''} relaxed initially via buoyancy (CAPE up to ${capeMax} J/kg).`)
         : rising
           ? `Little radar sign yet, but sounding potential rises ${pctNow}%→${pctPeak}% over 3 h${cinNow != null && cinMin3h != null && cinMin3h < cinNow ? ` (CIN ${cinNow}→${cinMin3h} J/kg)` : ''} — keeping Hourcast's focused initiation area.`
           : initPeakMax >= 0.50
             ? `Little radar sign yet, but sounding supports initiation (${pctNow}%→${pctPeak}%, CAPE up to ${capeMax} J/kg) — preserving Hourcast's focused area.`
             : `Sounding initiation potential ${pctNow}%→${pctPeak}% (CAPE up to ${capeMax} J/kg${cinNow != null ? `, CIN ${cinNow} J/kg` : ''}) — damping quiet areas smoothly from Hourcast.`;
+      const note = quiet.length && stormLongNote ? `${baseNote} ${stormLongNote}` : baseNote;
       init = {
-        checked: hot.quietCount, coresChecked: hot.coreCount, got: samples.length, quietGot: quiet.length,
-        initNow: pctNow, initPeak: pctPeak, score: pctPeak,
+        checked: hot.quietCount, coresChecked: hot.coreCount, stormChecked: hot.stormCount || 0, got: samples.length, quietGot: quiet.length, stormGot: stormSamples.length,
+        initNow: pctNow, initPeak: pctPeak, score: pctPeak, maintMax, shearMax,
         capeMax, cinNow, cinMin3h, liMin, lapse, gammaM, lclMin, spread,
         sigmaKm: Math.round(hot.sigmaKm), pThresh: Math.round(hot.pThresh * 100), note,
       };
