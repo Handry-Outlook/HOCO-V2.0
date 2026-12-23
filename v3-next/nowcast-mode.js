@@ -59,7 +59,7 @@ export function createNowcast(X) {
   // ---- the map and the card
   // the shapes for every step, the one on screen first, then the quarter hours, then the 5-minute ones in between
   function shape() {
-    if (!shapes) { shapes = new Worker('nowcast-geo.js?v=2', { type: 'module' }); shapes.onmessage = ({ data: m }) => { if (m.gen !== gen || !S.nowcast) return; if (st.fresh) { st.geo = new Map(); st.fresh = false; } st.geo.set(m.step, m.geo); if (m.step === st.step) draw(!!st.play); }; }
+    if (!shapes) { shapes = new Worker('nowcast-geo.js?v=3', { type: 'module' }); shapes.onmessage = ({ data: m }) => { if (m.gen !== gen || !S.nowcast) return; if (st.fresh) { st.geo = new Map(); st.fresh = false; } st.geo.set(m.step, m.geo); if (m.step === st.step) draw(!!st.play); }; }
     const pick = (r) => r && { dim: r.dim, box: r.box, hourly: r.hourly }, all = [st.step, ...[0, 3, 6, 9, 12, 15, 18, 21, 24], ...(smooth ? Array.from({ length: 25 }, (_, i) => i) : [])]; st.fresh = true;
     shapes.postMessage({ gen: ++gen, a: pick(st.r), b: pick(st.b), bands: bands(), round: S.region === 'England' ? 56 : 8, steps: [...new Set(all)] });
   }
