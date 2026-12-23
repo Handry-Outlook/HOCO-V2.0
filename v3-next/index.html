@@ -219,7 +219,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=21";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=22";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -945,7 +945,7 @@ const nowcast = createNowcast({
       const seen = new Set(), pool = [];
       for (const r of inMem) if (r?.id && !seen.has(r.id)) { seen.add(r.id); pool.push(r); }
       if (!hasRecent) {
-        const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', new Date(fromMs)), where('createdAt', '<=', new Date((targetSec + 6 * 3600) * 1000)), orderBy('createdAt', 'desc'), limit(400)));
+        const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', new Date(fromMs)), where('createdAt', '<=', new Date(targetMs)), orderBy('createdAt', 'desc'), limit(400)));
         snap.forEach(d => { if (!seen.has(d.id)) { seen.add(d.id); pool.push({ id: d.id, ...d.data() }); } });
       }
       const usable = pool.filter(r => !hidden(r) && r.status !== 'pending' && regionMatches(region, r));
@@ -971,7 +971,7 @@ const nowcast = createNowcast({
       })());
       const issuedBefore = tradRuns.filter(r => (created(r)?.getTime() || 0) <= targetMs)
         .sort((a, b) => (created(b)?.getTime() || 0) - (created(a)?.getTime() || 0) || (/-Day0/.test(b.id) - /-Day0/.test(a.id)));
-      const dayRun = issuedBefore[0] || tradRuns.sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0))[0] || null;
+      const dayRun = issuedBefore[0] || null;   // never use a run issued after the forecast start time
       if (dayRun) {
         const geo = await fetchGeo(dayRun).catch(() => null);
         if (geo && Array.isArray(geo.features)) {

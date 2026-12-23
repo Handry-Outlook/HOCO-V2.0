@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=31';
-import { severe, soundings } from './nowcast-severe.js?v=31';
-import { flashes } from './nowcast-sat.js?v=31';
+import * as N from './nowcast-core.js?v=32';
+import { severe, soundings, soundingStatus } from './nowcast-severe.js?v=32';
+import { flashes } from './nowcast-sat.js?v=32';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -78,20 +78,20 @@ function resampleLegacy(src, d, G, fillOrGrid) {
       const r0 = fr | 0, c0 = fc | 0, a = fr - r0, b = fc - c0, q = r0 * d.nc + c0;
       const interp = (src[q] * (1 - b) + src[q + 1] * b) * (1 - a) + (src[q + d.nc] * (1 - b) + src[q + d.nc + 1] * b) * a;
       const edge = Math.min(fr, fc, d.nr - 1 - fr, d.nc - 1 - fc);
-      const u = Math.max(0, Math.min(1, edge / 8));
+      const u = Math.max(0, Math.min(1, edge / 10));
       const taper = 0.5 - 0.5 * Math.cos(Math.PI * u);
       out[k] = bg + taper * (interp - bg);
     }
   }
   return out;
 }
-// Latest full-box Day 0 HOCO forecast mapped onto hourly probabilities via the diurnal curve.
+// Latest full-box Day 0 HOCO forecast mapped onto hourly probabilities via the diurnal curve (fitted factor 2.3).
 async function dayFallbackGrid(R, G, dayFallback = null) {
   const makeGridObj = (id, issued, day) => ({
     id,
     issued,
     gridAt: (a) => {
-      const exp = 4.5 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()];
+      const exp = 2.3 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()];
       return day.map(x => 1 - (1 - Math.min(0.98, x)) ** exp);
     },
   });
@@ -101,9 +101,12 @@ async function dayFallbackGrid(R, G, dayFallback = null) {
   }
   const D = R.filter(r => r.day === '0' && !r.hour).sort((a, b) => b.i - a.i)[0] || R.filter(r => r.day === '0').sort((a, b) => b.i - a.i)[0];
   if (!D) return null;
-  const u = D.url || (ST + encodeURIComponent(D.path) + '?alt=media');
   let geo = null;
-  try { const res = await again(u); if (res.ok) geo = await res.json(); } catch { geo = null; }
+  // Prefer Firebase Storage alt=media URL because GCS signed URLs expire after 7 days.
+  for (const u of [ST + encodeURIComponent(D.path) + '?alt=media', D.url]) {
+    if (!u) continue;
+    try { const res = await again(u); if (res.ok) { geo = await res.json(); break; } } catch { geo = null; }
+  }
   if (!geo) return null;
   const day = N.geoToGrid(G, geo);
   if (!day.some(v => v > 0)) return null;
@@ -136,7 +139,8 @@ async function hourcast(region, G, T, base, dayFallback = null) {
     }
     return {
       hc: hours.get(k), src: 'Hourcast',
-      note: dayBg ? 'saved archive demo (England core; full-region Day 0 outside legacy box)' : 'saved archive demo (England core; diurnal outside legacy box)',
+      note: dayBg ? 'saved archive demo for England & Wales; daily outlook used for Ireland, Scotland and the North Sea' : 'saved archive demo for England & Wales; diurnal floor outside legacy box',
+      dayMapNote: dayBg ? 'Ireland, Scotland & North Sea use the daily outlook' : null,
       id: `demo-${d.id}`, issued: d.a, manual: false,
     };
   }
@@ -145,7 +149,8 @@ async function hourcast(region, G, T, base, dayFallback = null) {
   return {
     hc: Array.from({ length: 7 }, (_, i) => { const a = t0 + i * 3600; return { a, b: a + 3600, i: 0, g: dayBg.gridAt(a) }; }),
     src: 'Daily map',
-    note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used',
+    note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used for the whole region',
+    dayMapNote: 'Whole region uses the daily outlook',
     id: dayBg.id || null, issued: dayBg.issued || null, manual: false,
   };
 }
@@ -153,7 +158,7 @@ async function hourcast(region, G, T, base, dayFallback = null) {
 const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
 onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; try {
-  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=19`)).json())); for (const g in c) if (N.REGIONS[g]) { const targetG = grid(g), m = new Uint8Array(targetG.n); if (g === 'England') { const oldG = N.makeGrid(N.LEGACY_ENGLAND, 1); for (const k of c[g]) { const nk = targetG.cell(oldG.lat((k / oldG.NC) | 0), oldG.lon(k % oldG.NC)); if (nk >= 0) m[nk] = 1; } } else { for (const k of c[g]) if (k >= 0 && k < m.length) m[k] = 1; } for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
+  if (!W) { const [a, c] = await Promise.all([fetch('data/nowcast/weights.json?v=20').then(r => r.json()), fetch('data/nowcast/clutter.json?v=19').then(r => r.json())]); for (const g in c) if (N.REGIONS[g]) { const targetG = grid(g), m = new Uint8Array(targetG.n); if (g === 'England') { const oldG = N.makeGrid(N.LEGACY_ENGLAND, 1); for (const k of c[g]) { const nk = targetG.cell(oldG.lat((k / oldG.NC) | 0), oldG.lon(k % oldG.NC)); if (nk >= 0) m[nk] = 1; } } else { for (const k of c[g]) if (k >= 0 && k < m.length) m[k] = 1; } for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
   let T, P = [], strikeSrcs = new Set(); if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; if (c.src) strikeSrcs.add(c.src); const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) { const c2 = await dayStrikes(iso(st - 86400).slice(0, 10)); P = P.concat(c2.p); if (c2.src) strikeSrcs.add(c2.src); } }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) { const cs = now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10)); P = P.concat(cs.p); if (cs.src) strikeSrcs.add(cs.src); } }
   if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
@@ -208,6 +213,13 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
         capeMax, cinNow, cinMin3h, liMin, lapse, gammaM, lclMin, spread,
         sigmaKm: Math.round(hot.sigmaKm), pThresh: Math.round(hot.pThresh * 100), note,
       };
+    } else {
+      const stSnd = soundingStatus();
+      init = {
+        unavailable: true, status: stSnd.status,
+        checked: hot.quietCount, coresChecked: hot.coreCount, stormChecked: hot.stormCount || 0, got: 0,
+        note: stSnd.status === 'daily_limit' ? 'Soundings unavailable (daily limit reached) — using neutral atmosphere.' : 'Soundings unavailable — using neutral atmosphere.',
+      };
     }
   }
   say(q.id, 'Working it out…', slot); const b0 = (T - t0) / 300; let c = performance.now(); const [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];
@@ -228,7 +240,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     radarFrames, radarExpected: rf.length, lag,
     strikesWindow: [T - 900, T], strikesCount15m: near.filter(s => s[2] < T).length,
     strikesTrustWindow: [T - 7200, T], strikesSource: [...strikeSrcs].join(' + ') || 'UKWX',
-    hourcast: { src: h.src, note: h.note, id: h.id || null, issued: h.issued || null, manual: !!h.manual, windows: h.hc.length },
+    hourcast: { src: h.src, note: h.note, dayMapNote: h.dayMapNote || null, id: h.id || null, issued: h.issued || null, manual: !!h.manual, windows: h.hc.length },
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
     align: alignInfo,
     initiation: init,

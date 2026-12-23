@@ -1,5 +1,5 @@
 // Satellite pictures from EUMETSAT's public map service, on the nowcast grid: flashes seen by its lightning imager.
-import * as N from './nowcast-core.js?v=31';
+import * as N from './nowcast-core.js?v=32';
 const WMS = 'https://view.eumetsat.int/geoserver/wms', K = 6378137, kept = new Map();
 async function image(G, layer, ms, up = 1) { const y0 = G.yN * K, y1 = (G.yN - G.NR * G.STEP) * K, x0 = G.W / 180 * Math.PI * K, x1 = G.east / 180 * Math.PI * K, w = G.NC * up, h = G.NR * up;
   const u = `${WMS}?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd:${layer}&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox=${[x0, y1, x1, y0].map(v => v.toFixed(1))}&width=${w}&height=${h}&time=${new Date(ms).toISOString()}`;

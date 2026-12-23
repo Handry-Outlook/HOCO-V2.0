@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=31';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=32';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=31', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=32', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -354,10 +354,22 @@ export function createNowcast(X) {
     const i = Math.round(st.step / 3), n = r.strikes.filter(s => s[2] < r.T).length;
     const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(r.dir / 45) % 8];
     const L = [];
-    L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${n && r.check > .15 ? ' Storms are holding up better than expected half an hour ago, so chances are raised.' : n && r.check < -.15 ? ' Storms are fading faster than expected half an hour ago, so chances are lowered.' : ''}`);
-    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.src === 'Hourcast' && Math.abs(r.trust - 1) > .08 ? ` The last 2 hours were ${r.trust > 1 ? 'busier than it expected, so it is raised' : 'quieter than it expected, so it is lowered'}.` : ''}${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
+    // Single non-contradicting sentence combining recent persistence check and local trust vs Hourcast
+    let biasNote = '';
+    if (r.src === 'Hourcast' || r.src === 'Manual Hourcast') {
+      const ch = n ? (r.check || 0) : 0, tr = r.trust ?? 1;
+      if (ch > 0.15 && tr > 1.08) biasNote = ' Storms are both busier and lasting longer than expected, so chances are raised.';
+      else if (ch < -0.15 && tr < 0.92) biasNote = ' Activity has been quieter and fading faster than expected, so chances are lowered.';
+      else if (ch > 0.15 && tr < 0.92) biasNote = ' Fewer storms than expected overall, though active cells are holding up locally (adjusted per area).';
+      else if (ch < -0.15 && tr > 1.08) biasNote = ' More widespread than expected over the last 2 hours, though recent cells are easing (adjusted per area).';
+      else if (ch > 0.15) biasNote = ' Active storms are holding up better than expected half an hour ago, so chances are raised.';
+      else if (ch < -0.15) biasNote = ' Active storms are fading faster than expected half an hour ago, so chances are lowered.';
+      else if (Math.abs(tr - 1) > 0.08) biasNote = ` Adjusted locally against the last 2 hours (overall ${tr > 1 ? 'busier' : 'quieter'} than expected).`;
+    }
+    L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${biasNote}`);
+    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
-    if (r.init?.note) L.push(`<b>Initiation check:</b> ${esc(r.init.note)}`);
+    if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
     if (st.dur === 60) {
       const H = r.hitHour?.[i], P = r.hourly?.[i];
       if (H && P) {
@@ -376,12 +388,17 @@ export function createNowcast(X) {
       const rf = m.radarFrames || [], rfTxt = rf.length ? rf.map(ms => fmt(ms / 1000)).join(', ') : 'None loaded';
       const satT = m.sat?.liTimes, satTxt = satT == null ? 'Checking…' : satT.length ? satT.map(ms => fmt(ms / 1000)).join(', ') : 'None for this time';
       const snd = m.soundings, sndTxt = snd?.asked == null ? (r.radarT ? 'Checking…' : 'Skipped (no radar)') : `${snd.air} of ${snd.asked} active storm cells`;
-      const hcTxt = `${esc(m.hourcast?.src || r.src)}${m.hourcast?.issued ? ` · issued ${fmt(m.hourcast.issued)}` : ''}${m.hourcast?.windows ? ` (${m.hourcast.windows} windows)` : ''}${m.hourcast?.id ? ` · <code>${esc(m.hourcast.id)}</code>` : ''}`;
+      const hcTxt = `${esc(m.hourcast?.src || r.src)}${m.hourcast?.issued ? ` · issued ${fmt(m.hourcast.issued)}` : ''}${m.hourcast?.windows ? ` (${m.hourcast.windows} windows)` : ''}${m.hourcast?.id ? ` · <code>${esc(m.hourcast.id)}</code>` : ''}${m.hourcast?.dayMapNote ? ` · ${esc(m.hourcast.dayMapNote)}` : ''}`;
       const sumParts = [`${rf.length} radar`, `${m.strikesCount15m} strikes`, esc(m.hourcast?.src || r.src)];
       if (satT?.length) sumParts.push(`${satT.length} sat`);
-      if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
+      if (m.initiation?.unavailable) sumParts.push('soundings unavailable');
+      else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
-      const initRow = m.initiation ? `<dt>Initiation sounding</dt><dd>${m.initiation.got}/${m.initiation.checked + m.initiation.coresChecked + (m.initiation.stormChecked || 0)} points (σ ${m.initiation.sigmaKm} km${m.initiation.pThresh ? `, ≥${m.initiation.pThresh}%` : ''}) · potential ${m.initiation.initNow}%→${m.initiation.initPeak}% · CAPE ${m.initiation.capeMax} J/kg${m.initiation.cinNow != null ? ` · CIN ${m.initiation.cinNow}${m.initiation.cinMin3h != null && m.initiation.cinMin3h !== m.initiation.cinNow ? `→${m.initiation.cinMin3h}` : ''} J/kg` : ''}${m.initiation.liMin != null ? ` · LI ${m.initiation.liMin}` : ''} · lapse ${m.initiation.lapse} (Γm ${m.initiation.gammaM}) °C/km · LCL ${m.initiation.lclMin} m · T−Td ${m.initiation.spread}°C${m.initiation.maintMax != null ? ` · shear ${m.initiation.shearMax} m/s · longevity ${m.initiation.maintMax}%` : ''}</dd>` : '';
+      const initRow = m.initiation
+        ? (m.initiation.unavailable
+          ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
+          : `<dt>Initiation sounding</dt><dd>${m.initiation.got}/${m.initiation.checked + m.initiation.coresChecked + (m.initiation.stormChecked || 0)} points (σ ${m.initiation.sigmaKm} km${m.initiation.pThresh ? `, ≥${m.initiation.pThresh}%` : ''}) · potential ${m.initiation.initNow}%→${m.initiation.initPeak}% · CAPE ${m.initiation.capeMax} J/kg${m.initiation.cinNow != null ? ` · CIN ${m.initiation.cinNow}${m.initiation.cinMin3h != null && m.initiation.cinMin3h !== m.initiation.cinNow ? `→${m.initiation.cinMin3h}` : ''} J/kg` : ''}${m.initiation.liMin != null ? ` · LI ${m.initiation.liMin}` : ''} · lapse ${m.initiation.lapse} (Γm ${m.initiation.gammaM}) °C/km · LCL ${m.initiation.lclMin} m · T−Td ${m.initiation.spread}°C${m.initiation.maintMax != null ? ` · shear ${m.initiation.shearMax} m/s · longevity ${m.initiation.maintMax}%` : ''}</dd>`)
+        : '';
       prov = `<details class="nc-data">
         <summary>Data used · ${sumParts.join(' · ')}</summary>
         <dl>

@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=31';
+import * as N from './nowcast-core.js?v=32';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -16,10 +16,48 @@ export function track(D, S) { const { G } = D, fr = [0, 15, 30, 45, 60].map(m =>
 export function flashes(D, S, c) { const { G } = D, R = 12 / G.KM, v = c.m || (() => { const k = Math.round(c.y) * G.NC + Math.round(c.x); return [S.mot.u[k] || 0, S.mot.v[k] || 0]; })(), o = []; for (let j = 0; j < 9; j++) { const s = (S.lag + 2.5 - (j * 5 + 2.5)) / 15, x = c.x + v[0] * s, y = c.y + v[1] * s; let q = 0; for (const k of D.bins[S.b0 - 1 - j] || []) if (hyp(k % G.NC + .0 - x, ((k / G.NC) | 0) - y) <= R) q++; o.push(q / 5); }
   const now = (o[0] + o[1]) / 2, ds = []; for (let i = 1; i < 7; i++) ds.push(((o[i] + o[i + 1]) - (o[i + 1] + o[i + 2])) / 2); const m = ds.reduce((a, b) => a + b, 0) / ds.length, sd = Math.sqrt(ds.reduce((a, b) => a + (b - m) ** 2, 0) / ds.length), step = now - (o[1] + o[2]) / 2, before = (o[2] + o[3] + o[4]) / 3; return { rate: now, jump: now >= 4 && (step > Math.max(2, 2 * sd) || now > 2.5 * before + 2), series: o }; }
 
-// ---- soundings: at most a dozen points on a half-degree grid, one request, kept for the hour (with ±1h reuse, dedup, spacing & 429 backoff)
+// ---- soundings: at most a dozen points on a half-degree grid, one request, kept in memory + IndexedDB (with ±1h reuse, dedup, spacing, 429 & daily-limit backoff)
 const LV = [925, 850, 700, 500], VARS = [...LV.flatMap(p => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`]), 'cape', 'convective_inhibition', 'lifted_index', 'freezing_level_height', 'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m'], air = new Map(), inflight = new Map();
 const MIN_GAP_MS = 1200;
-let lastReqAt = 0, backoffUntil = 0;
+let lastReqAt = 0, backoffUntil = 0, dailyLimitUntil = 0, lastStatus = 'ok';
+let idbPromise = null;
+function openSndDb() {
+  if (idbPromise || typeof indexedDB === 'undefined') return idbPromise;
+  idbPromise = new Promise((ok) => {
+    try {
+      const req = indexedDB.open('hoco-nc-soundings-v1', 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('air')) req.result.createObjectStore('air'); };
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => ok(null);
+    } catch { ok(null); }
+  });
+  return idbPromise;
+}
+async function idbGet(k) {
+  const db = await openSndDb();
+  if (!db) return undefined;
+  return new Promise((ok) => {
+    try {
+      const q = db.transaction('air', 'readonly').objectStore('air').get(k);
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => ok(undefined);
+    } catch { ok(undefined); }
+  });
+}
+async function idbPut(k, v) {
+  const db = await openSndDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('air', 'readwrite');
+    tx.objectStore('air').put(v, k);
+  } catch { /* ignore quota/private-mode errors */ }
+}
+export function soundingStatus() {
+  const now = Date.now();
+  if (now < dailyLimitUntil) return { status: 'daily_limit', until: dailyLimitUntil };
+  if (now < backoffUntil) return { status: 'rate_limited', until: backoffUntil };
+  return { status: lastStatus, until: 0 };
+}
 export const airKey = (la, lo, T) => `${(Math.round(la * 2) / 2).toFixed(1)}|${(Math.round(lo * 2) / 2).toFixed(1)}|${Math.round(T / 3600)}`;
 function cachedAir(la, lo, T) {
   const lat = (Math.round(la * 2) / 2).toFixed(1), lon = (Math.round(lo * 2) / 2).toFixed(1), h = Math.round(T / 3600);
@@ -31,6 +69,18 @@ function cachedAir(la, lo, T) {
 }
 export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) {
   if (!pts.length) return [];
+  // Hydrate persistent daily-limit timestamp once per session
+  if (!dailyLimitUntil) {
+    const dl = await idbGet('__meta_dailyLimitUntil');
+    if (Number.isFinite(dl) && dl > Date.now()) dailyLimitUntil = dl;
+  }
+  // Hydrate any missing points from IndexedDB before touching the network
+  for (const p of pts) {
+    if (cachedAir(p[0], p[1], T) !== undefined) continue;
+    const k = airKey(p[0], p[1], T);
+    const saved = await idbGet(k);
+    if (saved && saved.val) air.set(k, saved.val);
+  }
   const misses = [], waitInflight = [];
   for (const p of pts) {
     if (cachedAir(p[0], p[1], T) !== undefined) continue;
@@ -40,26 +90,47 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
   }
   if (waitInflight.length) await Promise.all(waitInflight);
   const need = misses.filter(k => !air.has(k) && !inflight.has(k)).slice(0, maxPts);
-  if (need.length && Date.now() >= backoffUntil) {
+  const blockedUntil = Math.max(backoffUntil, dailyLimitUntil);
+  if (need.length && Date.now() >= blockedUntil) {
     const job = (async () => {
       const wait = MIN_GAP_MS - (Date.now() - lastReqAt);
       if (wait > 0) await new Promise(r => setTimeout(r, wait));
-      if (Date.now() < backoffUntil) return;
+      if (Date.now() < Math.max(backoffUntil, dailyLimitUntil)) return;
       lastReqAt = Date.now();
       const P = need.map(k => k.split('|')), h = Math.round(T / 3600) * 3600, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
       try {
         const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(3) })}`, ac ? { signal: ac.signal } : undefined);
-        if (r.status === 429 || r.status >= 500) {
-          backoffUntil = Date.now() + 60000;
+        if (r.status === 429) {
+          const txt = await r.text().catch(() => '');
+          if (/daily|day/i.test(txt)) {
+            const nowD = new Date();
+            dailyLimitUntil = Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth(), nowD.getUTCDate() + 1);
+            lastStatus = 'daily_limit';
+            idbPut('__meta_dailyLimitUntil', dailyLimitUntil);
+          } else {
+            backoffUntil = Date.now() + 60000;
+            lastStatus = 'rate_limited';
+          }
           throw Error(r.status);
         }
-        if (!r.ok) throw Error(r.status);
+        if (r.status >= 500) {
+          backoffUntil = Date.now() + 60000;
+          lastStatus = 'unavailable';
+          throw Error(r.status);
+        }
+        if (!r.ok) { lastStatus = 'unavailable'; throw Error(r.status); }
         const j = await r.json();
-        (Array.isArray(j) ? j : [j]).forEach((x, i) => air.set(need[i], parseSounding(x.hourly)));
+        lastStatus = 'ok';
+        (Array.isArray(j) ? j : [j]).forEach((x, i) => {
+          const parsed = parseSounding(x.hourly);
+          air.set(need[i], parsed);
+          if (parsed) idbPut(need[i], { at: Date.now(), val: parsed });
+        });
         while (air.size > 200) air.delete(air.keys().next().value);
       } catch (e) {
+        if (Date.now() >= Math.max(backoffUntil, dailyLimitUntil)) lastStatus = 'unavailable';
         for (const k of need) if (!air.has(k)) air.set(k, null);
         setTimeout(() => need.forEach(k => { if (!air.get(k)) air.delete(k); }), 60000);
       } finally {
@@ -69,6 +140,8 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     })();
     need.forEach(k => inflight.set(k, job));
     await job;
+  } else if (need.length && Date.now() < blockedUntil) {
+    lastStatus = Date.now() < dailyLimitUntil ? 'daily_limit' : 'rate_limited';
   }
   return pts.map(p => cachedAir(p[0], p[1], T) || null);
 }
@@ -109,7 +182,7 @@ export function parseSounding(h) {
   };
 
   const fIdx = []; for (let i = nowIdx; i < len; i++) fIdx.push(i);
-  const rawInitCurve = [], rawBuoyCurve = [], rawMaintCurve = [];
+  const rawInitCurve = [], rawInitUncappedCurve = [], rawBuoyCurve = [], rawMaintCurve = [], rawMaintUncappedCurve = [], rawCinCurve = [];
   let capeMax3h = 0, cinMin3h = null, liMin3h = null, lapseMax = 0, gammaMRef = 5.5, lclMin3h = Infinity, spreadMin3h = Infinity, shearMax3h = 0;
   for (const i of fIdx) {
     const cVal = Number.isFinite(g('cape', i)) ? Math.max(0, g('cape', i)) : 0;
@@ -143,9 +216,12 @@ export function parseSounding(h) {
     const pInst = Math.max(pBuoy, 0.7 * pElev * Math.sqrt(rhMid));
     const pBL = Math.exp(-Math.max(0, zLcl / fzH - 0.6));
 
-    const initT = clip(pInst * pCap * pBL, 0, 1);
+    const initUncappedT = clip(pInst * pBL, 0, 1);
+    const initT = clip(initUncappedT * pCap, 0, 1);
     rawInitCurve.push(initT);
+    rawInitUncappedCurve.push(initUncappedT);
     rawBuoyCurve.push(pBuoy);
+    rawCinCurve.push(cinAbs != null ? cinAbs : 0);
 
     // Post-initiation storm maintenance / longevity potential (free of surface CIN once the cap is broken)
     const wSi = uv(g('wind_speed_10m', i), g('wind_direction_10m', i)) || w.s;
@@ -158,13 +234,19 @@ export function parseSounding(h) {
     const eStorm = 200 + 0.35 * cVal;
     const pCapStorm = cinAbs != null ? Math.exp(-cinAbs / eStorm) : 1;
     const pFuel = Math.max(pBuoy * pCapStorm, 0.75 * pElev * Math.sqrt(rhMid));
+    const pFuelUncapped = Math.max(pBuoy, 0.75 * pElev * Math.sqrt(rhMid));
     const maintT = clip(pFuel * (0.45 + 0.55 * pOrg), 0, 1);
+    const maintUncappedT = clip(pFuelUncapped * (0.45 + 0.55 * pOrg), 0, 1);
     rawMaintCurve.push(maintT);
+    rawMaintUncappedCurve.push(maintUncappedT);
   }
   const pad4 = (arr, fb) => { const base = arr.length ? arr : [fb]; return Array.from({ length: 4 }, (_, k) => base[Math.min(k, base.length - 1)]); };
   const initCurve = pad4(rawInitCurve, 0);
+  const initUncappedCurve = pad4(rawInitUncappedCurve, 0);
   const buoyCurve = pad4(rawBuoyCurve, 0);
   const maintCurve = pad4(rawMaintCurve, 0);
+  const maintUncappedCurve = pad4(rawMaintUncappedCurve, 0);
+  const cinCurve = pad4(rawCinCurve, 0);
   const capeNow = Number.isFinite(g('cape')) ? Math.max(0, g('cape')) : 0;
   const cinRawNow = g('convective_inhibition');
   const cinNow = Number.isFinite(cinRawNow) ? Math.abs(cinRawNow) : null;
@@ -181,7 +263,7 @@ export function parseSounding(h) {
     cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
     capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h, shearMax3h,
-    initCurve, buoyCurve, maintCurve, initNow, initPeak, initScore, maintNow, maintPeak,
+    initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, initNow, initPeak, initScore, maintNow, maintPeak,
   };
 }
 
