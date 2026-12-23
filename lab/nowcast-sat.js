@@ -1,0 +1,13 @@
+// Satellite pictures from EUMETSAT's public map service, on the nowcast grid: flashes seen by the lightning imager, and cloud-top temperature.
+import * as N from './nowcast-core.js?v=8';
+const WMS = 'https://view.eumetsat.int/geoserver/wms', K = 6378137, kept = new Map();
+async function image(G, layer, ms, up = 1) { const y0 = G.yN * K, y1 = (G.yN - G.NR * G.STEP) * K, x0 = G.W / 180 * Math.PI * K, x1 = G.east / 180 * Math.PI * K, w = G.NC * up, h = G.NR * up;
+  const u = `${WMS}?service=WMS&version=1.3.0&request=GetMap&layers=mtg_fd:${layer}&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox=${[x0, y1, x1, y0].map(v => v.toFixed(1))}&width=${w}&height=${h}&time=${new Date(ms).toISOString()}`;
+  for (let i = 0; i < 2; i++) try { const r = await fetch(u); if (!r.ok) throw 0; const bl = await r.blob(); if (!/png/.test(bl.type)) return null; const b = await createImageBitmap(bl), c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); return g.getImageData(0, 0, w, h).data; } catch (e) { await new Promise(r => setTimeout(r, 800 * (i + 1))); } return null; }
+
+async function one(G, kind, ms) { const k = kind + G.region + ms; if (kept.has(k)) return kept.get(k); const up = kind === 'ir' ? 2 : 1, p = await image(G, kind === 'ir' ? 'ir105_hrfi' : 'li_afa', ms, up); if (!p) return null; const o = new Uint8Array(G.n), W = G.NC * up; let any = 0;
+  if (kind === 'li') { for (let q = 0; q < G.n; q++) if (p[q * 4 + 3] > 40) o[q] = 1 + Math.round((255 - p[q * 4 + 1]) / 8); any = 1; } else for (let r = 0; r < G.NR; r++) for (let c = 0; c < G.NC; c++) { let m = 0; for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) m = Math.max(m, p[((r * 2 + a) * W + c * 2 + b) * 4]); o[r * G.NC + c] = m; if (m) any = 1; }
+  if (!any) return null; kept.set(k, o); while (kept.size > 60) kept.delete(kept.keys().next().value); return o; }
+// what the forecast for time T needs, and what its check on itself half an hour earlier needs. A slow answer is not waited for.
+export async function satellite(G, D, T) { if (T < Date.UTC(2025, 5, 1) / 1000) return; const want = []; for (const t of [T, T - 1800]) { const s = N.satTimes(t); for (const m of s.li) want.push(['li', m]); for (const m of s.ir) want.push(['ir', m]); } const all = Promise.all(want.map(async ([k, m]) => { try { const z = await one(G, k, m); if (z) D[k].set(m, z); } catch (e) {} })); await Promise.race([all, new Promise(r => setTimeout(r, 9000))]);
+  if (!D.ir.size) D.li.clear(); }   // with no cloud picture at all the service is down, so "no flashes" cannot be trusted either
