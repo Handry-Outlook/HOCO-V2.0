@@ -2,7 +2,7 @@
 import { NEW } from '../eval10/t/nowcast-core.js';
 const C = NEW.length + 6, NAMES = NEW;
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, sg = (x) => 1 / (1 + Math.exp(-x)), L = (p, f = 0.002) => { p = clip(p, f, 0.995); return Math.log(p / (1 - p)); };
-const LI = NAMES.indexOf('li'), UP = new Set(['p', 'hmax', 'gmax', 'gpath', 'lpath', 'cpath', 'h', 'g5', 'g10', 'g15', 'born', 'cell', 'lvl', 'gw', 'cuTow', 'cuGrow', 'cuIceUp', 'areaUp', 'heavyUp', 'cellsUp'].map(x => NAMES.indexOf(x)));
+const LI = NAMES.indexOf('li'), UP = new Set(['p', 'hmax', 'gmax', 'gpath', 'lpath', 'cpath', 'h', 'g5', 'g10', 'g15', 'born', 'cell', 'lvl', 'gw', 'cuTow', 'cuPath', 'cuHere', 'cuGrow', 'cuIceUp', 'areaUp', 'heavyUp', 'cellsUp'].map(x => NAMES.indexOf(x)));
 let X, Y, D, W, A, K, T, H, G, S0, dn, kinds, NF = NAMES.length, B = 40, edges, bin;
 function prep(rows) { let n = 0; const keep = [], rnd = (i) => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); }; let id = 0; dn = [...new Set(rows.map(r => r.d))]; kinds = dn.map(d => rows.find(r => r.d === d).k);
   const gi = 6 + NAMES.indexOf('gpath'), wi = 6 + NAMES.indexOf('gw');
