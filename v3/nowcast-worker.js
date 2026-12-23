@@ -1,5 +1,5 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=3';
+import * as N from './nowcast-core.js?v=6';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -36,7 +36,7 @@ async function hourcast(region, G, T) {
 const LE = N.SLOTS, set = (T) => { const g = W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const weights = (T) => N.fillWeights(W.sets[set(T)]), hourWeights = (T) => W.hour[set(T)];
 onmessage = async ({ data: q }) => { const id = ++job, dead = () => id !== job, tm = {}; try {
-  W ??= await (await fetch('data/nowcast/weights.json?v=3')).json(); const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=6`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
   let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
   if (dead()) return; say(q.id, 'Loading radar…'); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
@@ -48,7 +48,7 @@ onmessage = async ({ data: q }) => { const id = ++job, dead = () => id !== job, 
   for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
   const check = N.selfCheck(D, b0, w), hw = hourWeights(T), at = (s) => { const i = s / 30, a = hw[Math.floor(i)], b = hw[Math.ceil(i)], f = i % 1; return a.map((x, j) => x * (1 - f) + b[j] * f); };
-  const hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); return u && h ? Uint8Array.from(N.upsample(N.hourMap(G, N.hourInputs(G, u, h), check, at(s)), G, G2), x => Math.round(250 * x)) : null; });
+  const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); return u && h ? Uint8Array.from(N.upsample(N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)), G, G2), x => Math.round(250 * x)) : null; });
   tm.base = Math.round(performance.now() - c); c = performance.now(); const sure = F.map((f, i) => f && N.certainty(f, G, LE[i])), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(N.hcStep(D, T + L * 60 - 450, T)?.g)), hcHour = N.STARTS.map(s => show(N.hcStep(D, T + s * 60 + 1799, T)?.g));
