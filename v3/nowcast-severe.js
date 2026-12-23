@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=11';
+import * as N from './nowcast-core.js?v=12';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -35,7 +35,8 @@ export function rain(D, S) { const { G } = D, n = G.n, o = new Float32Array(n), 
 
 // ---- the flags
 export const HAZ = { hail: 'Large hail', flood: 'Flash flooding', gust: 'Damaging gusts', spin: 'Possible rotation' };
-export async function severe(D, S, inside = () => null) { const { G } = D, T = track(D, S), ll = (c) => [G.lat(c.y), G.lon(c.x)], act = []; for (const c of T) { c.f = flashes(D, S, c); if (c.f.rate >= 1 || c.peak >= 58) act.push(c); } act.sort((a, b) => b.f.rate + b.peak - a.f.rate - a.peak); const A = act.slice(0, 40), airs = await soundings(A.map(ll), S.T), W = rain(D, S), out = [];
+export async function severe(D, S, inside = () => null) { const { G } = D, wet = ['England', 'Scotland', 'Ireland'].includes(G.region) ? 45 : 70,   // rain that would be unusual: storms on the continent are wetter
+  T = track(D, S), ll = (c) => [G.lat(c.y), G.lon(c.x)], act = []; for (const c of T) { c.f = flashes(D, S, c); if (c.f.rate >= 1 || c.peak >= 58) act.push(c); } act.sort((a, b) => b.f.rate + b.peak - a.f.rate - a.peak); const A = act.slice(0, 40), airs = await soundings(A.map(ll), S.T), W = rain(D, S), out = [];
   const kmh = (m) => m ? hyp(...m) * G.KM * 4 : null, dir = (m) => Math.atan2(m[0], -m[1]) * N.R2D;
   A.forEach((c, i) => { const a = airs[i], p = c.path, v = c.m || [S.mot.u[Math.round(c.y) * G.NC + Math.round(c.x)], S.mot.v[Math.round(c.y) * G.NC + Math.round(c.x)]], sp = kmh(v), hard = p.filter(x => x.peak >= 57).length, was = p[1]?.peak || 0, hatch = inside(...ll(c)), need = hatch == null || hatch ? 2 : 3, H = {};
     // sig: what radar and lightning show. air: does the sounding allow it (null when there is none). Inside Hourcast's severe outline two signals are enough, outside it takes three or a very strong case.
@@ -44,7 +45,7 @@ export async function severe(D, S, inside = () => null) { const { G } = D, T = t
     const big = p.filter(x => x.peak >= 65).length;
     say('hail', [[`very strong core${big > 1 ? ` for ${15 * big - 15}+ min` : ''}`, c.peak >= 67 || (c.peak >= 64 && big >= 2)], [tag, ltg]], a && ['air supports large hail', a.cape >= 500 && a.fz < 4400 && a.shear >= 8], c.peak >= 72 && big >= 2);
     let mm = 0, nx = 0; for (const k of c.k) { const t = W.next[k] + W.past[k]; if (t > mm) { mm = t; nx = W.next[k]; } } const tail = Math.max(...[1, 2, 3].map(j => { const x = clip(Math.round(c.x + v[0] * j), 0, G.NC - 1), y = clip(Math.round(c.y + v[1] * j), 0, G.NR - 1), k = y * G.NC + x; return W.next[k] + W.past[k]; })); mm = Math.max(mm, tail);
-    say('flood', [[`about ${Math.round(mm / 5) * 5} mm in two hours`, mm >= 45], ['slow moving', sp < 28]], a && ['very moist air', a.pw >= 24], mm >= 65);
+    say('flood', [[`about ${Math.round(mm / 5) * 5} mm in two hours`, mm >= wet], ['slow moving', sp < 28]], a && ['very moist air', a.pw >= 24], mm >= wet * 1.45);
     say('gust', [[c.len > 60 && c.len > 2.2 * c.wid && sp >= 45 ? 'fast-moving line' : was >= 57 && c.peak <= was - 7 ? 'core just collapsed' : 'fast-moving storm', (c.len > 60 && c.len > 2.2 * c.wid && sp >= 45) || (was >= 57 && c.peak <= was - 7) || sp >= 70], [tag, ltg]], a && ['air supports strong gusts', a.cape >= 300 && (a.w700 >= 17 || (a.dry >= 50 && a.cape >= 800))], false);
     const others = T.filter(o => o !== c && hyp(o.x - c.x, o.y - c.y) * G.KM < 28 && o.peak >= c.peak - 5).length, ref = S.mot.g, turn = c.m && hyp(...ref) > .5 && hyp(...c.m) > .5 ? ((dir(c.m) - dir(ref) + 540) % 360) - 180 : 0;
     if (a && c.peak >= 58 && c.age >= 30) say('spin', [['long-lived, isolated storm', others === 0 && c.age >= 45], [`turning right of the others`, turn >= 15 && turn < 80], [tag, ltg]], ['wind shear supports rotation', (a.shear >= 18 && a.cape >= 500) || (a.shear >= 14 && a.srh >= 120 && a.cape >= 300)], false);
