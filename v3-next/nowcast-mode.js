@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=32';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=33';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=32', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=33', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -367,6 +367,8 @@ export function createNowcast(X) {
       else if (Math.abs(tr - 1) > 0.08) biasNote = ` Adjusted locally against the last 2 hours (overall ${tr > 1 ? 'busier' : 'quieter'} than expected).`;
     }
     L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${biasNote}`);
+    if (r.meta?.feedGap) L.push(`<b>Lightning feed problem:</b> no strikes have come in for about ${r.meta.feedGap} minutes, but radar still shows strong storms. The last storms seen are carried along their track, so treat this one with care.`);
+    if (r.meta?.late) L.push(`<b>Running late:</b> the newest lightning data is ${r.meta.late} minutes old.`);
     L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);

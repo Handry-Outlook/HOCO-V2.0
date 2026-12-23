@@ -23,12 +23,18 @@ const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat / R2D / 2)), latOf = (y)
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, pad = (n) => String(n).padStart(2, '0');
 export const lgt = (p) => { p = clip(p, 0.0009, 0.9933); return Math.log(p / (1 - p)); }, sg = (x) => 1 / (1 + Math.exp(-x));
 
-export function makeGrid(region, fine = 1, rad = RAD) {   // fine: 1 = ~5 km cells, 2 = ~2.5 km
+// Storms can arrive from outside the box, so the sums run on a wider one (cells added on each side) and only the region is shown.
+export const MARGIN = { l: 38, r: 25, t: 14, b: 38 };   // about 200 km to the west and south, 130 km east, 70 km north
+export function makeGrid(region, fine = 1, rad = RAD, pad = null) {   // fine: 1 = ~5 km cells, 2 = ~2.5 km
   const DLON = BASE / fine, STEP = DLON / R2D;
-  const R = typeof region === 'string' ? REGIONS[region] : region, { W, E, S, N } = R, yN = my(N), NC = fine * Math.ceil((E - W) / BASE), NR = fine * Math.ceil((yN - my(S)) / (BASE / R2D)), n = NC * NR;
+  const R = typeof region === 'string' ? REGIONS[region] : region, { E, S, N } = R, p = pad || { l: 0, r: 0, t: 0, b: 0 }, W = R.W - p.l * BASE, yN = my(N) + p.t * BASE / R2D;
+  const iNC = fine * Math.ceil((E - R.W) / BASE), iNR = fine * Math.ceil((my(N) - my(S)) / (BASE / R2D)), NC = iNC + fine * (p.l + p.r), NR = iNR + fine * (p.t + p.b), n = NC * NR;
   const mid = (S + N) / 2, KM = DLON * 111.32 * Math.cos(mid / R2D), DISK = [], q = Math.ceil(rad / KM);
   for (let i = -q; i <= q; i++) for (let j = -q; j <= q; j++) if (Math.hypot(i, j) * KM <= rad + 0.01) DISK.push([i, j]);
   const G = { region, R, W, yN, DLON, STEP, fine, NC, NR, n, KM, north: latOf(yN), south: latOf(yN - NR * STEP), east: W + NC * DLON };
+  const c0 = p.l * fine, r0 = p.t * fine; G.pad = pad; G.inner = { c0, r0, NC: iNC, NR: iNR };
+  G.isIn = (k) => { const r = (k / NC) | 0, c = k % NC; return r >= r0 && r < r0 + iNR && c >= c0 && c < c0 + iNC; };
+  G.crop = (a) => { if (!a || !pad) return a; const o = new a.constructor(iNC * iNR); for (let r = 0; r < iNR; r++) o.set(a.subarray((r + r0) * NC + c0, (r + r0) * NC + c0 + iNC), r * iNC); return o; };
   G.cell = (lat, lon) => { const c = Math.floor((lon - W) / DLON), r = Math.floor((yN - my(lat)) / STEP); return c < 0 || c >= NC || r < 0 || r >= NR ? -1 : r * NC + c; };
   G.row = (la) => (yN - my(la)) / STEP; G.lat = (r) => latOf(yN - (r + 0.5) * STEP); G.lon = (c) => W + (c + 0.5) * DLON;
   G.dilate = (src) => { const o = new Float32Array(n);
@@ -163,8 +169,8 @@ export function hcAt(D, t, T) { const m = hcStep(D, t, T); if (!m || !BLEND.mode
   if (!g) { g = new Float32Array(D.G.n); for (let k = 0; k < g.length; k++) g[k] = (1 - w) * m.g[k] + w * o.g[k]; c.set(key, g); if (c.size > 60) c.delete(c.keys().next().value); } return g; }
 function trust(D, b0) {   // lightning seen in the last 2 hours against what Hourcast expected
   const { G } = D; D.slot ??= new Map(); let so = 0, se = 0, m = 0;
-  for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
-  return m ? clip((so / m / G.n + 0.02) / (se / m / G.n + 0.02), 0.5, 2) : 1; }
+  for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { if (G.pad && !G.isIn(k)) continue; v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
+  const nIn = G.inner.NC * G.inner.NR; return m ? clip((so / m / nIn + 0.02) / (se / m / nIn + 0.02), 0.5, 2) : 1; }
 // Local trust field: seen / expected lightning over the last 2 hours, smoothed over ~90 km, sqrt damped and clamped to 0.25–4.
 export function localTrust(D, b0) {
   const { G } = D, n = G.n, obs = new Float32Array(n), exp = new Float32Array(n);
@@ -174,7 +180,7 @@ export function localTrust(D, b0) {
     const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900);
     if (!h) continue;
     const f = footprint(G, D.bins, b - 3, b);
-    for (let k = 0; k < n; k++) { obs[k] += f[k]; exp[k] += h[k] * HC_K; }
+    for (let k = 0; k < n; k++) { if (G.pad && !G.isIn(k)) continue; obs[k] += f[k]; exp[k] += h[k] * HC_K; }
     cnt++;
   }
   if (!cnt) return new Float32Array(n).fill(1);
@@ -222,6 +228,19 @@ export function state(D, b0, given, tr) {   // given: motion worked out on the 5
   const trustField = localTrust(D, b0);
   return { T, b0, lag, mot, z0, still, past, live, liAge, irAge, sat: !!(sL[0] || sL[1] || sL[2]), flash: G.dilate(flash), many: G.dilate(many), cool: G.dilate(cool), cold: G.dilate(cold), core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), top: G.dilate(top), hold: G.dilate(hold), born: G.dilate(born), trend, rate, far: G.blur(live, 35), trust: tr ?? trust(D, b0), trustField, grow15, trend1h, passed, capBroken, speed };
 }
+// ---- lightning feed gaps. No strikes at all for 15 minutes or more, just after a busy spell, with strong storms still on radar, is a
+// missing feed and not dying storms. Returns the gap in 5-minute bins (0: none).
+export function feedGap(D, b0, europe = null) {
+  const { G } = D, cnt = (a, b) => { let c = 0; for (let i = Math.max(0, a); i < b; i++) c += D.bins[i]?.length || 0; return c; };
+  if (europe && europe.gap >= 900 && europe.before >= 120) return Math.min(12, 3 * Math.floor(europe.gap / 900));   // the whole of Europe went quiet at once
+  let g = 0; while (g < 12 && !(D.bins[b0 - 1 - g]?.length)) g++; g = 3 * Math.floor(g / 3); if (!g || cnt(b0 - g - 6, b0 - g) < 60) return 0;
+  const T = D.t0 + b0 * 300, lag = D.lag ?? RLAG, area = (m) => { const z = echo(D, (T - (lag + m) * 60) * 1000); let c = 0; if (z) for (let k = 0; k < G.n; k++) if (z[k] >= 50) c++; return z ? c : null; }, now = area(0), was = area(g * 5 <= 45 ? g * 5 : 45);
+  return now != null && was != null && now >= 12 && now >= 0.6 * was ? g : 0; }
+// Fills the gap: the last strikes seen are carried on along the storm track, so the storms are neither lost nor taken to be dying.
+export function holdStrikes(D, b0, g, mot) {
+  const { G } = D, bins = D.bins.slice(); for (let i = b0 - g; i < b0; i++) { const j = i - 3 * Math.floor((i - (b0 - g)) / 3 + 1), s = (i - j) / 3; bins[i] = (D.bins[j] || []).map(k => { const r = Math.round(((k / G.NC) | 0) + mot.v[k] * s), c = Math.round(k % G.NC + mot.u[k] * s); return r >= 0 && r < G.NR && c >= 0 && c < G.NC ? r * G.NC + c : -1; }).filter(k => k >= 0); }
+  return bins; }
+
 // ---- spatial phase alignment: shift Hourcast smoothly onto live storms when an active day is displaced (e.g. further south)
 export function shiftGrid(G, src, dx, dy) {
   if (!src || Math.hypot(dx, dy) < 0.2) return src;
@@ -242,13 +261,13 @@ export function alignHourcast(D, S) {
   if (!hc0) return zero;
   const live60 = footprint(G, D.bins, S.b0 - 12, S.b0);
   const rawObs = new Float32Array(n);
-  for (let k = 0; k < n; k++) rawObs[k] = Math.min(1, live60[k] + 0.5 * (S.core?.[k] || 0));
+  for (let k = 0; k < n; k++) if (!G.pad || G.isIn(k)) rawObs[k] = Math.min(1, live60[k] + 0.5 * (S.core?.[k] || 0));
   const obs = G.blur(rawObs, 15);
   let obsMass = 0, hcMass = 0;
   for (let k = 0; k < n; k++) { obsMass += obs[k]; hcMass += hc0[k]; }
   if (obsMass < 4 || hcMass < 4) return zero;
   const hcb = G.blur(hc0, 15);
-  const diagKm = Math.hypot(G.NC * G.KM, G.NR * G.KM);
+  const diagKm = Math.hypot(G.inner.NC * G.KM, G.inner.NR * G.KM);
   const maxKm = Math.min(150, 0.25 * diagKm);
   const maxR = Math.max(2, Math.round(maxKm / G.KM));
   const inv2s2 = 1 / (2 * (0.6 * maxKm) ** 2);
@@ -370,7 +389,7 @@ export function initiationHotspots(D, S) {
   }
   const midLat = 0.5 * (G.R.S + G.R.N);
   const dOmKm = 0.5 * 111.32 * Math.max(0.2, Math.cos(midLat / R2D));   // Open-Meteo 0.5° sample spacing
-  const diagKm = Math.hypot(G.NC * G.KM, G.NR * G.KM);
+  const diagKm = Math.hypot(G.inner.NC * G.KM, G.inner.NR * G.KM);
   const pThresh = hcMax >= P_CONTOUR_MIN ? Math.max(0.08, Math.min(0.20, hcMax / Math.E)) : Infinity;
 
   const activeLive = G.dilate(G.dilate(S.live));
@@ -380,7 +399,7 @@ export function initiationHotspots(D, S) {
   const quietCand = [], coreCand = [], stormCand = [], lowHcCand = [];
   for (let k = 0; k < n; k++) {
     if (S.live?.[k] > 0 || (coreField && coreField[k] >= 0.5 && !S.still?.[k])) stormCand.push(k);
-    if (activeLive[k]) continue;
+    if (activeLive[k] || (G.pad && !G.isIn(k))) continue;
     if (hcPeak[k] >= pThresh && !(activeRadar && activeRadar[k])) quietCand.push(k);
     else if (coreField && coreField[k] > 0 && !S.still?.[k]) coreCand.push(k);
     else if (hcPeak[k] > 0.005 && hcPeak[k] < pThresh && !(activeRadar && activeRadar[k])) lowHcCand.push(k);
@@ -427,7 +446,7 @@ export function initiationHotspots(D, S) {
     for (const k of stormCand) {
       if (points.length >= stormCap) break;
       const [lat, lon] = stormAtMin(k, leadMin);
-      if (!farEnough(lat, lon, stormSepKm)) continue;
+      if ((G.pad && !G.isIn(G.cell(lat, lon))) || !farEnough(lat, lon, stormSepKm)) continue;
       points.push({ lat, lon, kind: 'storm', leadMin, hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
       stormCount++;
     }
@@ -462,7 +481,7 @@ export function initiationHotspots(D, S) {
       for (const k of stormCand) {
         if (points.length >= MAX_API_BATCH) break;
         const [lat, lon] = stormAtMin(k, leadMin);
-        if (!farEnough(lat, lon, stormSepKm)) continue;
+        if ((G.pad && !G.isIn(G.cell(lat, lon))) || !farEnough(lat, lon, stormSepKm)) continue;
         points.push({ lat, lon, kind: 'storm', leadMin, hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
         stormCount++;
       }
@@ -639,7 +658,7 @@ export const unionOf = (G, P, i) => { const o = new Float32Array(G.n).fill(1); f
 // how storms are doing against our own forecast of half an hour ago: above 0 they are lasting or growing more than expected, below 0 they are dying sooner
 export function selfCheck(D, b0, W) { const { G } = D, b = b0 - 6, m = D.mot, mb = D.motB, S = state(D, b, m || undefined), Sbase = { ...S, grow15: null, trend1h: null, passed: null }, P = [15, 30].map(L => predict(D, Sbase, L, W));   // baseline persistence without growth/decay/passed overrides
   D.mot = m; D.motB = mb; if (!P[0] || !P[1]) return 0; let s = 60, o = 60; if (S.live.reduce((a, v) => a + (v > 0), 0) < 8) return 0;   // before the first storm, no lightning is not a sign of anything
-  [0, 1].forEach(i => { const y = footprint(G, D.bins, b + 3 * i, b + 3 * i + 3); for (let k = 0; k < G.n; k++) { s += P[i][k]; o += y[k]; } }); return clip(Math.log(o / s), -0.35, 1); }   // one quiet spell may only turn it down a little
+  [0, 1].forEach(i => { const y = footprint(G, D.bins, b + 3 * i, b + 3 * i + 3); for (let k = 0; k < G.n; k++) { if (G.pad && !G.isIn(k)) continue; s += P[i][k]; o += y[k]; } }); return clip(Math.log(o / s), -0.35, 1); }   // one quiet spell may only turn it down a little
 // Radar around each place for the hour view: strongest core, and whether the area of strong echo is growing.
 export function hourRadar(D, S) { const { G } = D, n = G.n, fr = (m) => echo(D, (S.T - (S.lag + m) * 60) * 1000), z0 = S.z0, z1 = fr(30) || fr(15), top = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), gr = new Float32Array(n); if (z0) { for (let k = 0; k < n; k++) { if (S.still?.[k]) continue; if (z0[k] > 45) top[k] = clip((z0[k] - 45) / 15, 0, 1); if (z0[k] >= 40) A[k] = 1; if (z1 && z1[k] >= 40) B[k] = 1; } }
   const a = G.blur(A, 12), b = z1 ? carry(G, G.blur(B, 12), S.mot, 30) : a; for (let k = 0; k < n; k++) { gr[k] = clip(Math.log((a[k] + 0.01) / (b[k] + 0.01)), -1.5, 1.5) * clip(Math.max(a[k], b[k]) * 20, 0, 1); } return { top: G.dilate(G.dilate(top)), grow: gr }; }
