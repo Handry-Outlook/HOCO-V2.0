@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=28';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=29';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=28', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=29', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -96,7 +96,25 @@ export function createNowcast(X) {
     };
   }
 
-  const ask = (region) => worker.postMessage({ id: st.id, slot: 'a', region, t: st.live ? null : st.t, fine: false, severe: true, base: st.base, run: st.run });
+  async function ask(region) {
+    const reqId = st.id, targetT = st.live ? Math.floor(now() / 300) * 300 : st.t;
+    let resolved = null;
+    if (!st.base && X.resolveForecastInputs) {
+      resolved = await Promise.race([
+        X.resolveForecastInputs(region, targetT).catch(() => null),
+        new Promise(r => setTimeout(() => r(null), 5000)),
+      ]);
+    }
+    if (reqId !== st.id || !S.nowcast) return;
+    worker?.postMessage({
+      id: reqId, slot: 'a', region,
+      t: st.live ? null : st.t,
+      fine: false, severe: true,
+      base: st.base || resolved?.hcBase || null,
+      dayFallback: resolved?.dayFallback || null,
+      run: st.run,
+    });
+  }
   function status(text, bad) { $('timingStatus').textContent = text || ''; $('nowPeriods').classList.toggle('loading', !!text && !bad); X.measureDock(); }
 
   function load(wait = 0) {

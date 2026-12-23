@@ -219,7 +219,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=18";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=19";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -933,8 +933,61 @@ const nowcast = createNowcast({
   async loadHourcastBase(run) {
     const wins = await timing.windowsFor(run);
     return hourBase(wins);
+  },
+  async resolveForecastInputs(region, targetSec) {
+    const ck = `${region}|${Math.floor(targetSec / 1800)}`;
+    if (ncForecastCache.has(ck)) return ncForecastCache.get(ck);
+    const out = { hcBase: null, dayFallback: null };
+    try {
+      const targetMs = targetSec * 1000, fromMs = (targetSec - 36 * 3600) * 1000, toMs = (targetSec + 12 * 3600) * 1000;
+      const inMem = [...(S.runs || []), ...(S.archive?.runs || [])];
+      const hasRecent = inMem.some(r => { const c = created(r)?.getTime(); return c != null && c >= (targetSec - 30 * 3600) * 1000 && c <= targetMs; });
+      const seen = new Set(), pool = [];
+      for (const r of inMem) if (r?.id && !seen.has(r.id)) { seen.add(r.id); pool.push(r); }
+      if (!hasRecent) {
+        const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', new Date(fromMs)), where('createdAt', '<=', new Date((targetSec + 6 * 3600) * 1000)), orderBy('createdAt', 'desc'), limit(400)));
+        snap.forEach(d => { if (!seen.has(d.id)) { seen.add(d.id); pool.push({ id: d.id, ...d.data() }); } });
+      }
+      const usable = pool.filter(r => !hidden(r) && r.status !== 'pending' && regionMatches(region, r));
+      // 1) Automatic Hourcast windows covering targetSec + 1800
+      const hcRuns = usable.filter(r => r.type === 'automated' && r.stormHour === true && (created(r)?.getTime() || 0) <= targetMs && (created(r)?.getTime() || 0) >= fromMs)
+        .sort((a, b) => (created(b)?.getTime() || 0) - (created(a)?.getTime() || 0));
+      for (const r of hcRuns.slice(0, 3)) {
+        try {
+          const wins = await timing.windowsFor(r);
+          if (wins.some(w => w.validFrom?.toMillis?.() / 1000 <= targetSec + 1800 && w.validTo?.toMillis?.() / 1000 > targetSec + 1800)) {
+            const b = hourBase(wins);
+            if (b) { out.hcBase = { ...b, manual: false, label: 'automatic Hourcast' }; break; }
+          }
+        } catch { /* try next Hourcast run */ }
+      }
+      // 2) Full-box Day 0 Traditional HOCO fallback (for Ireland / outside legacy demo .bin box)
+      const dayKey = dateKey(new Date(targetMs));
+      const tradRuns = usable.filter(r => r.type === 'automated' && (r.geojsonUrl || r.inlineGeojson || r.inlineGeojsonText || r.geojson) && (() => {
+        const st = startOf(r), en = endOf(r);
+        if (!st) return false;
+        const covers = en && st.getTime() <= targetMs && en.getTime() > targetMs;
+        return covers || dateKey(st) === dayKey;
+      })());
+      const issuedBefore = tradRuns.filter(r => (created(r)?.getTime() || 0) <= targetMs)
+        .sort((a, b) => (created(b)?.getTime() || 0) - (created(a)?.getTime() || 0) || (/-Day0/.test(b.id) - /-Day0/.test(a.id)));
+      const dayRun = issuedBefore[0] || tradRuns.sort((a, b) => (created(a)?.getTime() || 0) - (created(b)?.getTime() || 0))[0] || null;
+      if (dayRun) {
+        const geo = await fetchGeo(dayRun).catch(() => null);
+        if (geo && Array.isArray(geo.features)) {
+          out.dayFallback = { id: dayRun.id, issued: created(dayRun) ? created(dayRun).getTime() / 1000 : null, geo };
+        }
+      }
+    } catch { /* fall back to worker REST query */ }
+    if (out.hcBase || out.dayFallback) {
+      ncForecastCache.set(ck, out);
+      while (ncForecastCache.size > 16) ncForecastCache.delete(ncForecastCache.keys().next().value);
+    }
+    return out;
   }
 });
+const ncForecastCache = new Map();
+const normNcRegion = (r) => { const rr = String(r || 'UK').trim(); return (rr === 'UK' || rr.startsWith('England')) ? 'England' : rr.startsWith('Scotland') ? 'Scotland' : rr; };
 // Every Hourcast hour that has started has a Nowcast to go with it: same hour, and that same run as its base.
 const hourPast = (run) => run?.validTo?.toMillis?.() <= Date.now();
 function syncTimingNow(run) {
@@ -942,7 +995,7 @@ function syncTimingNow(run) {
   if (on) b.textContent = hourPast(run) ? `Nowcast from ${ukLocal(run.validFrom.toMillis()).slice(11)}` : 'Live Nowcast';
 }
 $('timingNow').onclick = () => openNowcast();
-function hourBase(list) { const f = list.find(r => r.validFrom && r.geojsonUrl); return f ? { id: f.sourceRunId, own: !!f.ownerId, manual: !!f.ownerId, region: f.region, issued: (f.createdAt?.toMillis?.() || 0) / 1000 || null,
+function hourBase(list) { const f = list.find(r => r.validFrom && r.geojsonUrl); return f ? { id: f.sourceRunId, own: !!f.ownerId, manual: !!f.ownerId, region: normNcRegion(f.region), issued: (f.createdAt?.toMillis?.() || 0) / 1000 || null,
   windows: list.map(r => ({ a: r.validFrom.toMillis() / 1000, b: r.validTo.toMillis() / 1000, u: r.geojsonUrl, sv: r.severity?.geojsonUrl || null })) } : null; }
 let nowWindow = null;
 async function openNowcast(at = {}) {

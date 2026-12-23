@@ -99,7 +99,51 @@ export function hourGrid(G, pts) {   // pts: [lon, lat, risk %]
   for (const p of pts) { const i = Math.round((p[0] - x0) / dx - ox), j = Math.round((y0 - p[1]) / dy - oy); if (i >= 0 && j >= 0 && i < nx && j < ny) L[j * nx + i] = Math.min(1, p[2] / 100); }
   for (let k = 0; k < G.n; k++) { const u = (G.lon(k % G.NC) - x0) / dx - ox, v = (y0 - G.lat((k / G.NC) | 0)) / dy - oy, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) continue; const q = j * nx + i;
     o[k] = (L[q] * (1 - a) + L[q + 1] * a) * (1 - b) + (L[q + nx] * (1 - a) + L[q + nx + 1] * a) * b; } return o; }
-export const pointsOf = (g) => (g.features || []).filter(f => f.geometry?.type === 'Point' && +f.properties?.risk > 0).map(f => [...f.geometry.coordinates.slice(0, 2), +f.properties.risk]);
+const riskVal = (p) => { const v = parseFloat(p?.risk ?? p?.risk_pct ?? p?.prob ?? p?.probability ?? p?.percent ?? p?.percentage); return Number.isFinite(v) ? clip(v, 0, 100) : 0; };
+export const pointsOf = (g) => (g?.features || []).filter(f => f.geometry?.type === 'Point' && riskVal(f.properties) > 0).map(f => [...f.geometry.coordinates.slice(0, 2), riskVal(f.properties)]);
+// Generalized GeoJSON -> Float32Array grid converter: handles both Point grids and Polygon/MultiPolygon contours (with holes).
+export function geoToGrid(G, g) {
+  const pts = pointsOf(g);
+  if (pts.length >= 3) return hourGrid(G, pts);
+  const out = new Float32Array(G.n), feats = g?.features || [];
+  const inRing = (ring, x, y) => {
+    let c = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  let any = false;
+  for (const f of feats) {
+    const rv = riskVal(f.properties);
+    if (rv <= 0 || !f.geometry) continue;
+    const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : null;
+    if (!polys) continue;
+    const pVal = rv / 100;
+    for (const poly of polys) {
+      const outer = poly[0];
+      if (!outer || outer.length < 3) continue;
+      let minLo = Infinity, maxLo = -Infinity, minLa = Infinity, maxLa = -Infinity;
+      for (const pt of outer) {
+        if (pt[0] < minLo) minLo = pt[0]; if (pt[0] > maxLo) maxLo = pt[0];
+        if (pt[1] < minLa) minLa = pt[1]; if (pt[1] > maxLa) maxLa = pt[1];
+      }
+      const c0 = Math.max(0, Math.floor((minLo - G.W) / G.DLON)), c1 = Math.min(G.NC - 1, Math.ceil((maxLo - G.W) / G.DLON));
+      const r0 = Math.max(0, Math.floor((G.yN - my(Math.min(85, maxLa))) / G.STEP)), r1 = Math.min(G.NR - 1, Math.ceil((G.yN - my(Math.max(-85, minLa))) / G.STEP));
+      const holes = poly.slice(1);
+      for (let r = r0; r <= r1; r++) {
+        const la = G.lat(r), rowOff = r * G.NC;
+        for (let c = c0; c <= c1; c++) {
+          if (out[rowOff + c] >= pVal) continue;
+          const lo = G.lon(c);
+          if (inRing(outer, lo, la) && !holes.some(h => inRing(h, lo, la))) { out[rowOff + c] = pVal; any = true; }
+        }
+      }
+    }
+  }
+  return any ? G.blur(out, G.KM) : out;
+}
 
 // ---- one day (or the live feed): D = { G, t0, bins, radar: Map(ms -> frame), hc: [{a, b, g}] }
 // Fixed false echoes (offshore wind farms and the like) read as extreme storms day after day. G.clutter marks those 5 km cells; they are blanked before use.
@@ -264,8 +308,8 @@ export function hcAligned(D, t, T) {
 export function fields(D, S, L) {   // inputs for one lead time, moved to where they will be
   const { G } = D, h = hcAligned(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, R = G.rad(sig), mv = (F, m) => { const c = (S.memo ??= new Map()), k = F; let q = c.get(k); if (!q || q[0] !== R) { q = [R, G.blur(F, sig)]; c.set(k, q); } return carry(G, q[1], S.mot, m); };
   return { h, live: mv(S.live, L), core: mv(S.core, L + S.lag - 7.5), wet: mv(S.wet, L + S.lag - 7.5), grow: mv(S.grow, L + S.lag - 7.5), top: mv(S.top, L + S.lag - 7.5), hold: mv(S.hold, L + S.lag - 7.5), born: mv(S.born, L + S.lag - 7.5), past: mv(S.past, L), flash: mv(S.flash, L + S.liAge - 7.5), many: mv(S.many, L + S.liAge - 7.5), cool: mv(S.cool, L + S.irAge - 7.5), cold: mv(S.cold, L + S.irAge - 7.5), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
-export function row(F, S, k, x) {   // fills x, returns which rule applies: true when strikes are upstream
-  const h = lgt(F.h[k] * HC_K * S.trust), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
+export function row(F, S, k, x, trustEff = S.trust) {   // fills x, returns which rule applies: true when strikes are upstream
+  const h = lgt(F.h[k] * HC_K * trustEff), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
   if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; x[7] = F.past[k]; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return true; }
   x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k] * sup; x[5] = Math.log1p(20 * F.far[k]); x[6] = F.past[k]; x[7] = F.core[k] * sup; x[8] = F.top[k]; x[9] = F.hold[k]; x[10] = F.born[k]; x[11] = F.flash[k]; x[12] = F.many[k]; x[13] = F.cool[k]; x[14] = F.cold[k]; x[15] = Math.sqrt(F.flash[k] * F.core[k]); x[16] = Math.sqrt(F.cool[k] * F.core[k]); return false; }
 const dot = (w, x) => { let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; return s; };
@@ -288,7 +332,7 @@ export function initiationHotspots(D, S) {
   const midLat = 0.5 * (G.R.S + G.R.N);
   const dOmKm = 0.5 * 111.32 * Math.max(0.2, Math.cos(midLat / R2D));   // Open-Meteo 0.5° sample spacing
   const diagKm = Math.hypot(G.NC * G.KM, G.NR * G.KM);
-  const pThresh = hcMax >= P_CONTOUR_MIN ? Math.max(P_CONTOUR_MIN, hcMax / Math.E) : Infinity;
+  const pThresh = hcMax >= P_CONTOUR_MIN ? Math.max(0.08, Math.min(0.20, hcMax / Math.E)) : Infinity;
 
   const activeLive = G.dilate(G.dilate(S.live));
   const coreField = S.core || (S.z0 ? Float32Array.from(S.z0, z => (z >= 40 ? clip((z - 40) / 10, 0, 1) : 0)) : null);
@@ -313,9 +357,10 @@ export function initiationHotspots(D, S) {
   const minSepKm = Math.SQRT2 * sigmaKm;   // adjacent Gaussian kernels overlap at e^-1
 
   const points = [], farEnough = (la, lo) => points.every(p => haversineKm(la, lo, p.lat, p.lon) >= minSepKm);
+  const maxQuiet = coreCand.length ? MAX_API_BATCH - Math.min(2, coreCand.length) : MAX_API_BATCH;
   let quietCount = 0, coreCount = 0;
   for (const k of quietCand) {
-    if (points.length >= MAX_API_BATCH) break;
+    if (points.length >= maxQuiet) break;
     const lat = G.lat((k / G.NC) | 0), lon = G.lon(k % G.NC);
     if (!farEnough(lat, lon)) continue;
     points.push({ lat, lon, kind: 'quiet', hcPeak: hcPeak[k] });
@@ -327,6 +372,15 @@ export function initiationHotspots(D, S) {
     if (!farEnough(lat, lon)) continue;
     points.push({ lat, lon, kind: 'core', hcPeak: hcPeak[k], dbz: S.z0?.[k] ?? 0 });
     coreCount++;
+  }
+  if (points.length < MAX_API_BATCH) {
+    for (const k of quietCand) {
+      if (points.length >= MAX_API_BATCH) break;
+      const lat = G.lat((k / G.NC) | 0), lon = G.lon(k % G.NC);
+      if (!farEnough(lat, lon)) continue;
+      points.push({ lat, lon, kind: 'quiet', hcPeak: hcPeak[k] });
+      quietCount++;
+    }
   }
   return { points, quietCount, coreCount, sigmaKm, minSepKm, pThresh: Number.isFinite(pThresh) ? pThresh : 0 };
 }
@@ -387,14 +441,18 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
   const overperf = Math.max(1, Number.isFinite(S?.trust) ? S.trust : 1);
   const holdMult = Math.exp(clip(Number.isFinite(check) ? check : 0, -0.35, 1) * 0.6);
   const dampDecay = Math.exp(-Math.max(0, s) / 15);
-  const obsSig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
+  const liveSig = new Float32Array(n), coreSig = new Float32Array(n), obsSig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
   if (Array.isArray(Fslice)) {
     for (const f of Fslice) {
       if (!f) continue;
       for (let k = 0; k < n; k++) {
-        const lv = f.live?.[k] || 0, cr = f.core?.[k] || 0, hd = f.hold?.[k] || 0, rt = f.rate?.[k] || 0;
-        const v = (1.3 * lv + 0.8 * cr) * overperf;
-        if (v > obsSig[k]) obsSig[k] = v > 1 ? 1 : v;
+        const lv = f.live?.[k] || 0, cr = f.core?.[k] || 0, gr = f.grow?.[k] || 0, bn = f.born?.[k] || 0, hd = f.hold?.[k] || 0, rt = f.rate?.[k] || 0;
+        const lvV = Math.min(1, 1.3 * lv * overperf);
+        if (lvV > liveSig[k]) liveSig[k] = lvV;
+        const cV = Math.min(1, Math.max(cr, 0.7 * gr, 0.8 * bn));
+        if (cV > coreSig[k]) coreSig[k] = cV;
+        const v = Math.min(1, Math.max(lvV, 0.8 * cr * overperf));
+        if (v > obsSig[k]) obsSig[k] = v;
         const vg = 0.45 * lv + 0.25 * cr + 0.20 * hd + 0.10 * clip(rt / 3, 0, 1);
         if (vg > vigor[k]) vigor[k] = vg > 1 ? 1 : vg;
         const tr = Number.isFinite(f.trend?.[k]) ? f.trend[k] : 0;
@@ -402,14 +460,16 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       }
     }
   }
-  const obsSmooth = G.blur(obsSig, 6);
+  const liveSmooth = G.blur(liveSig, 6), obsSmooth = G.blur(obsSig, 6);
   const fGrow = 1 - Math.exp(-Math.max(0, Lm) / TAU_CONV);
   const out = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     const obsStrength = clip(Math.max(obsSig[k], obsSmooth[k]), 0, 1);
+    const liveStrength = clip(Math.max(liveSig[k], liveSmooth[k]), 0, 1);
     const hcK = hc[k];
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
+    const supEnv = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
     let pRef;
     if (hcK <= 0) {
       pRef = 0;
@@ -436,9 +496,15 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       obsW = 0;   // never drag down non-developed Hourcast areas that may develop from +30 min onward
     } else {
       const hcProt = (1 - clip(hcK, 0, 1)) ** 2;
-      obsW = clip(obsStrength * hcProt * dampDecay, 0, 1);
+      const sndProt = 1 - supEnv;
+      obsW = clip(liveStrength * hcProt * dampDecay * sndProt, 0, 1);
     }
-    out[k] = obsW * pNow[k] + (1 - obsW) * pRef;
+    let val = obsW * pNow[k] + (1 - obsW) * pRef;
+    if (hcK >= 0.05 && coreSig[k] > 0 && supEnv > 0) {
+      const initBoost = coreSig[k] * supEnv * Math.exp(-Math.max(0, s) / 90) * (0.35 + 0.65 * clip(hcK / 0.4, 0, 1));
+      val = Math.min(0.92, val + (0.85 - val) * clip(initBoost * 0.45, 0, 0.45));
+    }
+    out[k] = val;
   }
   return out;
 }
@@ -451,20 +517,25 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
   const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L];
   const hr = clip(L / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
   for (let k = 0; k < G.n; k++) {
-    if (row(F, S, k, x)) {
+    const hasEnv = !!(env && env.w[k] > 0);
+    const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
+    const init0 = hasEnv ? env.curve[0][k] : 0.5;
+    const supK = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
+    const trustEff = S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust;
+    if (row(F, S, k, x, trustEff)) {
       P[k] = sg(dot(w.near, x));
       continue;
     }
-    let p = sg(damp(dot(w.none, x)));
+    const supSlope = 0.5 + 0.4 * supK;
+    const zRaw = dot(w.none, x);
+    let p = sg(zRaw < -2.94 ? zRaw : -2.94 + supSlope * (zRaw + 2.94));
     if (F.core[k] > 0) {
-      const pBuoyK = env && env.w[k] > 0 ? 0.5 + env.w[k] * (env.buoy[k] - 0.5) : 0.5;
+      const pBuoyK = hasEnv ? 0.5 + env.w[k] * (env.buoy[k] - 0.5) : 0.5;
       p *= coreInitDamp(L, F.core[k], pBuoyK);
     }
-    if (env && env.w[k] > 0) {
+    if (hasEnv) {
       const quietW = env.w[k] * (1 - clip(F.core[k], 0, 1));
       if (quietW > 0) {
-        const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
-        const init0 = env.curve[0][k];
         const pRef = initRefine(p, L, F.h[k], initL, init0);
         p = p + quietW * (pRef - p);
       }
