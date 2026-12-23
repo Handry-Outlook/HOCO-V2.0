@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=25';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=26';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=25', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=26', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -338,6 +338,7 @@ export function createNowcast(X) {
     const L = [];
     L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${n && r.check > .15 ? ' Storms are holding up better than expected half an hour ago, so chances are raised.' : n && r.check < -.15 ? ' Storms are fading faster than expected half an hour ago, so chances are lowered.' : ''}`);
     L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.src === 'Hourcast' && Math.abs(r.trust - 1) > .08 ? ` The last 2 hours were ${r.trust > 1 ? 'busier than it expected, so it is raised' : 'quieter than it expected, so it is lowered'}.` : ''}${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
+    if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.init?.note) L.push(`<b>Initiation check:</b> ${esc(r.init.note)}`);
     if (st.dur === 60) {
       const H = r.hitHour?.[i], P = r.hourly?.[i];
@@ -361,6 +362,7 @@ export function createNowcast(X) {
       const sumParts = [`${rf.length} radar`, `${m.strikesCount15m} strikes`, esc(m.hourcast?.src || r.src)];
       if (satT?.length) sumParts.push(`${satT.length} sat`);
       if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
+      const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const initRow = m.initiation ? `<dt>Initiation sounding</dt><dd>${m.initiation.got}/${m.initiation.checked + m.initiation.coresChecked} points (σ ${m.initiation.sigmaKm} km${m.initiation.pThresh ? `, ≥${m.initiation.pThresh}%` : ''}) · potential ${m.initiation.initNow}%→${m.initiation.initPeak}% · CAPE ${m.initiation.capeMax} J/kg${m.initiation.cinNow != null ? ` · CIN ${m.initiation.cinNow}${m.initiation.cinMin3h != null && m.initiation.cinMin3h !== m.initiation.cinNow ? `→${m.initiation.cinMin3h}` : ''} J/kg` : ''}${m.initiation.liMin != null ? ` · LI ${m.initiation.liMin}` : ''} · lapse ${m.initiation.lapse} (Γm ${m.initiation.gammaM}) °C/km · LCL ${m.initiation.lclMin} m · T−Td ${m.initiation.spread}°C</dd>` : '';
       prov = `<details class="nc-data">
         <summary>Data used · ${sumParts.join(' · ')}</summary>
@@ -369,6 +371,7 @@ export function createNowcast(X) {
           <dt>Lightning</dt><dd>${fmt(m.strikesWindow[0])}–${fmt(m.strikesWindow[1])} (${m.strikesCount15m.toLocaleString('en-GB')} live) · bias check ${fmt(m.strikesTrustWindow[0])}–${fmt(m.strikesTrustWindow[1])} · ${esc(m.strikesSource)}</dd>
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
+          ${alignRow}
           ${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>

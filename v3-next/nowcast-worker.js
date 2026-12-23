@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=25';
-import { severe, soundings } from './nowcast-severe.js?v=25';
-import { flashes } from './nowcast-sat.js?v=25';
+import * as N from './nowcast-core.js?v=26';
+import { severe, soundings } from './nowcast-severe.js?v=26';
+import { flashes } from './nowcast-sat.js?v=26';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -79,6 +79,8 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   const D = { G, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
   const [h] = await Promise.all([hourcast(region, G, T, base), ...rf.map(async ms => { const z = await frame(region, 1, ms, live); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
   const b0Init = (T - t0) / 300, S = N.state(D, b0Init);
+  D.align = N.alignHourcast(D, S);
+  const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
   let env = null, init = null;
   if (hot.points.length) {
@@ -125,7 +127,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f, env)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
   const check = N.selfCheck(D, b0, w), at = (s) => { const i = s / 30, a = hw[Math.floor(i)], b = hw[Math.ceil(i)], f = i % 1; return a.map((x, j) => x * (1 - f) + b[j] * f); };
-  const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAt(D, T + s * 60 + 1800, T); if (!u || !h) return null; const pNow = N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)); const pRef = N.refineHourMap(G, pNow, h, F.slice(i, i + 4), s, env, S, check); return Uint8Array.from(N.upsample(pRef, G, G2), x => Math.round(250 * x)); });
+  const RR = N.hourRadar(D, S), hourly = N.STARTS.map((s, i) => { const u = N.unionOf(G, out, i), h = N.hcAligned(D, T + s * 60 + 1800, T); if (!u || !h) return null; const pNow = N.hourMap(G, N.hourInputs(G, u, h, RR, S, s), check, at(s)); const pRef = N.refineHourMap(G, pNow, h, F.slice(i, i + 4), s, env, S, check); return Uint8Array.from(N.upsample(pRef, G, G2), x => Math.round(250 * x)); });
   tm.base = Math.round(performance.now() - c); c = performance.now(); const sure = F.map((f, i) => f && N.certainty(f, G, LE[i])), soft = out.map((p, i) => { if (!p) return null; const w = G.blur(p, 5 + LE[i] / 18), o = new Float32Array(G.n); for (let k = 0; k < G.n; k++) { const m = 0.35 + 0.65 * Math.min(1, sure[i][k] * 1.4); o[k] = m * p[k] + (1 - m) * w[k]; } return o; }),
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(N.hcStep(D, T + L * 60 - 450, T)?.g)), hcHour = N.STARTS.map(s => show(N.hcStep(D, T + s * 60 + 1799, T)?.g));
@@ -140,10 +142,11 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
     strikesTrustWindow: [T - 7200, T], strikesSource: [...strikeSrcs].join(' + ') || 'UKWX',
     hourcast: { src: h.src, note: h.note, id: h.id || null, issued: h.issued || null, manual: !!h.manual, windows: h.hc.length },
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
+    align: alignInfo,
     initiation: init,
     soundings: { air: null, asked: null },
   };
-  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
+  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
   flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
