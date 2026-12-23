@@ -28,12 +28,13 @@ export async function sample(D, log, pn = 1 / 40, pp = 0.5) {
   for (const l of out) for (const q of l) { q.x = Float32Array.from(q.x); q.y = Uint8Array.from(q.y); q.w = Float32Array.from(q.w); }
   return { key: D.cfg.key, grp: D.cfg.grp || D.cfg.key, out, clim };
 }
-export const RIDGE = { v: 3000 };
+// how strongly each input is held back: near = strikes upstream; none = [Hourcast, distance and past lightning], [radar inputs]
+export const RIDGE = { near: 3000, none: 3000, radar: 3000 }; const RAD = new Set([2, 3, 4, 7, 8, 9, 10]), rv = (rule, u) => rule ? (RAD.has(u) ? RIDGE.radar : RIDGE.none) : RIDGE.near;
 export function fit(sets, li, rule, use, dayW = true) {   // weighted ridge logistic; use: which inputs may enter. Days count equally in lightning area.
   const m = use.length, w = new Float64Array(m); w[0] = -2; const pos = sets.map(s => { const q = s.out[li][rule]; let a = 0; for (let i = 0; i < q.y.length; i++) if (q.y[i]) a += q.w[i]; return a; }), mean = pos.reduce((a, b) => a + b, 0) / sets.length;
   for (let it = 0; it < 30; it++) { const g = new Float64Array(m), A = Array.from({ length: m }, () => new Float64Array(m)); let tot = 0;
     sets.forEach((s, si) => { const q = s.out[li][rule], c = dayW ? Math.sqrt(mean / Math.max(pos[si], mean / 20)) : 1; for (let i = 0; i < q.y.length; i++) { const o = i * N.NF; let z = 0; for (let j = 0; j < m; j++) z += w[j] * q.x[o + use[j]]; const p = N.sg(z), v = q.w[i] * c, r = v * (q.y[i] - p), h = v * p * (1 - p); tot += v; for (let j = 0; j < m; j++) { const a = q.x[o + use[j]]; g[j] += r * a; for (let l = 0; l <= j; l++) A[j][l] += h * a * q.x[o + use[l]]; } } });
-    for (let j = 0; j < m; j++) { for (let l = 0; l < j; l++) A[l][j] = A[j][l]; if (j) { g[j] -= RIDGE.v * w[j]; A[j][j] += RIDGE.v; } A[j][j] += 1e-6; }
+    for (let j = 0; j < m; j++) { for (let l = 0; l < j; l++) A[l][j] = A[j][l]; if (j) { const v = rv(rule, use[j]); g[j] -= v * w[j]; A[j][j] += v; } A[j][j] += 1e-6; }
     const M = A.map((r, i) => [...r, g[i]]); for (let i = 0; i < m; i++) { const pv = M[i][i]; for (let j = i; j <= m; j++) M[i][j] /= pv; for (let r = 0; r < m; r++) if (r !== i) { const f = M[r][i]; for (let j = i; j <= m; j++) M[r][j] -= f * M[i][j]; } }
     let mx = 0; for (let j = 0; j < m; j++) mx = Math.max(mx, Math.abs(M[j][m])); const sc = mx > 1.5 ? 1.5 / mx : 1; for (let j = 0; j < m; j++) w[j] += sc * M[j][m]; if (mx < 1e-4) break; }
   const full = new Array(N.NF).fill(0); use.forEach((u, j) => full[u] = +w[j].toFixed(4)); return full; }
@@ -98,3 +99,10 @@ export async function loadDaily(d, region = 'England', log) { const G = N.makeGr
 export async function alarms(D, W, log) { const G = D.G, o = {}; D.mot = null; for (const L of [15, 30, 60]) o[L] = [2, 5, 10, 20, 40].map(() => [0, 0]); let slots = 0, tot = 0;
   for (const b0 of issues(D, 6)) { const S = N.state(D, b0), quiet = G.dilate(G.dilate(G.dilate(N.footprint(G, D.bins, b0 - 12, b0)))); slots++; for (const L of [15, 30, 60]) { if (b0 + L / 5 > D.NB) continue; const p = N.predict(D, S, L, W); if (!p) continue; const y = N.footprint(G, D.bins, b0 + L / 5 - 3, b0 + L / 5); for (let k = 0; k < G.n; k++) if (!quiet[k]) [2, 5, 10, 20, 40].forEach((c, i) => { if (p[k] >= c / 100) { o[L][i][0]++; o[L][i][1] += y[k]; } }); } log?.('alarms ' + D.cfg.key); await nap(); }
   return { slots, km2: G.KM ** 2, o }; }
+
+// held-out check of one rule: log-loss skill, squared-error skill, said against happened
+export function check(S, li, rule, use, z2 = (z) => z) { const G = [...new Set(S.map(s => s.grp))]; let ll = 0, l0 = 0, bs = 0, b0 = 0; const rel = [1, 2, 5, 10, 20, 40].map(c => [c, 0, 0, 0]);
+  for (const g of G) { const w = fit(S.filter(s => s.grp !== g), li, rule, use); for (const s of S.filter(s => s.grp === g)) score(s, li, rule, w, z2, (y, p, c, W) => { ll -= W * (y ? Math.log(p) : Math.log(1 - p)); l0 -= W * (y ? Math.log(c) : Math.log(1 - c)); bs += W * (p - y) ** 2; b0 += W * (c - y) ** 2; for (let j = rel.length - 1; j >= 0; j--) if (p * 100 >= rel[j][0]) { rel[j][1] += W; rel[j][2] += W * p; rel[j][3] += W * y; break; } }); }
+  return { ll: +(1 - ll / l0).toFixed(4), bs: +(1 - bs / b0).toFixed(4), rel: rel.map(r => r[1] ? `${r[0]}%: ${Math.round(r[1])} said ${(100 * r[2] / r[1]).toFixed(1)} was ${(100 * r[3] / r[1]).toFixed(1)}` : '') }; }
+export function score(s, li, rule, w, z2, f) { const q = s.out[li][rule]; let o = 0, m = 0; for (let i = 0; i < q.y.length; i++) { o += q.w[i] * q.y[i]; m += q.w[i]; } const c = Math.min(.999, Math.max(1e-6, o / m)); for (let i = 0; i < q.y.length; i++) { let z = 0; for (let j = 0; j < N.NF; j++) z += w[j] * q.x[i * N.NF + j]; f(q.y[i], Math.min(.9999, Math.max(1e-6, N.sg(z2(z)))), c, q.w[i]); } }
+export const damp = (z, a = -2.94, m = 0.5) => z < a ? z : a + m * (z - a);
