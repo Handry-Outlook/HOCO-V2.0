@@ -7,16 +7,17 @@ export const REGIONS = {
 };
 export const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
 export const NF = 8;   // inputs: strikes upstream -> [1, live, Hourcast, core, growth, trend, rate, past]; none -> [1, Hourcast, core, wet, growth, far, past, core x Hourcast]
-const DLON = 0.075, R2D = 180 / Math.PI, STEP = DLON / R2D, RAD = 10;
+const BASE = 0.075, R2D = 180 / Math.PI, RAD = 10;
 const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat / R2D / 2)), latOf = (y) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * R2D;
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, pad = (n) => String(n).padStart(2, '0');
 export const lgt = (p) => { p = clip(p, 0.0009, 0.9933); return Math.log(p / (1 - p)); }, sg = (x) => 1 / (1 + Math.exp(-x));
 
-export function makeGrid(region) {
-  const R = REGIONS[region], { W, E, S, N } = R, yN = my(N), NC = Math.ceil((E - W) / DLON), NR = Math.ceil((yN - my(S)) / STEP), n = NC * NR;
+export function makeGrid(region, fine = 1) {   // fine: 1 = ~5 km cells, 2 = ~2.5 km
+  const DLON = BASE / fine, STEP = DLON / R2D;
+  const R = REGIONS[region], { W, E, S, N } = R, yN = my(N), NC = fine * Math.ceil((E - W) / BASE), NR = fine * Math.ceil((yN - my(S)) / (BASE / R2D)), n = NC * NR;
   const mid = (S + N) / 2, KM = DLON * 111.32 * Math.cos(mid / R2D), DISK = [], q = Math.ceil(RAD / KM);
   for (let i = -q; i <= q; i++) for (let j = -q; j <= q; j++) if (Math.hypot(i, j) * KM <= RAD + 0.01) DISK.push([i, j]);
-  const G = { region, R, W, yN, NC, NR, n, KM, north: latOf(yN), south: latOf(yN - NR * STEP), east: W + NC * DLON };
+  const G = { region, R, W, yN, DLON, STEP, fine, NC, NR, n, KM, north: latOf(yN), south: latOf(yN - NR * STEP), east: W + NC * DLON };
   G.cell = (lat, lon) => { const c = Math.floor((lon - W) / DLON), r = Math.floor((yN - my(lat)) / STEP); return c < 0 || c >= NC || r < 0 || r >= NR ? -1 : r * NC + c; };
   G.lat = (r) => latOf(yN - (r + 0.5) * STEP); G.lon = (c) => W + (c + 0.5) * DLON;
   G.dilate = (src) => { const o = new Float32Array(n);
@@ -42,9 +43,9 @@ export async function radarFrame(G, ms, live = false) {
     const u = `https://rdr.windy.com/radar2/${live ? '' : 'archive/'}composite/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}/${Z}/${x}/${y}/reflectivity.webp?multichannel=true`;
     let b; try { const r = await fetch(u); if (!r.ok) return; b = await createImageBitmap(await r.blob()); } catch (e) { return; }
     const N = b.width, cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); b.close?.(); const p = g.getImageData(0, 0, N, N).data; got++;
-    for (let j = 0; j < N; j++) { const r = Math.floor((G.yN - Math.PI * (1 - 2 * (y + (j + 0.5) / N) / T2)) / STEP); if (r < 0 || r >= G.NR) continue;
+    for (let j = 0; j < N; j++) { const r = Math.floor((G.yN - Math.PI * (1 - 2 * (y + (j + 0.5) / N) / T2)) / G.STEP); if (r < 0 || r >= G.NR) continue;
       for (let i = 0; i < N; i++) { const q = (j * N + i) * 4; if (p[q + 3] < 2 || (p[q + 2] > 200 && p[q] < 8 && p[q + 1] < 8)) continue; const z = (p[q] + p[q + 1]) / 2 * 56 / 94; if (z < 12) continue;
-        const c = Math.floor(((x + (i + 0.5) / N) / T2 * 360 - 180 - G.W) / DLON); if (c < 0 || c >= G.NC) continue; const k = r * G.NC + c; if (out[k] < z) out[k] = Math.round(z); } } })());
+        const c = Math.floor(((x + (i + 0.5) / N) / T2 * 360 - 180 - G.W) / G.DLON); if (c < 0 || c >= G.NC) continue; const k = r * G.NC + c; if (out[k] < z) out[k] = Math.round(z); } } })());
   await Promise.all(jobs); return got ? out : null;
 }
 
@@ -85,14 +86,14 @@ function trust(D, b0) {   // lightning seen in the last 2 hours against what Hou
   const { G } = D; D.slot ??= new Map(); let so = 0, se = 0, m = 0;
   for (let b = b0 - 21; b <= b0; b += 3) { if (b < 3) continue; if (!D.slot.has(b)) { const h = hcAt(D, D.t0 + b * 300 - 450, D.t0 + b * 300 - 900); let v = null; if (h) { const o = footprint(G, D.bins, b - 3, b); v = [0, 0]; for (let k = 0; k < G.n; k++) { v[0] += o[k]; v[1] += h[k] * HC_K; } } D.slot.set(b, v); } const v = D.slot.get(b); if (v) { so += v[0]; se += v[1]; m++; } }
   return m ? clip((so / m / G.n + 0.02) / (se / m / G.n + 0.02), 0.25, 2) : 1; }
-export function state(D, b0) {   // everything known at issue time
+export function state(D, b0, given) {   // given: motion worked out on the 5 km grid   // everything known at issue time
   const { G } = D, n = G.n, T = D.t0 + b0 * 300, fr = (m) => D.radar.get((T - (RLAG + m) * 60) * 1000) || null, z0 = fr(0), z1 = fr(15), z2 = fr(30);
   const pat = (z, a) => { const o = new Float32Array(n); if (z) for (let k = 0; k < n; k++) o[k] = clip((z[k] - 18) / 30, 0, 1); const s = G.blur(counts(G, D.bins, a - 3, a), 4); for (let k = 0; k < n; k++) if (s[k]) o[k] = Math.min(1.5, o[k] + 0.4 * Math.log1p(4 * s[k])); return G.blur(o, 3); };
-  const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = motion(G, pat(z0, b0 - 2), pat(z0 ? z2 : null, b0 - 8), lastOk); D.mot = mot; D.motB = b0;
+  const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = given || motion(G, pat(z0, b0 - 2), pat(z0 ? z2 : null, b0 - 8), lastOk); D.mot = mot; D.motB = b0;
   const live = footprint(G, D.bins, b0 - 3, b0), c0 = G.blur(counts(G, D.bins, b0 - 3, b0), 8), c1 = carry(G, G.blur(counts(G, D.bins, b0 - 6, b0 - 3), 8), mot, 15), core = new Float32Array(n), wet = new Float32Array(n), grow = new Float32Array(n), trend = new Float32Array(n), rate = new Float32Array(n);
   if (z0) { const q = z1 && carry(G, G.dilate(z1), mot, 15), q2 = z2 && carry(G, G.dilate(z2), mot, 30);
     for (let k = 0; k < n; k++) { const z = z0[k]; if (z >= 40) core[k] = clip((z - 40) / 10, 0, 1); if (z >= 20) wet[k] = clip((z - 20) / 12, 0, 1); if (z >= 30 && (q || q2)) { const p = Math.max(q ? q[k] : 0, q2 ? q2[k] : 0); grow[k] = clip((z - Math.max(p, 15)) / 12, 0, 1); } } }
-  for (let k = 0; k < n; k++) { rate[k] = Math.log1p(8 * c0[k]); trend[k] = c0[k] + c1[k] > 0.004 ? clip(Math.log((c0[k] + 0.03) / (c1[k] + 0.03)), -2, 2) : 0; }
+  for (let k = 0; k < n; k++) { const s2 = G.fine * G.fine; rate[k] = Math.log1p(8 * c0[k] * s2); trend[k] = (c0[k] + c1[k]) * s2 > 0.004 ? clip(Math.log((c0[k] * s2 + 0.03) / (c1[k] * s2 + 0.03)), -2, 2) : 0; }
   const past = new Float32Array(n); for (const [a, b, w] of [[6, 3, 1], [9, 6, 0.7], [12, 9, 0.45]]) { const f = carry(G, footprint(G, D.bins, b0 - a, b0 - b), mot, a * 5 - 7.5 - 7.5); for (let k = 0; k < n; k++) past[k] = Math.max(past[k], w * f[k]); }
   return { T, b0, mot, z0, past, live, core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), trend, rate, far: G.blur(live, 35), trust: trust(D, b0), speed: Math.hypot(...mot.g) * G.KM / 15 };
 }
@@ -105,3 +106,7 @@ export function row(F, S, k, x) {   // fills x, returns which rule applies: true
   x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k] * sup; x[5] = Math.log1p(20 * F.far[k]); x[6] = F.past[k]; x[7] = F.core[k] * sup; return false; }
 const dot = (w, x) => { let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; return s; };
 export function predict(D, S, L, W) { const F = fields(D, S, L); if (!F) return null; const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L]; for (let k = 0; k < G.n; k++) P[k] = row(F, S, k, x) ? sg(dot(w.near, x)) : sg(dot(w.none, x)); return P; }
+
+export function refine(m, G, G2) {   // the 5 km motion on the finer grid
+  const f = G2.fine, u = new Float32Array(G2.n), v = new Float32Array(G2.n); for (let k = 0; k < G2.n; k++) { const q = (((k / G2.NC) | 0) / f | 0) * G.NC + ((k % G2.NC) / f | 0); u[k] = m.u[q] * f; v[k] = m.v[q] * f; } return { g: m.g.map(x => x * f), u, v }; }
+export function upsample(P, G, G2) { const f = G2.fine, o = new Float32Array(G2.n), { NC, NR } = G; for (let k = 0; k < G2.n; k++) { const y = clip((((k / G2.NC) | 0) + 0.5) / f - 0.5, 0, NR - 1), x = clip((k % G2.NC + 0.5) / f - 0.5, 0, NC - 1), r = Math.min(NR - 2, y | 0), c = Math.min(NC - 2, x | 0), a = y - r, b = x - c, q = r * NC + c; o[k] = (P[q] * (1 - b) + P[q + 1] * b) * (1 - a) + (P[q + NC] * (1 - b) + P[q + NC + 1] * b) * a; } return o; }
