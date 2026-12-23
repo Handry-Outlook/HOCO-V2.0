@@ -51,18 +51,21 @@ export async function radarFrame(G, ms, live = false) {
 }
 
 // ---- motion: where the pattern (radar and strikes together) was 30 minutes earlier. Cells per 15 minutes, smooth over the map.
-const TILE = 16, MAXS = 11; export const MOT = { pen: 0.001, sub: true, old: 0.5, turn: 0, fast: 1 };
+const TILE = 16, MAXS = 11; export const MOT = { pen: 0.001, sub: true, old: 0.5, turn: 0, fast: 1, cc: 40, lo: 4, half: 10 };
 export function motion(G, pairs, last) {   // pairs of [now, 30 minutes before]; a second, older pair steadies it
   const { NC, NR, n } = G, tr = Math.ceil(NR / TILE), tc = Math.ceil(NC / TILE), S = 2 * MAXS + 1, sc = Array.from({ length: tr * tc }, () => new Float64Array(S * S)), w = new Float64Array(tr * tc);
-  for (const [A, B, pw] of pairs) for (let k = 0; k < n; k++) { const v = A[k] * pw, v0 = A[k]; if (v0 < 0.05) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t]; w[t] += v;
+  // Only what stands out from its surroundings is followed (storm cores, not wide steady rain, which matches itself anywhere).
+  if (MOT.cc) for (const [A0, B0, pw] of pairs) { const hp = (F) => { const m = G.blur(F, MOT.cc), o = new Float32Array(n); for (let k = 0; k < n; k++) o[k] = F[k] - m[k]; return o; }, A = hp(A0), B = hp(B0); for (let k = 0; k < n; k++) { const v = A[k]; if (Math.abs(v) < 0.04) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t], vp = v * pw; w[t] += v * vp;
+    for (let dy = -MAXS; dy <= MAXS; dy++) { const y = r - dy; if (y < 0 || y >= NR) continue; const q = y * NC + c, h = (dy + MAXS) * S + MAXS; for (let dx = Math.max(-MAXS, c - NC + 1), e = Math.min(MAXS, c); dx <= e; dx++) s[h + dx] += vp * B[q - dx]; } } }
+  else for (const [A, B, pw] of pairs) for (let k = 0; k < n; k++) { const v = A[k] * pw, v0 = A[k]; if (v0 < 0.05) continue; const r = (k / NC) | 0, c = k % NC, t = ((r / TILE) | 0) * tc + ((c / TILE) | 0), s = sc[t]; w[t] += v;
     for (let dy = -MAXS; dy <= MAXS; dy++) { const y = r - dy; if (y < 0 || y >= NR) continue; for (let dx = -MAXS; dx <= MAXS; dx++) { const x = c - dx; if (x >= 0 && x < NC) { const d = v0 - B[y * NC + x]; s[(dy + MAXS) * S + dx + MAXS] += v * (1 - Math.min(1, Math.abs(d) * 1.2)); } } } }
   // best match, then its true peak between cells: whole cells alone only allow speeds in steps of 10 km/h
-  const pen = MOT.pen, best = (s, tot) => { let m = -1, q = 0; const f = (i) => { const dy = ((i / S) | 0) - MAXS, dx = i % S - MAXS; return s[i] / (1 + pen * (dx * dx + dy * dy)); }; for (let i = 0; i < S * S; i++) { const v = f(i); if (v > m) { m = v; q = i; } } if (!(m > 0.15 * tot)) return null; let x = q % S, y = (q / S) | 0;
+  const pen = MOT.pen, best = (s, tot) => { let m = -1, q = 0; const f = (i) => { const dy = ((i / S) | 0) - MAXS, dx = i % S - MAXS; return s[i] / (1 + pen * (dx * dx + dy * dy)); }; for (let i = 0; i < S * S; i++) { const v = f(i); if (v > m) { m = v; q = i; } } if (!(m > (MOT.cc ? 0.2 : 0.15) * tot)) return null; let x = q % S, y = (q / S) | 0;
     const pk = (a, b, c) => { const d = a - 2 * b + c; return d < 0 ? clip((a - c) / 2 / d, -0.5, 0.5) : 0; }; if (MOT.sub && x > 0 && x < S - 1 && y > 0 && y < S - 1) { const dx = pk(f(q - 1), m, f(q + 1)), dy = pk(f(q - S), m, f(q + S)); x += dx; y += dy; } return [(x - MAXS) / 2, (y - MAXS) / 2]; };
   const add = (L) => { const o = new Float64Array(S * S); for (const t of L) for (let i = 0; i < S * S; i++) o[i] += sc[t][i]; return o; }, all = [...w.keys()], W0 = w.reduce((a, b) => a + b, 0);
   const g = (W0 > 5 && best(add(all), W0)) || last?.raw || last?.g || [0, 0], U = new Float64Array(tr * tc), V = new Float64Array(tr * tc);
   for (let r = 0; r < tr; r++) for (let c = 0; c < tc; c++) { const L = []; let wt = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (r + i >= 0 && r + i < tr && c + j >= 0 && c + j < tc) { L.push((r + i) * tc + c + j); wt += w[L.at(-1)]; }
-    const m = wt > 12 ? best(add(L), wt) : null, a = m ? wt / (wt + 25) : 0; U[r * tc + c] = (m ? m[0] : 0) * a + g[0] * (1 - a); V[r * tc + c] = (m ? m[1] : 0) * a + g[1] * (1 - a); }
+    const m = wt > (MOT.cc ? MOT.lo : 12) ? best(add(L), wt) : null, a = m ? wt / (wt + (MOT.cc ? MOT.half : 25)) : 0; U[r * tc + c] = (m ? m[0] : 0) * a + g[0] * (1 - a); V[r * tc + c] = (m ? m[1] : 0) * a + g[1] * (1 - a); }
   const u = new Float32Array(n), v = new Float32Array(n);
   for (let k = 0; k < n; k++) { const y = clip((((k / NC) | 0) + 0.5) / TILE - 0.5, 0, tr - 1), x = clip((k % NC + 0.5) / TILE - 0.5, 0, tc - 1), r = Math.min(tr - 2, y | 0), c = Math.min(tc - 2, x | 0), a = y - r, b = x - c, f = (Q) => (Q[r * tc + c] * (1 - b) + Q[r * tc + c + 1] * b) * (1 - a) + (Q[(r + 1) * tc + c] * (1 - b) + Q[(r + 1) * tc + c + 1] * b) * a; u[k] = f(U); v[k] = f(V); }
   // organised storms tend to track to the right of, and a little faster than, the echoes themselves
