@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=30">
+<link rel="stylesheet" href="styles.css?v=31">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -75,6 +75,7 @@
     <div class="aicmp hidden" data-aicmp></div>
     <div class="mo-disc hidden" id="moDisc"></div>
     <div class="meta"><span><small>Valid</small> <strong id="sumValid">–</strong></span><span><small>Issued</small> <strong id="sumIssued">–</strong></span></div>
+    <div class="nowinfo" id="nowInfo"></div>
     <div class="timing-details"><p id="timingMethod" hidden></p><a id="timingSource" hidden>Source full-day run</a></div>
     <div class="muted legend-cap">Colours show the chance of lightning within 20 km<span class="hc-cap"> in this hour · <i class="hc-low"></i> palest shade: 1–5%</span></div>
     <div class="actions"><button class="btn" id="shareBtn">Share</button><button class="btn" data-export aria-haspopup="menu">Export</button><button class="btn" id="verifyBtn" aria-haspopup="dialog" title="Verify this forecast against observed lightning" disabled>Verify</button></div>
@@ -103,6 +104,21 @@
     <input type="range" id="timingSlider" min="0" max="0" step="1" value="0" list="timingTicks">
     <datalist id="timingTicks"></datalist>
     <output id="timingPreview" for="timingSlider"></output><span class="timing-spin" aria-hidden="true"></span>
+  </div>
+  <div class="nowrow" id="nowRow">
+    <button class="daytab" id="nowLive" aria-selected="true" title="From the latest radar and lightning"><span>Live</span></button>
+    <button class="btn icon sm" id="nowEarlier" aria-label="15 minutes earlier" title="15 minutes earlier"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <div class="slider"><label class="sr" for="nowStart">Start time</label><input type="range" id="nowStart" min="0" max="95" value="95" step="1"></div>
+    <button class="btn icon sm" id="nowLater" aria-label="15 minutes later" title="15 minutes later"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <div class="runlabel nowlabel"><strong id="nowTime">Live</strong><em id="nowNote">Live</em></div>
+  </div>
+  <div id="nowPeriods">
+    <label for="nowSlider">Forecast hour</label>
+    <button class="btn icon sm" id="nowPrev" aria-label="15 minutes earlier" title="Earlier (←)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="btn icon sm" id="nowPlay" aria-pressed="false" aria-label="Play the next 3 hours" title="Play / pause"><svg class="i-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><svg class="i-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+    <button class="btn icon sm" id="nowNext" aria-label="15 minutes later" title="Later (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <input type="range" id="nowSlider" min="0" max="24" step="1" value="0">
+    <output id="nowPreview" for="nowSlider"></output><span class="timing-spin" aria-hidden="true"></span>
   </div>
   <button class="btn datebtn" id="dateBtn" aria-haspopup="dialog" aria-expanded="false" title="View a past date"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span id="dateLabel">Today</span></button>
   <div class="runrow">
@@ -182,6 +198,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=1";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -412,7 +429,6 @@ function applyTheme(first) {
   const t = effTheme(); document.documentElement.dataset.theme = t; $('themeBtn').innerHTML = t === 'dark' ? SUN : MOON;
   $('themeBtn').title = S.theme === 'auto' ? 'Theme: follows your device' : `Theme: ${S.theme}`;
   if (!first && map) map.setStyle(styleUrl());
-  if (!first && S.nowcast) loadNowcast();
 }
 function styleUrl() {
   const m = { classic: 'mapbox://styles/handry20191026/cmns2lucg001401s898cuaxjt', standard: 'mapbox://styles/mapbox/standard', satellite: 'mapbox://styles/mapbox/satellite-v9', 'satellite-streets': 'mapbox://styles/mapbox/satellite-streets-v12',
@@ -563,7 +579,7 @@ function addOutlines(label) {
       'line-dasharray': ['match', ['get', 'admin_level'], 0, ['literal', [1, 0]], ['literal', [3, 2]]] } }, label);
 }
 function setOutlines(on) { ['hoco-coast', 'hoco-borders'].forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); }
-map.on('style.load', () => { addLayers(); Extras.onStyle(); syncSpread(); });
+map.on('style.load', () => { addLayers(); Extras.onStyle(); syncSpread(); nowcast.restyle(); });
 map.on('load', () => { const src = map.getSource('hoco'); if (src && S.geo) src.setData(S.geo); });
 map.on('error', (e) => console.warn('[map]', e?.error?.message || e));
 window.__hocoMap = map;
@@ -642,9 +658,9 @@ function showProbe(props, point) {
     const parts = String(props.src).split(',').map(x => x.split(':')).filter(x => x.length === 2).map(([c, v]) => [(MODEL_NAMES && MODEL_NAMES[c]) || c, +v]).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (parts.length) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span>${parts.map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${Math.min(100, v)}%"></i></span><b>${v}%</b></div>`).join('')}</div>`;
   }
-  if (!S.timing && S.role === 'developer' && !props.src && !geoHasSrc()) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span><small>This run has no model details saved. They are only in runs made from Tue 17 Nov, 16:05 onwards.</small></div>`;
+  if (!S.timing && !S.nowcast && S.role === 'developer' && !props.src && !geoHasSrc()) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span><small>This run has no model details saved. They are only in runs made from Tue 17 Nov, 16:05 onwards.</small></div>`;
   probe.innerHTML = props.spread && spreadActive() ? spreadProbe(props.spread, near) :
-    `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${sevHtml}${pips}<small>Near ${near} · ${S.timing ? 'selected window' : 'whole period'}</small>${contrib}`;
+    `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${sevHtml}${pips}<small>Near ${near} · ${S.nowcast ? `this hour, ${$('nowPreview').textContent}` : S.timing ? 'selected window' : 'whole period'}</small>${contrib}`;
   probe.classList.remove('hidden');
   if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 160; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
 }
@@ -695,6 +711,7 @@ function buildDays() {
   }
 }
 function renderDays() {
+  if (S.nowcast) return;
   $('timingMode').hidden = !supportsTiming();
   const today = baseDay();
   $('dateLabel').textContent = S.archive ? today.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today';
@@ -752,6 +769,7 @@ function renderSummaryPeak(geo) {
 const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
   status(text) { $('timingStatus').textContent = text; $('timingPeriods').classList.toggle('loading', !!text); },
   display(geo, run, status = '') {
+    if (S.nowcast) return;
     $('probe').classList.add('hidden');
     S.current = run || null;
     const tok = ++loadToken;
@@ -780,7 +798,7 @@ const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
   }
 });
 function syncPeriodControls() {
-  document.body.classList.toggle('timing-active', S.timing);
+  document.body.classList.toggle('timing-active', S.timing || !!S.nowcast);
   $('timingMode').hidden = !supportsTiming();
   $('timingMode').setAttribute('aria-pressed', S.timing && !S.nowcast);
   $('nowcastMode').hidden = EMBED || !nowcastRegion(S.region); $('nowcastMode').setAttribute('aria-pressed', !!S.nowcast);
@@ -836,21 +854,9 @@ function setTiming(on) {
 }
 syncPeriodControls();
 $('timingMode').onclick = () => { closeNowcast(); setTiming(true); };
-// ---------- Nowcast (beta): its own page in a panel under the top bar, loaded only while the tab is open ----------
-// The map underneath keeps its state, so leaving the tab goes straight back to what was there.
-let nowFrame = null, nowAt = { t: null, area: null, run: null }, nowBack = null, nowWriting = false;
-{ const write = history.replaceState.bind(history); history.replaceState = (...a) => { if (S.nowcast && !nowWriting) { nowBack = a[2] ? String(new URL(a[2], location.href)) : nowBack; return; } return write(...a); }; }
-function nowcastUrl() {
-  const u = new URL(location.href); u.search = ''; u.searchParams.set('view', 'nowcast'); u.searchParams.set('region', S.region);
-  if (nowAt.area) u.searchParams.set('area', nowAt.area); if (nowAt.t) u.searchParams.set('t', nowAt.t); if (nowAt.t && nowAt.run) u.searchParams.set('run', nowAt.run);
-  nowWriting = true; history.replaceState(null, '', u); nowWriting = false;
-}
-function loadNowcast() {
-  nowFrame?.remove(); nowFrame = document.createElement('iframe'); nowFrame.className = 'nowframe'; nowFrame.title = 'Nowcast: chance of lightning in the next 3 hours'; nowFrame.allow = 'fullscreen';
-  nowFrame.src = 'nowcast.html?' + new URLSearchParams({ embed: 1, theme: effTheme(), region: nowAt.area || S.region, ...(nowAt.t ? { t: nowAt.t } : {}), ...(nowAt.run ? { run: nowAt.run } : {}) }); document.body.append(nowFrame); nowcastUrl();
-}
+// ---------- Nowcast (beta): the next 3 hours from live radar and lightning, on this same map (nowcast-mode.js) ----------
+const nowcast = createNowcast({ S, $, BANDS, bandLabel, setGeo, setNotice, renderSummaryPeak, measureDock, nearestPlace, map: () => map, extras: () => Extras, dark: () => mapIsDark() });
 // Every Hourcast hour that has started has a Nowcast to go with it: same hour, and that same run as its base.
-const ukLocal = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
 const hourPast = (run) => run?.validTo?.toMillis?.() <= Date.now();
 function syncTimingNow(run) {
   const b = $('timingNow'), on = !EMBED && S.timing && !!run?.validFrom && nowcastRegion(S.region) && run.validFrom.toMillis() <= Date.now(); b.classList.toggle('hidden', !on);
@@ -859,6 +865,7 @@ function syncTimingNow(run) {
 $('timingNow').onclick = () => openNowcast();
 function hourBase(list) { const f = list.find(r => r.validFrom && r.geojsonUrl); return f ? { id: f.sourceRunId, own: !!f.ownerId, region: f.region, issued: (f.createdAt?.toMillis?.() || 0) / 1000 || null,
   windows: list.map(r => ({ a: r.validFrom.toMillis() / 1000, b: r.validTo.toMillis() / 1000, u: r.geojsonUrl, sv: r.severity?.geojsonUrl || null })) } : null; }
+let nowWindow = null;
 async function openNowcast(at = {}) {
   if (S.nowcast || EMBED || !nowcastRegion(S.region)) return;
   let t = at.t || null, run = at.run || null, base = null;
@@ -868,25 +875,28 @@ async function openNowcast(at = {}) {
     if (hc.length && !hc.some(r => r.type === 'automated')) base = hourBase(await timing.windowsFor(hc[0]).catch(() => []));
     if (S.nowcast) return;
   }
-  nowBack = location.href; S.nowcast = true; window.hocoNowBase = base; nowAt = { t, area: at.area || null, run: run || (base && !base.own ? base.id : null) };
-  closePops(); timing.stopPlay(); document.body.classList.add('nowcast-on'); syncPeriodControls(); loadNowcast();
+  closePops(); ++loadToken; S.nowcast = true;
+  if (S.custom) { S.custom = null; document.body.classList.remove('custom'); }
+  if (S.timing) { timing.reset(); S.timing = false; S.product = fullDayProduct; S.timingBaseline = null; }
+  S.current = null; loadSeverityForRun(null, loadToken); setGeo({ type: 'FeatureCollection', features: [] }); clearAiCmp(); $('moDisc').classList.add('hidden'); $('shareBtn').disabled = false;
+  document.body.classList.add('nowcast-on'); syncPeriodControls(); syncSpread();
+  nowcast.open({ t, run: run || (base && !base.own ? base.id : null), base });
   $('nowcastMode').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+// Leaving it: the product chosen next opens on the same day, and Hourcast on the same hour.
 function closeNowcast() {
   if (!S.nowcast) return;
-  S.nowcast = false; nowFrame?.remove(); nowFrame = null; document.body.classList.remove('nowcast-on'); syncPeriodControls();
-  const u = new URL(nowBack || location.href); if (u.searchParams.get('view') === 'nowcast') u.searchParams.delete('view'); for (const k of ['t', 'area']) u.searchParams.delete(k); window.hocoNowBase = null;
-  if (S.timing) u.searchParams.set('view', 'timing'); history.replaceState(null, '', u); map?.resize();
+  const at = nowcast.at(), day = at.live || at.day === dateKey(new Date()) ? null : at.day; nowcast.close(); S.nowcast = false; document.body.classList.remove('nowcast-on'); $('dock').classList.remove('proc');
+  setNotice(null); setGeo({ type: 'FeatureCollection', features: [] }); initialWindow = nowWindow = at.live ? null : new Date(Math.floor(at.t / 3600) * 3600000).toISOString();
+  const u = new URL(location.href); for (const k of ['view', 't', 'run', 'window']) u.searchParams.delete(k); history.replaceState(null, '', u);
+  syncPeriodControls(); if ((S.archive?.date || null) !== day) setArchive(day);
 }
 $('nowcastMode').onclick = () => openNowcast();
-addEventListener('message', (e) => { if (e.origin !== location.origin || !nowFrame || e.source !== nowFrame.contentWindow || e.data?.hoco !== 'nowcast') return;
-  nowAt = { run: nowAt.run, t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.data.t || '') ? e.data.t : null, area: e.data.region === 'Ireland' ? 'Ireland' : null }; nowcastUrl(); });
-addEventListener('blur', () => { if (S.nowcast) closePops(); });   // a tap inside the panel closes any open menu
 function setNotice(text, back, kind) {
   document.querySelectorAll('[data-view]').forEach(v => { v.classList.toggle('hidden', !text); v.classList.toggle('arch', kind === 'arch'); if (text) { v.querySelector('[data-view-text]').textContent = text; v.querySelector('[data-view-back]').textContent = back; } });
   measureDock();
 }
-document.querySelectorAll('[data-view-back]').forEach(b => b.onclick = () => S.custom ? clearCustom() : (S.archive && (!S.byDay[S.day].length || S.idx[S.day] === S.byDay[S.day].length - 1)) ? setArchive(null) : setRun(S.byDay[S.day].length - 1));
+document.querySelectorAll('[data-view-back]').forEach(b => b.onclick = () => S.nowcast ? nowcast.live() : S.custom ? clearCustom() : (S.archive && (!S.byDay[S.day].length || S.idx[S.day] === S.byDay[S.day].length - 1)) ? setArchive(null) : setRun(S.byDay[S.day].length - 1));
 document.querySelectorAll('[data-plain]').forEach(p => {
   const more = document.createElement('button'); more.type = 'button'; more.className = 'plain-more hidden'; p.after(more);
   const sync = () => { const clamped = p.classList.contains('clamp'); more.textContent = clamped ? 'Show more' : 'Show less';
@@ -898,7 +908,7 @@ document.querySelectorAll('[data-plain]').forEach(p => {
 });
 // ---------- archive: view a past date ----------
 async function setArchive(key) {
-  if (key) closeNowcast();
+  if (S.nowcast) return nowcast.day(key);
   clearCustom();
   if (!key || key === dateKey(new Date())) { S.archive = null; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true]; buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(false); return; }
   const label = new Date(key + 'T12:00:00');
@@ -908,6 +918,7 @@ async function setArchive(key) {
   try {
     const snap = await getDocs(query(collection(db, 'hoco_requests'), where('createdAt', '>=', from), where('createdAt', '<=', to), orderBy('createdAt', 'desc'), limit(1200)));
     const runs = []; snap.forEach(d => runs.push({ id: d.id, ...d.data() }));
+    if (nowWindow) { initialWindow = nowWindow; nowWindow = null; }
     S.archive = { date: key, runs }; S.day = 0; S.idx = [null, null, null]; S.follow = [true, true, true];
     buildDays(); loadPeaks(); renderAll(); Extras.archiveMode?.(true);
   } catch (e) { console.error(e); toast('Could not load that date'); setNotice(null); }
@@ -920,7 +931,7 @@ const calendarProduct = () => S.timing ? 'timing' : S.product;
 const FIRST_DAY = '2025-06-01';
 function renderCal() {
   const pop = $('calPop'), m = calMonth, first = new Date(m.getFullYear(), m.getMonth(), 1), days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-  const off = (first.getDay() + 6) % 7, todayK = dateKey(new Date()), sel = S.archive?.date || todayK;
+  const off = (first.getDay() + 6) % 7, todayK = dateKey(new Date()), sel = (S.nowcast ? nowcast.at().day : S.archive?.date) || todayK;
   let cells = ''; for (let i = 0; i < off; i++) cells += '<span></span>';
   for (let d = 1; d <= days; d++) { const k = dateKey(new Date(m.getFullYear(), m.getMonth(), d)), fut = k > todayK, old = k < FIRST_DAY;
     const pk = peakCache[`${S.region}|${calendarProduct()}|${k}`], b = pk != null && pk >= 30 ? bandFor(pk) : null;
@@ -929,7 +940,7 @@ function renderCal() {
     <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="dow">${x}</span>`).join('')}${cells}</div>
     <div class="cal-key">${isManual() ? '<span><i style="background:#ff7a21"></i>Manual outlook (top category)</span>' : `<span><i></i>Runs saved</span><span><i style="background:#e0182d"></i>Storm day (peak 30%+)</span>${manualRegion(S.region) ? '<span><i class="ring"></i>Manual outlook</span>' : ''}`}</div>
     ${manualRegion(S.region) ? '<a class="cal-more" href="archive.html?product=manual">All manual outlooks, with posters →</a>' : ''}
-    ${S.archive ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
+    ${S.archive || (S.nowcast && !nowcast.at().live) ? '<button class="btn" id="calToday" style="width:100%;margin-top:10px">Back to today</button>' : ''}`;
   $('calPrev').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); renderCal(); };
   $('calNext').onclick = (e) => { e.stopPropagation(); calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); renderCal(); };
   $('calToday') && ($('calToday').onclick = () => { pop.classList.add('hidden'); setArchive(null); });
@@ -986,7 +997,7 @@ function renderCalDots() {
     if (!i) return;
     if (pk === -1) { i.style.display = 'none'; return; } const bd = pk != null && pk >= 30 ? bandFor(pk) : null; i.className = bd ? 'storm' : ''; i.style.background = bd ? bd.fill : ''; });
 }
-$('dateBtn').onclick = (e) => { e.stopPropagation(); if (manualRegion(S.region)) manual.loadList(); calMonth = new Date((S.archive?.date || dateKey(new Date())) + 'T00:00:00'); calMonth.setDate(1); renderCal(); openPop($('calPop'), $('dateBtn'));
+$('dateBtn').onclick = (e) => { e.stopPropagation(); if (manualRegion(S.region)) manual.loadList(); calMonth = new Date(((S.nowcast ? nowcast.at().day : S.archive?.date) || dateKey(new Date())) + 'T00:00:00'); calMonth.setDate(1); renderCal(); openPop($('calPop'), $('dateBtn'));
   const p = $('calPop'), r = $('dateBtn').getBoundingClientRect(); p.style.top = ''; p.style.bottom = (innerHeight - r.top + 8) + 'px'; p.style.left = Math.max(10, Math.min(r.left, innerWidth - 310)) + 'px'; };
 // ---------- all runs for the day: each run's peak and change ----------
 $('allRunsBtn').onclick = async (e) => {
@@ -1091,7 +1102,7 @@ function runAt(t) {
 }
 // draw another forecast underneath the radar timeline without changing the selected run (null puts the selected run back)
 function showObsGeo(g) {
-  if (S.timing) return;
+  if (S.timing || S.nowcast) return;
   S.obsGeo = g || null; const use = g || S.geo, src = map.getSource('hoco'); if (!use) return;
   if (src) src.setData(use); if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(use));
 }
@@ -1206,7 +1217,7 @@ async function showCustom(run) {
 function clearCustom() { if (!S.custom) return; S.custom = null; document.body.classList.remove('custom'); loadToken++; renderAll(); }
 
 async function renderAll() {
-  if (S.custom || resolvingSharedRun) return;
+  if (S.custom || S.nowcast || resolvingSharedRun) return;
   renderDays();
   const runs = S.byDay[S.day], n = runs.length;
   $('moDisc').classList.add('hidden'); if (!isManual() && $('sumPeak').className) { $('sumPeak').className = ''; $('sumPeak').textContent = '–'; }
@@ -1288,7 +1299,8 @@ function setRun(i) { if (S.custom) clearCustom(); const n = S.byDay[S.day].lengt
 $('runSlider').oninput = (e) => setRun(+e.target.value);
 $('prevRun').onclick = () => setRun(S.idx[S.day] - 1);
 $('nextRun').onclick = () => setRun(S.idx[S.day] + 1);
-addEventListener('keydown', (e) => { if (S.nowcast || e.target.closest('input,textarea,select')) return;
+addEventListener('keydown', (e) => { if (e.target.closest('input,textarea,select')) return;
+  if (S.nowcast) { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') nowcast.step(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = e.key === 'ArrowLeft' ? -1 : 1; if (S.timing && !S.custom) timing.step(d); else setRun(S.idx[S.day] + d); }
   else if (['1', '2', '3'].includes(e.key)) { S.day = +e.key - 1; renderAll(); } else if (e.key.toLowerCase() === 't') setProduct(S.product === 'ai' ? 'traditional' : 'ai'); });
 
@@ -1395,7 +1407,7 @@ if (LITE) {
 }
 for (const [id, p] of [['typeTrad', 'traditional'], ['typeAi', 'ai'], ['typeManual', 'manual']]) $(id).onclick = () => { closeNowcast(); setProduct(p); };
 syncPeriodControls();
-if (params.get('view') === 'nowcast') openNowcast({ t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('t') || '') ? params.get('t') : null, area: params.get('area') === 'Ireland' && S.region === 'England' ? 'Ireland' : null, run: /^[\w-]{4,120}$/.test(nowRun || '') ? nowRun : null });
+if (params.get('view') === 'nowcast') openNowcast({ t: /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(params.get('t') || '') ? params.get('t') : null, run: /^[\w-]{4,120}$/.test(nowRun || '') ? nowRun : null });
 function closePops() {
   document.querySelectorAll('.pop').forEach(p => p.classList.add('hidden'));
   document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -1431,7 +1443,7 @@ function setRegion(id) {
   if (!manualRegion(id) && S.product === 'manual') S.product = fullDayProduct = (localStorage.getItem('hocoAutoProduct') === 'ai' && !traditionalOnlyRegion(id) ? 'ai' : 'traditional');
   if (manualRegion(id)) manual.watch();
   if (!hourcastRegion(id)) S.timing = false;
-  if (S.nowcast) { if (nowcastRegion(id)) { nowAt.area = nowAt.run = null; window.hocoNowBase = null; loadNowcast(); } else closeNowcast(); }
+  if (S.nowcast && !nowcastRegion(id)) closeNowcast();
   S.idx = [null, null, null];
   S.follow = [true, true, true];
   $('regionName').textContent = id;
@@ -1441,6 +1453,7 @@ function setRegion(id) {
   syncRegionBoxes();
   syncPeriodControls();
   fitRegion();
+  if (S.nowcast) { buildDays(); nowcast.region(); return; }
   if (S.archive?.sharedId) { setArchive(S.archive.date); return; }
   buildDays();
   loadPeaks();
@@ -1481,7 +1494,7 @@ $('accountBtn').onclick = (e) => { e.stopPropagation();
 async function share() {
   const url = location.href, mo = S.current?.type === 'outlook' ? S.current : null, mc = mo && MANUAL_CATS[mo.manual.maxRank];
   const text = mo ? `Manual HOCO thunderstorm outlook · ${mc ? mc.title + ' · ' : ''}${dayDate(new Date(mo.manual.day + 'T12:00:00'))} · v${mo.manual.version}`
-    : `${S.timing ? 'Hourcast' : 'HOCO thunderstorm outlook'} · ${S.region} · Day ${S.day}${S.current?.windowValidity ? ' · ' + S.current.windowValidity : ''}`;
+    : S.nowcast ? `HOCO Nowcast · ${S.region} · from ${$('nowTime').textContent}` : `${S.timing ? 'Hourcast' : 'HOCO thunderstorm outlook'} · ${S.region} · Day ${S.day}${S.current?.windowValidity ? ' · ' + S.current.windowValidity : ''}`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'HOCO', text, url }); } catch (e) { } }
   else { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } }
 }
@@ -1646,7 +1659,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     Tools.signedOut(); S.role = 'guest'; $('accountBtn').textContent = '?';
     let g = false; try { g = sessionStorage.getItem('hocoGuest') === '1'; } catch (e) { }
-    if (g || S.guest || S.timing) { enterGuest(); return; }
+    if (g || S.guest || S.timing || S.nowcast) { enterGuest(); return; }
     $('welcome').classList.remove('hidden'); Extras.syncCookieBar?.(); $('skel').classList.add('hidden'); $('dock').classList.add('hidden'); $('summary').classList.add('hidden'); return; }
   S.guest = false; try { sessionStorage.removeItem('hocoGuest'); } catch (e) { } document.body.classList.remove('guest'); document.querySelectorAll('[data-guest]').forEach(e => e.classList.add('hidden'));
   $('welcome').classList.add('hidden'); Extras.syncCookieBar?.(); $('skel').classList.remove('hidden');
@@ -1659,8 +1672,8 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=84').then((m) => {
-  m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
+import('./extras.js?v=85').then((m) => {
+  m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
     riskAtGeo, runsFor, addDays, nearestPlace, colorExpr, mapStyle: () => SETTINGS.mapStyle, setMapStyle: (k) => { const s = { ...SETTINGS, mapStyle: k, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } applySettings(s, { mapStyle: k }); },
@@ -1672,7 +1685,7 @@ import('./extras.js?v=84').then((m) => {
     goDay: (d) => { S.day = d; clearCustom(); renderAll(); }, strikesDefault: () => SETTINGS.strikesDefault, onConsent: () => { Stage4.renderAds(); maybeStartOnboarding(); },
     outlines: () => SETTINGS.outlines !== false, setOutlines: (on) => { const s2 = { ...SETTINGS, outlines: on, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { outlines: on }); } });
   Extras = m;
-  if (S.custom || S.current) m.onShown(S.custom || S.current, S.geo, S.timingBaseline || null);
+  if (S.nowcast) nowcast.extras(); else if (S.custom || S.current) m.onShown(S.custom || S.current, S.geo, S.timingBaseline || null);
 }).catch((e) => console.error(e));
 
 // ---------- stage 4 (settings, compare, accuracy, alerts, install, tutorial, embed, ads) ----------

@@ -279,7 +279,7 @@ function strikeClick(e) {
 const loadMode = () => { try { return localStorage.getItem('hocoObsMode') === 'last24' ? 'last24' : 'run'; } catch (e) { return 'run'; } };
 O.mode = loadMode(); O.tempRun = false;
 const isOutlook = () => O.run?.type === 'outlook';   // Manual HOCO: always the outlook's own period
-const effMode = () => (O.mode === 'run' || O.tempRun || X.S.custom || X.S.timing || isOutlook()) ? 'run' : 'last24';
+const effMode = () => (O.mode === 'run' || O.tempRun || X.S.custom || X.S.timing || X.S.nowcast || isOutlook()) ? 'run' : 'last24';
 function obsRange(run) {
   if (effMode() === 'last24') {
     // archive day: that day's outlook, 06:00 to 06:00 the next morning; live: the past 24 hours
@@ -335,7 +335,7 @@ function syncObs() {
   [$('obsSlider'), $('obsPlay'), $('obsNow')].forEach(e => e.disabled = false);
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
-  const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
+  const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || !!X.S.nowcast || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
   if (fresh || atEnd || O.t < O.t0 || O.t > O.tNow) O.t = O.tNow;
   const sl = $('obsSlider'); sl.min = 0; sl.max = Math.max(1, Math.round((O.t1 - O.t0) / RADAR_STEP));
   const nowPct = Math.min(100, (O.tNow - O.t0) / Math.max(1, O.t1 - O.t0) * 100);
@@ -480,16 +480,18 @@ function renderLayersPop() {
       <label><span>Forecast opacity</span><input type="range" id="lyOp" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
       <label><span>Radar strength</span><input type="range" id="lyROp" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
     </div>
-    <label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
-    <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>
+    ${X.S.nowcast ? `<label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
+    <label class="item layer"><span><b>Satellite flashes</b><small>Lightning seen from space, last 15 minutes. © EUMETSAT</small></span><input type="checkbox" class="switch" id="lyNowFlash" ${X.nowcast.get('flash') ? 'checked' : ''}></label>` : `<label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
+    <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>`}
     <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Forecast as outlines only</b><small>Handy with radar on</small></span><input type="checkbox" class="switch" id="lyHocoLines" ${O.outlines ? 'checked' : ''}></label>
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
-  $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
-  $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
+  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => X.nowcast.set(k, e.target.checked);
+  if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
+  if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);

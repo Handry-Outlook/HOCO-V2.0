@@ -1,12 +1,12 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=18';
-import { severe } from './nowcast-severe.js?v=18';
-import { flashes } from './nowcast-sat.js?v=18';
+import * as N from './nowcast-core.js?v=19';
+import { severe } from './nowcast-severe.js?v=19';
+import { flashes } from './nowcast-sat.js?v=19';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
-const grids = {}, grid = (r, f = 1) => grids[r + f] ??= N.makeGrid(r, f), strikes = new Map(), frames = new Map(), hours = new Map(), lists = new Map(); let W = null, demos = null, job = 0;
-const say = (id, m) => postMessage({ id, step: m });
+const grids = {}, grid = (r, f = 1) => grids[r + f] ??= N.makeGrid(r, f), strikes = new Map(), frames = new Map(), hours = new Map(), lists = new Map(); let W = null, demos = null, jobs = {};
+const say = (id, m, slot) => postMessage({ id, slot, step: m });
 const again = async (u, o) => { for (let i = 0; ; i++) try { return await fetch(u, o); } catch (e) { if (i > 1) throw e; await new Promise(r => setTimeout(r, 700 * (i + 1))); } };
 
 // UK and Ireland days up to 21 Dec 2026 are kept here as small files; anything else comes from the full European file
@@ -51,15 +51,15 @@ async function hourcast(region, G, T, base) {
 
 const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
-onmessage = async ({ data: q }) => { const id = ++job, dead = () => id !== job, tm = {}; try {
-  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=18`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…');
+onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; try {
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=19`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region); uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
   let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
-  if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…'); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
+  if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
   if (live) { for (lag = 5; lag <= 30; lag += 5) if (await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
   const D = { G, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
   const [h] = await Promise.all([hourcast(region, G, T, base), ...rf.map(async ms => { const z = await frame(region, 1, ms, live); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
-  say(q.id, 'Working it out…'); const b0 = (T - t0) / 300; let c = performance.now(); const S = N.state(D, b0), [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];
+  say(q.id, 'Working it out…', slot); const b0 = (T - t0) / 300; let c = performance.now(); const S = N.state(D, b0), [w, hw] = pick(T, region), G2 = grid(region, 2), out = [], F = [];
   // the forecast itself, on 5 km cells. Where we are less sure it is also smoothed more.
   for (const L of LE) { const f = N.fields(D, S, L); F.push(f); if (!f) { out.push(null); continue; } out.push(N.predict(D, S, L, w, f)); }
   // the hour view, on the same measure as Hourcast: within 20 km, in the hour from each start time
@@ -69,13 +69,13 @@ onmessage = async ({ data: q }) => { const id = ++job, dead = () => id !== job, 
     mix = (i, sharp) => { if (!out[i]) return null; const b = N.upsample(soft[i], G, G2), s = sharp && N.upsample(sure[i], G, G2), o = new Uint8Array(G2.n); for (let k = 0; k < G2.n; k++) { const a = sharp ? Math.min(1, s[k] * 1.4) : 0; o[k] = Math.round(250 * (sharp ? a * sharp[k] + (1 - a) * b[k] : b[k])); } return o; };
   const maps = LE.map((_, i) => mix(i)); tm.draw = Math.round(performance.now() - c); const show = (g) => g ? Uint8Array.from(N.upsample(g, G, G2), x => Math.round(250 * x)) : null, hc = LE.map(L => show(N.hcStep(D, T + L * 60 - 450, T)?.g)), hcHour = N.STARTS.map(s => show(N.hcStep(D, T + s * 60 + 1799, T)?.g));
   const known = live ? T : Math.min(Date.now() / 1000, T + 10800), near = (P.length ? P : []).filter(p => p.t >= T - 900 && p.t < (live ? T : T + 10800) && G.cell(p.lat, p.lon) >= 0).map(p => [p.lon, p.lat, p.t]), allBins = live ? null : N.binStrikes(G2, P, t0, NB).bins, hitHour = live ? null : N.STARTS.map(s => T + s * 60 + 3600 <= known ? Uint8Array.from(G2.dilate(N.footprint(G2, allBins, b0 + s / 5, b0 + s / 5 + 12))) : null), hit = live ? null : LE.map(L => T + L * 60 <= known ? Uint8Array.from(N.footprint(G2, allBins, b0 + L / 5 - 3, b0 + L / 5)) : null);
-  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
+  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, hcHour, hitHour, check, strikes: near, hit, radar: S.z0, radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
-  flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]) }); });
-  if (q.severe && S.z0) { const c = performance.now(); outline(h.hc, T + 900).then(o => severe(D, S, o)).then(r => { if (!dead()) postMessage({ id: q.id, severe: r.flags, seen: r.cells, asked: r.asked, air: r.air, ms: Math.round(performance.now() - c) }); }).catch(e => postMessage({ id: q.id, severe: [], failed: String(e.message || e) })); }
+  flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]) }); });
+  if (q.severe && S.z0) { const c = performance.now(); outline(h.hc, T + 900).then(o => severe(D, S, o)).then(r => { if (!dead()) postMessage({ id: q.id, slot, severe: r.flags, seen: r.cells, asked: r.asked, air: r.air, ms: Math.round(performance.now() - c) }); }).catch(e => postMessage({ id: q.id, slot, severe: [], failed: String(e.message || e) })); }
   if (!fine || dead() || !S.z0) return;
   // then sharpen the first 45 minutes to 2.5 km beside live storms, on devices with power to spare
   c = performance.now(); const D2 = { ...D, G: G2, ...N.binStrikes(G2, P, t0, NB), radar: new Map(), mot: null, slot: null, hc: D.hc.filter(x => x.b > T && x.a < T + 3600).map(x => ({ ...x, g: N.upsample(x.g, G, G2) })) }; await Promise.all(rf.slice(0, 3).map(async ms => { const z = await frame(region, 2, ms, live); if (z) D2.radar.set(ms, z); })); if (dead()) return; c = performance.now();
-  const S2 = N.state(D2, b0, N.refine(S.mot, G, G2), S.trust); S2.speed = S.speed; const sharp = [0, 1, 2].map(i => { const p = N.predict(D2, S2, LE[i], w); return p && mix(i, p); }); postMessage({ id: q.id, sharp, fineMs: Math.round(performance.now() - c) });
-} catch (e) { if (!dead()) postMessage({ id: q.id, error: String(e.message || e) }); } };
+  const S2 = N.state(D2, b0, N.refine(S.mot, G, G2), S.trust); S2.speed = S.speed; const sharp = [0, 1, 2].map(i => { const p = N.predict(D2, S2, LE[i], w); return p && mix(i, p); }); postMessage({ id: q.id, slot, sharp, fineMs: Math.round(performance.now() - c) });
+} catch (e) { if (!dead()) postMessage({ id: q.id, slot, error: String(e.message || e) }); } };
