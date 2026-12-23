@@ -156,7 +156,7 @@ body.custom .summary{max-height:calc(100dvh - 120px - var(--obsh,0px))}
 .timing-active .timing-details{display:block;font-size:12px}
 .timing-details p{margin:0 0 4px}
 .timing-active #summary:not(.has-timed-map) .legend{display:none}
-.legend-cap .hc-cap{display:none}#summary.has-timed-map .legend-cap .hc-cap{display:inline}.legend-cap .hc-low{display:inline-block;width:10px;height:10px;border-radius:2px;background:#cdeee1;border:1px solid rgba(15,27,45,.15);vertical-align:-1px}
+.legend-cap .hc-cap{display:none}#summary.has-timed-map .legend-cap .hc-cap{display:inline}body.nowcast-on .legend-cap .hc-cap{display:none!important}.legend-cap .hc-low{display:inline-block;width:10px;height:10px;border-radius:2px;background:#cdeee1;border:1px solid rgba(15,27,45,.15);vertical-align:-1px}
 
 .legend .bar{display:flex;height:10px;border-radius:999px;overflow:hidden}
 .legend .bar i{flex:1}

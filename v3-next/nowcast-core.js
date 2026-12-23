@@ -259,19 +259,25 @@ export function initRefine(p, L, hcVal, initL, init0) {
 export function initMultiplier(L, hcVal, initL, init0) {
   return hcVal > 1e-6 ? initRefine(hcVal, L, hcVal, initL, init0) / hcVal : 1;
 }
-export function refineHourMap(G, pNow, hc, Fslice, s, env) {
+export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) {
   if (!pNow || !hc) return pNow;
   const n = G.n, Lm = s + 30;
   const hr = clip(Lm / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
-  const boostDecay = Math.exp(-Math.max(0, s) / 75);
+  const overperf = Math.max(1, Number.isFinite(S?.trust) ? S.trust : 1);
+  const holdMult = Math.exp(clip(Number.isFinite(check) ? check : 0, -0.35, 1) * 0.6);
   const dampDecay = Math.exp(-Math.max(0, s) / 30);
-  const obsSig = new Float32Array(n);
+  const obsSig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
   if (Array.isArray(Fslice)) {
     for (const f of Fslice) {
       if (!f) continue;
       for (let k = 0; k < n; k++) {
-        const v = 1.3 * (f.live?.[k] || 0) + 0.8 * (f.core?.[k] || 0);
+        const lv = f.live?.[k] || 0, cr = f.core?.[k] || 0, hd = f.hold?.[k] || 0, rt = f.rate?.[k] || 0;
+        const v = (1.3 * lv + 0.8 * cr) * overperf;
         if (v > obsSig[k]) obsSig[k] = v > 1 ? 1 : v;
+        const vg = 0.45 * lv + 0.25 * cr + 0.20 * hd + 0.10 * clip(rt / 3, 0, 1);
+        if (vg > vigor[k]) vigor[k] = vg > 1 ? 1 : vg;
+        const tr = Number.isFinite(f.trend?.[k]) ? f.trend[k] : 0;
+        if (tr > trendMax[k]) trendMax[k] = tr;
       }
     }
   }
@@ -281,11 +287,12 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env) {
   for (let k = 0; k < n; k++) {
     const obsStrength = clip(Math.max(obsSig[k], obsSmooth[k]), 0, 1);
     const hcK = hc[k];
+    const hasEnv = !!(env && env.w[k] > 0);
+    const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
     let pRef;
     if (hcK <= 0) {
       pRef = 0;
-    } else if (env && env.w[k] > 0) {
-      const initL = env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf;
+    } else if (hasEnv) {
       const init0 = env.curve[0][k];
       const pSnd = initRefine(hcK, Lm, hcK, initL, init0);
       pRef = hcK + env.w[k] * (pSnd - hcK);
@@ -293,9 +300,17 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env) {
       const growExp = 0.5 * (1 - clip(hcK, 0, 1)) * Math.exp(-Lm / 45);
       pRef = hcK * (Math.max(1e-3, fGrow) ** growExp);
     }
-    const obsW = pNow[k] >= pRef
-      ? clip(obsStrength * boostDecay, 0, 1)
-      : clip(obsStrength * (1 - clip(hcK, 0, 1)) * dampDecay, 0, 1);
+    let obsW;
+    if (pNow[k] >= pRef) {
+      const trendV = trendMax[k] > -2 ? trendMax[k] : 0;
+      const trendMult = Math.exp(clip(trendV, -1, 1) * 0.25);
+      const envStretch = hasEnv ? (0.8 + 0.6 * clip(2 * initL, 0, 1)) : 1;
+      const tauStorm = 120 * overperf * holdMult * trendMult * (0.65 + 0.85 * vigor[k]) * envStretch;
+      const boostDecay = Math.exp(-Math.max(0, s) / Math.max(45, tauStorm));
+      obsW = clip(obsStrength * boostDecay, 0, 1);
+    } else {
+      obsW = clip(obsStrength * (1 - clip(hcK, 0, 1)) * dampDecay, 0, 1);
+    }
     out[k] = obsW * pNow[k] + (1 - obsW) * pRef;
   }
   return out;

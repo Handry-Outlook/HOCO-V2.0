@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=24';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=25';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -46,8 +46,7 @@ export function createNowcast(X) {
   const lastSlot = () => Math.min(slots() - 1, Math.floor((now() - 300 - dayStart()) / STEP));
   const maxStep = () => Math.max(0, Math.round((180 - st.dur) / 5));
   const durPhrase = () => DUR_PHRASE[st.dur] || 'this hour';
-  const lowColor = () => X.setting?.('palette') === 'colourblind' ? '#f2f7fc' : '#cdeee1';
-  const bands = () => [{ min: 1, max: 5, fill: lowColor(), label: '1–5%', low: true }, ...X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }))];
+  const bands = () => X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }));
   const activeGrids = () => st.r ? durationGrids(st.r.hourly, st.r.slots15, st.dur).grids : [];
 
   function syncHistToggle() {
@@ -62,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=24', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=25', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
