@@ -2,8 +2,8 @@
 // Hourcast says where storms are plausible; live strikes and radar say what is happening. Everything is a chance
 // of lightning within 10 km in one 15-minute slot, on square ~5 km cells.
 export const REGIONS = {
-  England: { W: -10.234, E: 5.471, S: 48.788, N: 56.578, x0: -10.234, y0: 56.578, dx: 15.705 * 7 / 760, dy: 7.79 * 7 / 620, nx: 112, ny: 92 },
-  Scotland: { W: -9.4482, E: 0, S: 55.9161, N: 60, x0: -9.4481, y0: 60, dx: 6.5267 / 75, dy: 4.0575 / 88, nx: 112, ny: 92 },
+  England: { W: -10.234, E: 5.471, S: 48.788, N: 56.578 },
+  Scotland: { W: -9.4482, E: 0, S: 55.9161, N: 60 },
 };
 // Previous tighter England box used by legacy clutter.json and demo .bin archive grids (remapped by lat/lon).
 export const LEGACY_ENGLAND = { W: -6.6, E: 2.3, S: 49.7, N: 56.1 };
@@ -145,13 +145,9 @@ export function shiftGrid(G, src, dx, dy) {
   if (!src || Math.hypot(dx, dy) < 0.2) return src;
   const { NC, NR, n } = G, out = new Float32Array(n);
   for (let r = 0; r < NR; r++) {
-    const sy = r - dy, y0 = Math.floor(sy);
-    if (y0 < 0 || y0 >= NR - 1) continue;
-    const fy = sy - y0;
+    const sy = clip(r - dy, 0, NR - 1.001), y0 = Math.floor(sy), fy = sy - y0;
     for (let c = 0; c < NC; c++) {
-      const sx = c - dx, x0 = Math.floor(sx);
-      if (x0 < 0 || x0 >= NC - 1) continue;
-      const fx = sx - x0, q = y0 * NC + x0;
+      const sx = clip(c - dx, 0, NC - 1.001), x0 = Math.floor(sx), fx = sx - x0, q = y0 * NC + x0;
       out[r * NC + c] = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + NC] * (1 - fx) + src[q + NC + 1] * fx) * fy;
     }
   }
@@ -232,7 +228,12 @@ export function alignHourcast(D, S) {
   const km = Math.hypot(effDx, effDy) * G.KM;
   const deg = (Math.atan2(effDx, -effDy) * 180 / Math.PI + 360) % 360;
   const dir = DIRS_8[Math.round(deg / 45) % 8];
-  return { dx: bestDx, dy: bestDy, conf, km, dir, cos0, cosBest };
+  const rawEnv = G.blur(obs, 100);
+  let maxEnv = 0;
+  for (let k = 0; k < n; k++) if (rawEnv[k] > maxEnv) maxEnv = rawEnv[k];
+  const envScale = Math.max(0.05, maxEnv * 0.35);
+  const envMask = Float32Array.from(rawEnv, v => clip(v / envScale, 0, 1));
+  return { dx: bestDx, dy: bestDy, conf, km, dir, cos0, cosBest, envMask };
 }
 export function hcAligned(D, t, T) {
   const g = hcAt(D, t, T);
@@ -244,7 +245,17 @@ export function hcAligned(D, t, T) {
   const c = (D.hca ??= new Map());
   let out = c.get(key);
   if (!out) {
-    out = shiftGrid(D.G, g, dx, dy);
+    const shifted = shiftGrid(D.G, g, dx, dy);
+    const mask = D.align.envMask;
+    if (mask) {
+      out = new Float32Array(g.length);
+      for (let k = 0; k < g.length; k++) {
+        const aW = mask[k];
+        out[k] = aW * shifted[k] + (1 - aW) * g[k];
+      }
+    } else {
+      out = shifted;
+    }
     c.set(key, out);
     if (c.size > 60) c.delete(c.keys().next().value);
   }
@@ -359,10 +370,10 @@ export function initRefine(p, L, hcVal, initL, init0) {
   if (base <= 0) return 0;
   const pH = clip(hcVal, 0, 1);
   const deficit = Math.min(0, 2 * clip(initL, 0, 1) - 1);   // 0 when supportive (I >= 0.5), down to -1 when hostile (I = 0)
-  const dLogit = 1.0 * deficit * (1 - pH) * Math.exp(-Math.max(0, L) / 60);
+  const dLogit = 0.65 * deficit * (1 - pH) * Math.exp(-Math.max(0, L) / 35);
   let outP = sg(lgt(base) + dLogit);
   const fGrow = 1 - Math.exp(-Math.max(0, L) / TAU_CONV);
-  const growExp = (1 - pH) * (1 - 0.5 * clip(2 * init0, 0, 1)) * Math.exp(-Math.max(0, L) / 45);
+  const growExp = 0.5 * (1 - pH) * (1 - 0.5 * clip(2 * init0, 0, 1)) * Math.exp(-Math.max(0, L) / 25);
   outP *= Math.max(1e-3, fGrow) ** growExp;
   return clip(outP, 0, 1);
 }
@@ -375,7 +386,7 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
   const hr = clip(Lm / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
   const overperf = Math.max(1, Number.isFinite(S?.trust) ? S.trust : 1);
   const holdMult = Math.exp(clip(Number.isFinite(check) ? check : 0, -0.35, 1) * 0.6);
-  const dampDecay = Math.exp(-Math.max(0, s) / 20);
+  const dampDecay = Math.exp(-Math.max(0, s) / 15);
   const obsSig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
   if (Array.isArray(Fslice)) {
     for (const f of Fslice) {
@@ -407,7 +418,7 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       const pSnd = initRefine(hcK, Lm, hcK, initL, init0);
       pRef = hcK + env.w[k] * (pSnd - hcK);
     } else {
-      const growExp = 0.5 * (1 - clip(hcK, 0, 1)) * Math.exp(-Lm / 45);
+      const growExp = 0.35 * (1 - clip(hcK, 0, 1)) * Math.exp(-Lm / 25);
       pRef = hcK * (Math.max(1e-3, fGrow) ** growExp);
     }
     if (overperf > 1 && pRef > 0) {
@@ -421,6 +432,8 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       const tauStorm = 120 * overperf * holdMult * trendMult * (0.65 + 0.85 * vigor[k]) * envStretch;
       const boostDecay = Math.exp(-Math.max(0, s) / Math.max(45, tauStorm));
       obsW = clip(obsStrength * boostDecay, 0, 1);
+    } else if (s >= 30) {
+      obsW = 0;   // never drag down non-developed Hourcast areas that may develop from +30 min onward
     } else {
       const hcProt = (1 - clip(hcK, 0, 1)) ** 2;
       obsW = clip(obsStrength * hcProt * dampDecay, 0, 1);
