@@ -98,7 +98,7 @@ export function state(D, b0) {   // everything known at issue time
 }
 export function fields(D, S, L) {   // inputs for one lead time, moved to where they will be
   const { G } = D, h = hcAt(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, mv = (F, m, s = sig) => carry(G, G.blur(F, s), S.mot, m);
-  return { h, live: mv(S.live, L), core: mv(S.core, L + RLAG), wet: mv(S.wet, L + RLAG), grow: mv(S.grow, L + RLAG), past: mv(S.past, L), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
+  return { h, live: mv(S.live, L), core: mv(S.core, L + RLAG - 7.5), wet: mv(S.wet, L + RLAG - 7.5), grow: mv(S.grow, L + RLAG - 7.5), past: mv(S.past, L), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
 export function row(F, S, k, x) {   // fills x, returns which rule applies: true when strikes are upstream
   const h = lgt(F.h[k] * HC_K * S.trust), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
   if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; x[7] = F.past[k]; return true; }
