@@ -1,5 +1,5 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=4';
+import * as N from './nowcast-core.js?v=5';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -36,7 +36,7 @@ async function hourcast(region, G, T) {
 const LE = N.SLOTS, set = (T) => { const g = W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const weights = (T) => N.fillWeights(W.sets[set(T)]), hourWeights = (T) => W.hour[set(T)];
 onmessage = async ({ data: q }) => { const id = ++job, dead = () => id !== job, tm = {}; try {
-  W ??= await (await fetch('data/nowcast/weights.json?v=4')).json(); const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
+  if (!W) { const [a, c] = await Promise.all(['weights', 'clutter'].map(async f => (await fetch(`data/nowcast/${f}.json?v=5`)).json())); for (const g in c) if (N.REGIONS[g]) { const m = new Uint8Array(grid(g).n); for (const k of c[g]) m[k] = 1; for (const f of [1, 2]) grid(g, f).clutter = m; } W = a; } const { region, fine } = q, G = grid(region), live = q.t == null; say(q.id, 'Loading lightning…');
   let T, P = []; if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) P = P.concat((await dayStrikes(iso(st - 86400).slice(0, 10))).p); }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) P = P.concat((now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10))).p); }
   if (dead()) return; say(q.id, 'Loading radar…'); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(G, P, t0, NB); let lag = 0;
