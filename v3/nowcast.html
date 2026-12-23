@@ -111,7 +111,7 @@ function radarImg(r) { const [, , nc, nr] = r.dim; rv.width = nc; rv.height = nr
 const ready = new Promise(r => map.once('load', r));
 worker.onmessage = async ({ data: m }) => { if (m.id !== ST.id) return; await ready; if (m.step) return busy(m.step); if (m.error) { busy(m.error, true); return; }
   if (m.sharp) { m.sharp.forEach((p, i) => { if (p) ST.r.maps[i] = p; }); ST.r.sharp = true; $('perf').textContent = `Worked out on this device in ${ST.r.tm.base + ST.r.tm.draw} ms, then sharpened near storms in ${m.fineMs} ms`; return draw(); }
-  const first = !ST.r || ST.r.region !== m.region; ST.r = m; slow = m.tm.base > 700; busy(''); layers(m); radarImg(m); if (first) map.fitBounds([[m.box[0] + .4, m.box[3] + .2], [m.box[2] - .3, m.box[1] - .2]], { duration: 0, padding: 10 });
+  const first = !ST.r || ST.r.region !== m.region; ST.r = m; slow = m.tm.base > 1500; busy(''); layers(m); radarImg(m); if (first) map.fitBounds([[m.box[0] + .4, m.box[3] + .2], [m.box[2] - .3, m.box[1] - .2]], { duration: 0, padding: 10 });
   steps();
   $('oOl').hidden = $('kO').hidden = m.live; $('perf').textContent = `Worked out on this device in ${m.tm.base + m.tm.draw} ms`; window.NC = m; draw(); };
 worker.onerror = () => busy('This browser is too old for the Nowcast. Try updating it.', true);
