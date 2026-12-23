@@ -88,7 +88,7 @@ export function createNowcast(X) {
   function geo(step) { if (!st.geo.has(step)) { const v = values(step); st.geo.set(step, v ? toGeo(v, st.grid, bands()) : { ...FC(), properties: { hoco_layout: 'bands_v2' } }); } return st.geo.get(step); }
   function draw(quick) {
     const r = st.r; if (!r || !S.nowcast) return; const g = geo(st.step), a = from(), b = a + 3600; S.current = null; X.setGeo(g); $('summary').classList.remove('hidden'); $('summary').classList.add('has-timed-map');
-    const pk = X.renderSummaryPeak(g); if (pk < 5) $('sumWhere').textContent = pk >= 1 ? 'Low chance only' : 'No storms expected'; $('sumKicker').textContent = r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`; $('sumTitle').textContent = `Lightning in the next 3 hours, ${S.region}`;
+    X.renderSummaryPeak(g); $('sumKicker').textContent = r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`; $('sumTitle').textContent = `Lightning in the next 3 hours, ${S.region}`;
     $('sumValid').textContent = `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)}`; $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`; if (!quick) { info(); obs(); } extrasDraw(quick); if (r.T === st.t) { $('nowPeriods').classList.remove('loading'); if ($('timingStatus').textContent) status(''); }
   }
   function info() {
