@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="site.css?v=6">
 <style>
 html,body{height:100%}
-body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;background:#eef2f7}
+body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);background:#eef2f7}
 .top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 14px;background:#fff;border-bottom:1px solid var(--site-line)}
 .seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:#e8eef5}
 .seg button,.seg a{height:34px;padding:0 14px;border:0;border-radius:999px;background:none;font:700 13.5px/34px Inter,system-ui;color:#45566b;text-decoration:none;cursor:pointer;white-space:nowrap}
@@ -73,11 +73,11 @@ body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-temp
   <div class="opts"><label><input type="checkbox" id="oS" checked>Lightning</label><label><input type="checkbox" id="oR">Radar at start</label><label id="oOl"><input type="checkbox" id="oO" checked>Show what then struck</label><span id="perf"></span></div></div>
 <script type="module">
 const $ = (i) => document.getElementById(i), BANDS = [[2, '#e3f4ee'], [5, '#9fd8c4'], [10, '#66c2a4'], [15, '#b3e05a'], [20, '#fff200'], [30, '#ffb327'], [40, '#ff7f27'], [50, '#ff4127'], [60, '#e0182d'], [70, '#b0186b'], [80, '#8a2bbd'], [90, '#4b1fd1']];
-const EX = [['England', '2026-08-27T13:00', 'Midlands storms, 27 Aug 2026'], ['England', '2026-06-26T17:00', 'Northern storms, 26 Jun 2026'], ['England', '2026-05-27T22:15', 'Melksham hail night, 27 May 2026'], ['England', '2026-06-22T16:00', 'Somerset storms, 22 Jun 2026'], ['England', '2026-08-30T15:00', 'Yorkshire storms, 30 Aug 2026'], ['Scotland', '2026-12-22T23:30', 'Uist and Skye, 22 Dec 2026']];
+const EX = [['England', '2026-08-27T15:00', 'Midlands storms, 27 Aug 2026'], ['England', '2026-06-26T17:00', 'Northern storms, 26 Jun 2026'], ['England', '2026-05-27T22:15', 'Melksham hail night, 27 May 2026'], ['England', '2026-06-22T16:00', 'Somerset storms, 22 Jun 2026'], ['England', '2026-08-30T15:00', 'Yorkshire storms, 30 Aug 2026'], ['Scotland', '2026-12-22T23:30', 'Uist and Skye, 22 Dec 2026']];
 const ST = { step: 0, view: 'now', live: false, r: null, id: 0, play: null }, UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const local = (s) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: UK, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(s * 1000).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
 const fromUK = (v) => { let t = Date.parse(v + ':00Z') / 1000; for (let i = 0; i < 2; i++) t += (Date.parse(v + ':00Z') - Date.parse(local(t) + ':00Z')) / 1000; return t; };
-const worker = new Worker('nowcast-worker.js?v=1', { type: 'module' }), strong = (navigator.hardwareConcurrency || 4) > 4 && !matchMedia('(pointer:coarse)').matches; let slow = false;
+const worker = new Worker('nowcast-worker.js?v=2', { type: 'module' }), strong = (navigator.hardwareConcurrency || 4) > 4 && !matchMedia('(pointer:coarse)').matches; let slow = false;
 mapboxgl.accessToken = 'pk.eyJ1IjoiaGFuZHJ5MjAxOTEwMjYiLCJhIjoiY21jYWg2eG1lMDNkYTJxczVyOWM5bW9mciJ9.bA-qxiByTB_RseY1fgU4rg';
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/light-v11', bounds: [[-6.2, 49.9], [2, 55.9]], attributionControl: false, dragRotate: false, pitchWithRotate: false }); map.addControl(new mapboxgl.AttributionControl({ compact: true })); map.touchZoomRotate.disableRotation();
 const cv = document.createElement('canvas'), rv = document.createElement('canvas'), UPS = 2, LUT = new Uint8ClampedArray(251 * 4);
