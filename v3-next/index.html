@@ -198,7 +198,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=t1";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=4";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -446,7 +446,7 @@ function applySettings(s, patch) {
   if ('opacity' in patch && map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(S.geo));
   if ('radarOpacity' in patch && map.getLayer('radar')) map.setPaintProperty('radar', 'raster-opacity', s.radarOpacity);
   if ('changed' in patch) document.querySelectorAll('[data-changed]').forEach(e => e.classList.toggle('hidden', !s.changed || !e.innerHTML));
-  if ('palette' in patch) { applyPalette(); ['legendBar'].forEach(id => $(id).innerHTML = BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join('')); if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-color', fillColor()); renderDays(); }
+  if ('palette' in patch) { applyPalette(); if (S.nowcast) nowcast.recolour(); ['legendBar'].forEach(id => $(id).innerHTML = BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join('')); if (map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-color', fillColor()); renderDays(); }
 }
 media.addEventListener?.('change', () => S.theme === 'auto' && applyTheme());
 $('themeBtn').onclick = () => setTheme(effTheme() === 'dark' ? 'light' : 'dark');
