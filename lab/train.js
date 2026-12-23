@@ -4,7 +4,7 @@ const idb = () => new Promise((ok, no) => { const q = indexedDB.open('hoco-nc-la
 const DB = await idb(), get = (k) => new Promise((ok) => { const q = DB.transaction('r').objectStore('r').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ok(undefined); }), put = (k, v) => new Promise((ok) => { const t = DB.transaction('r', 'readwrite'); t.objectStore('r').put(v, k); t.oncomplete = ok; t.onerror = ok; });
 const again = async (u, n = 4) => { for (let i = 0; ; i++) try { return await fetch(u); } catch (e) { if (i >= n) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); } };
 const LT = {}; const light = (d) => LT[d] ??= again(`https://ukwx.duckdns.org/lightning/archive/europe/${d}.json`).then(r => { if (!r.ok) throw Error('strikes ' + d); return r.json(); }).then(j => j.points);
-const iso = (s) => new Date(s * 1000).toISOString(), nap = () => new Promise(r => setTimeout(r, 0));
+const iso = (s) => new Date(s * 1000).toISOString(), nap = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 export async function load(cfg, log) {   // cfg: {key, region, from, to (ISO), run?: private id}
   const G = N.makeGrid(cfg.region), a = Date.parse(cfg.from) / 1000, b = Date.parse(cfg.to) / 1000, t0 = Date.parse(cfg.from.slice(0, 10) + 'T00:00:00Z') / 1000, NB = Math.ceil((b - t0) / 300);
   const days = []; for (let t = a - 7200 - 21600; t < b - 21600 + 86400; t += 86400) { const d = iso(t).slice(0, 10); if (!days.includes(d) && Date.parse(d + 'T06:00:00Z') / 1000 < b) days.push(d); }
