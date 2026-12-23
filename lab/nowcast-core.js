@@ -6,7 +6,7 @@ export const REGIONS = {
   Scotland: { W: -9.2, E: 0.1, S: 55.4, N: 60.4, x0: -9.4481, y0: 60, dx: 6.5267 / 75, dy: 4.0575 / 88, nx: 112, ny: 92 },
 };
 export const LEADS = [15, 30, 45, 60, 90, 120, 150, 180];
-export const NEAR = ['one', 'live', 'hour', 'core', 'grow', 'trend', 'rate'], NONE = ['one', 'hour', 'core', 'wet', 'grow', 'far'];
+export const NF = 8;   // inputs: strikes upstream -> [1, live, Hourcast, core, growth, trend, rate, past]; none -> [1, Hourcast, core, wet, growth, far, past, core x Hourcast]
 const DLON = 0.075, R2D = 180 / Math.PI, STEP = DLON / R2D, RAD = 10;
 const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat / R2D / 2)), latOf = (y) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * R2D;
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, pad = (n) => String(n).padStart(2, '0');
@@ -91,16 +91,17 @@ export function state(D, b0) {   // everything known at issue time
   const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = motion(G, pat(z0, b0 - 2), pat(z0 ? z2 : null, b0 - 8), lastOk); D.mot = mot; D.motB = b0;
   const live = footprint(G, D.bins, b0 - 3, b0), c0 = G.blur(counts(G, D.bins, b0 - 3, b0), 8), c1 = carry(G, G.blur(counts(G, D.bins, b0 - 6, b0 - 3), 8), mot, 15), core = new Float32Array(n), wet = new Float32Array(n), grow = new Float32Array(n), trend = new Float32Array(n), rate = new Float32Array(n);
   if (z0) { const q = z1 && carry(G, G.dilate(z1), mot, 15), q2 = z2 && carry(G, G.dilate(z2), mot, 30);
-    for (let k = 0; k < n; k++) { const z = z0[k]; if (z >= 34) core[k] = clip((z - 34) / 14, 0, 1); if (z >= 20) wet[k] = clip((z - 20) / 12, 0, 1); if (z >= 30 && (q || q2)) { const p = Math.max(q ? q[k] : 0, q2 ? q2[k] : 0); grow[k] = clip((z - Math.max(p, 15)) / 12, 0, 1); } } }
+    for (let k = 0; k < n; k++) { const z = z0[k]; if (z >= 40) core[k] = clip((z - 40) / 10, 0, 1); if (z >= 20) wet[k] = clip((z - 20) / 12, 0, 1); if (z >= 30 && (q || q2)) { const p = Math.max(q ? q[k] : 0, q2 ? q2[k] : 0); grow[k] = clip((z - Math.max(p, 15)) / 12, 0, 1); } } }
   for (let k = 0; k < n; k++) { rate[k] = Math.log1p(8 * c0[k]); trend[k] = c0[k] + c1[k] > 0.004 ? clip(Math.log((c0[k] + 0.03) / (c1[k] + 0.03)), -2, 2) : 0; }
-  return { T, b0, mot, z0, live, core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), trend, rate, far: G.blur(live, 35), trust: trust(D, b0), speed: Math.hypot(...mot.g) * G.KM / 15 };
+  const past = new Float32Array(n); for (const [a, b, w] of [[6, 3, 1], [9, 6, 0.7], [12, 9, 0.45]]) { const f = carry(G, footprint(G, D.bins, b0 - a, b0 - b), mot, a * 5 - 7.5 - 7.5); for (let k = 0; k < n; k++) past[k] = Math.max(past[k], w * f[k]); }
+  return { T, b0, mot, z0, past, live, core: G.dilate(core), wet: G.dilate(wet), grow: G.dilate(grow), trend, rate, far: G.blur(live, 35), trust: trust(D, b0), speed: Math.hypot(...mot.g) * G.KM / 15 };
 }
 export function fields(D, S, L) {   // inputs for one lead time, moved to where they will be
   const { G } = D, h = hcAt(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, mv = (F, m, s = sig) => carry(G, G.blur(F, s), S.mot, m);
-  return { h, live: mv(S.live, L), core: mv(S.core, L + RLAG), wet: mv(S.wet, L + RLAG), grow: mv(S.grow, L + RLAG), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
+  return { h, live: mv(S.live, L), core: mv(S.core, L + RLAG), wet: mv(S.wet, L + RLAG), grow: mv(S.grow, L + RLAG), past: mv(S.past, L), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L) }; }
 export function row(F, S, k, x) {   // fills x, returns which rule applies: true when strikes are upstream
-  const h = lgt(F.h[k] * HC_K * S.trust); x[0] = 1;
-  if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; return true; }
-  x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k]; x[5] = Math.log1p(20 * F.far[k]); x[6] = 0; return false; }
+  const h = lgt(F.h[k] * HC_K * S.trust), sup = clip((h + 6) / 4, 0, 1); x[0] = 1;   // sup: how far Hourcast supports storms here
+  if (F.live[k] > 0.0009) { x[1] = lgt(F.live[k]); x[2] = h; x[3] = F.core[k]; x[4] = F.grow[k]; x[5] = F.trend[k]; x[6] = F.rate[k]; x[7] = F.past[k]; return true; }
+  x[1] = h; x[2] = F.core[k]; x[3] = F.wet[k]; x[4] = F.grow[k] * sup; x[5] = Math.log1p(20 * F.far[k]); x[6] = F.past[k]; x[7] = F.core[k] * sup; return false; }
 const dot = (w, x) => { let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; return s; };
-export function predict(D, S, L, W) { const F = fields(D, S, L); if (!F) return null; const { G } = D, P = new Float32Array(G.n), x = new Float64Array(7), w = W[L]; for (let k = 0; k < G.n; k++) P[k] = row(F, S, k, x) ? sg(dot(w.near, x)) : sg(dot(w.none, x)); return P; }
+export function predict(D, S, L, W) { const F = fields(D, S, L); if (!F) return null; const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L]; for (let k = 0; k < G.n; k++) P[k] = row(F, S, k, x) ? sg(dot(w.near, x)) : sg(dot(w.none, x)); return P; }
