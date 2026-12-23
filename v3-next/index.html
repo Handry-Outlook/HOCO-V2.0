@@ -219,7 +219,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=17";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=18";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -1322,6 +1322,7 @@ async function renderAll() {
       $('runSlider').disabled = $('prevRun').disabled = $('nextRun').disabled = $('allRunsBtn').disabled = true;
       $('runCnt').textContent = '0'; $('runTime').textContent = '–'; $('runNote').textContent = '';
       setNotice(S.archive ? `Archive · ${dayDate(baseDay())}` : null, 'Back to today', 'arch');
+      S.current = null; setGeo({ type: 'FeatureCollection', features: [] });
       timing.watch(S.region, S.day, null);
       return;
     }

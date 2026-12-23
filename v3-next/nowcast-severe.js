@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=27';
+import * as N from './nowcast-core.js?v=28';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -116,19 +116,20 @@ export function parseSounding(h) {
     if (cVal > capeMax3h) capeMax3h = cVal;
     const pCape = cVal / (cVal + CAPE_0);
     const liVal = g('lifted_index', i);
-    const pBuoy = Number.isFinite(liVal) ? Math.sqrt(pCape / (1 + Math.exp(liVal / 2))) : pCape;
+    const pLi = Number.isFinite(liVal) ? 1 / (1 + Math.exp(liVal / 2)) : pCape;
+    const pBuoy = Math.max(pCape, Math.sqrt(pCape * pLi));
     if (Number.isFinite(liVal)) liMin3h = liMin3h == null ? liVal : Math.min(liMin3h, liVal);
 
     const cinRaw = g('convective_inhibition', i);
     const cinAbs = Number.isFinite(cinRaw) ? Math.abs(cinRaw) : null;
     if (cinAbs != null && i > nowIdx) cinMin3h = cinMin3h == null ? cinAbs : Math.min(cinMin3h, cinAbs);
-    const eBL = 50 + 0.08 * cVal;              // boundary-layer kinetic energy scale (J/kg)
+    const eBL = 60 + 0.12 * cVal;              // boundary-layer kinetic energy scale (J/kg)
     const pCap = cinAbs != null ? Math.exp(-cinAbs / eBL) : 1;
 
     const l85 = layerLapse(g('temperature_850hPa', i), 850, g('temperature_500hPa', i), 500);
     const l75 = layerLapse(g('temperature_700hPa', i), 700, g('temperature_500hPa', i), 500);
     const bestL = (l85 && (!l75 || l85.frac >= l75.frac)) ? l85 : l75;
-    const pLapse = bestL ? bestL.frac : 0;
+    const pElev = bestL ? clip((bestL.gammaEnv - bestL.gammaM) / Math.max(0.1, 0.5 * (GAMMA_D - bestL.gammaM)), 0, 1) : 0;
     if (bestL && bestL.gammaEnv > lapseMax) { lapseMax = bestL.gammaEnv; gammaMRef = bestL.gammaM; }
 
     const t2 = g('temperature_2m', i), td2 = g('dew_point_2m', i);
@@ -139,9 +140,10 @@ export function parseSounding(h) {
     const fzH = Number.isFinite(g('freezing_level_height', i)) ? Math.max(1500, g('freezing_level_height', i)) : 3000;
     const rh850 = g('relative_humidity_850hPa', i), rh700 = g('relative_humidity_700hPa', i);
     const rhMid = Number.isFinite(rh850) && Number.isFinite(rh700) ? clip(0.5 * (rh850 + rh700) / 100, 0, 1) : 0.5;
-    const pMoist = clip(Math.sqrt(rhMid) * Math.exp(-zLcl / fzH), 0, 1);
+    const pInst = Math.max(pBuoy, 0.7 * pElev * Math.sqrt(rhMid));
+    const pBL = Math.exp(-Math.max(0, zLcl / fzH - 0.6));
 
-    const initT = clip(pCap * Math.sqrt(pBuoy * (pBuoy + pLapse + pMoist) / 3), 0, 1);
+    const initT = clip(pInst * pCap * pBL, 0, 1);
     rawInitCurve.push(initT);
     rawBuoyCurve.push(pBuoy);
   }

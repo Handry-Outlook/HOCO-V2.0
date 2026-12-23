@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=27';
-import { severe, soundings } from './nowcast-severe.js?v=27';
-import { flashes } from './nowcast-sat.js?v=27';
+import * as N from './nowcast-core.js?v=28';
+import { severe, soundings } from './nowcast-severe.js?v=28';
+import { flashes } from './nowcast-sat.js?v=28';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -19,10 +19,37 @@ let uk = true; async function dayStrikes(d, live) {
 async function frame(region, fine, ms, live) { const k = region + fine + ms; if (frames.has(k)) return frames.get(k); const G = grid(region, fine); let z = await N.radarFrame(G, ms, live); if (!z && live) z = await N.radarFrame(G, ms, false); return z ? keep(frames, k, z, 40) : null; }
 
 // ---- Hourcast: stored maps for the demo storms, else the automatic runs issued by then, else the daily map with a typical daily cycle
-const query = async (from, to) => { const k = from + '|' + to; if (lists.has(k)) return lists.get(k); const ref = (s) => ({ referenceValue: `projects/hoco-3b23e/databases/(default)/documents/hoco_requests/AUTO-${s}` });
-  const r = await again(FS + ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'hoco_requests' }], select: { fields: ['region', 'status', 'stormHour', 'geojsonPath'].map(fieldPath => ({ fieldPath })) },
-    where: { compositeFilter: { op: 'AND', filters: [{ fieldFilter: { field: { fieldPath: 'public' }, op: 'EQUAL', value: { booleanValue: true } } }, { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN', value: ref(from) } }, { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: ref(to) } }] } }, orderBy: [{ field: { fieldPath: '__name__' } }], limit: 400 } }) });
-  const o = (await r.json()).filter?.(x => x.document).map(x => { const f = x.document.fields || {}, id = x.document.name.split('/').pop(); return { id, i: +id.split('-')[1] / 1000 + 900, region: String(val(f.region) || 'England').startsWith('England') ? 'England' : val(f.region), hour: val(f.stormHour) === true, st: val(f.status), path: val(f.geojsonPath) || `forecasts/${id}.geojson`, day: /-Day(\d)/.exec(id)?.[1] || '0' }; }) || []; return keep(lists, k, o, 12); };
+const query = async (from, to) => {
+  const k = from + '|' + to; if (lists.has(k)) return lists.get(k);
+  const r = await again(FS + ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: {
+    from: [{ collectionId: 'hoco_requests' }],
+    select: { fields: ['region', 'status', 'stormHour', 'geojsonPath', 'geojsonUrl', 'type', 'createdAt', 'cancelled'].map(fieldPath => ({ fieldPath })) },
+    where: { compositeFilter: { op: 'AND', filters: [
+      { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(from).toISOString() } } },
+      { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: new Date(to).toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+    limit: 400,
+  } }) });
+  const o = (await r.json()).filter?.(x => x.document).map(x => {
+    const f = x.document.fields || {}, id = x.document.name.split('/').pop();
+    const type = val(f.type);
+    if (val(f.cancelled) === true) return null;
+    if (type ? type !== 'automated' : !id.startsWith('AUTO-')) return null;
+    const rr = String(val(f.region) || 'UK').trim();
+    const region = (rr === 'UK' || rr.startsWith('England')) ? 'England' : rr.startsWith('Scotland') ? 'Scotland' : rr;
+    const crMs = Date.parse(val(f.createdAt) || ''), autoMs = +id.split('-')[1];
+    const issued = Number.isFinite(crMs) ? crMs / 1000 : Number.isFinite(autoMs) ? autoMs / 1000 : 0;
+    return {
+      id, i: issued + 900, region,
+      hour: val(f.stormHour) === true, st: val(f.status),
+      url: val(f.geojsonUrl) || null,
+      path: val(f.geojsonPath) || `forecasts/${id}.geojson`,
+      day: /-Day(\d)/.exec(id)?.[1] || '0',
+    };
+  }).filter(Boolean) || [];
+  return keep(lists, k, o, 12);
+};
 async function pts(url) { if (hours.has(url)) return hours.get(url); const r = await again(url); if (!r.ok) return null; return keep(hours, url, N.pointsOf(await r.json()), 60); }
 const DIURNAL = (() => { const c = Array.from({ length: 24 }, (_, h) => 0.35 + Math.exp(-(((h + 0.5 - 15.5) / 3.2) ** 2))), s = c.reduce((a, b) => a + b, 0) * 4; return c.map(x => x / s); })();
 // nothing saved for that time: a low, even chance that follows the time of day, so radar, lightning and satellite do the work
@@ -37,23 +64,40 @@ async function opened(base, region, G, T) { if (!base || !base.windows?.length |
   const when = base.issued ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(base.issued * 1000) : null;
   const kind = base.manual ? 'Manual Hourcast' : 'Hourcast';
   return hc.some(x => T + 1800 >= x.a && T + 1800 < x.b) ? { hc, src: kind, note: `${base.label || (base.manual ? 'your linked manual Hourcast run' : 'the run you had open')}${when ? `, issued ${when}` : ''}`, id: base.id || null, issued: base.issued || null, manual: !!base.manual } : null; }
-// Resample a legacy England demo .bin frame (nc x nr on LEGACY_ENGLAND) onto the unified HOCO England grid G, tapering edges smoothly.
-function resampleLegacy(src, d, G, fillVal) {
+// Resample a legacy England demo .bin frame (nc x nr on LEGACY_ENGLAND) onto the unified HOCO England grid G, blending smoothly onto a scalar or full-box background grid.
+function resampleLegacy(src, d, G, fillOrGrid) {
   const L = N.LEGACY_ENGLAND, my = (l) => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
   const yN = my(L.N), yS = my(L.S), dx = (L.E - L.W) / d.nc, dy = (yN - yS) / d.nr, out = new Float32Array(G.n);
+  const bgAt = typeof fillOrGrid === 'number' ? () => fillOrGrid : (k) => fillOrGrid[k];
   for (let r = 0; r < G.NR; r++) {
     const la = G.lat(r), y = my(la), fr = (yN - y) / dy - 0.5;
     for (let c = 0; c < G.NC; c++) {
-      const lo = G.lon(c), fc = (lo - L.W) / dx - 0.5, k = r * G.NC + c;
-      if (fr < 0 || fc < 0 || fr >= d.nr - 1 || fc >= d.nc - 1) { out[k] = fillVal; continue; }
+      const lo = G.lon(c), fc = (lo - L.W) / dx - 0.5, k = r * G.NC + c, bg = bgAt(k);
+      if (fr < 0 || fc < 0 || fr >= d.nr - 1 || fc >= d.nc - 1) { out[k] = bg; continue; }
       const r0 = fr | 0, c0 = fc | 0, a = fr - r0, b = fc - c0, q = r0 * d.nc + c0;
       const interp = (src[q] * (1 - b) + src[q + 1] * b) * (1 - a) + (src[q + d.nc] * (1 - b) + src[q + d.nc + 1] * b) * a;
       const edge = Math.min(fr, fc, d.nr - 1 - fr, d.nc - 1 - fc);
       const taper = Math.max(0, Math.min(1, edge / 4));
-      out[k] = fillVal + taper * (interp - fillVal);
+      out[k] = bg + taper * (interp - bg);
     }
   }
   return out;
+}
+// Latest full-box Day 0 HOCO forecast mapped onto hourly probabilities via the diurnal curve.
+async function dayFallbackGrid(R, G) {
+  const D = R.filter(r => r.day === '0' && !r.hour).sort((a, b) => b.i - a.i)[0] || R.filter(r => r.day === '0').sort((a, b) => b.i - a.i)[0];
+  if (!D) return null;
+  const p = await pts(D.url || (ST + encodeURIComponent(D.path) + '?alt=media')).catch(() => null);
+  if (!p) return null;
+  const day = N.hourGrid(G, p);
+  return {
+    id: D.id,
+    issued: D.i - 900,
+    gridAt: (a) => {
+      const exp = 2.5 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()];
+      return day.map(x => 1 - (1 - Math.min(0.98, x)) ** exp);
+    },
+  };
 }
 async function hourcast(region, G, T, base) {
   const own = region; region = N.REGIONS[region].src || region; const mine = await opened(base, region, G, T).catch(() => null); if (mine) return mine;
@@ -64,15 +108,37 @@ async function hourcast(region, G, T, base) {
   for (const r of H) { if (need[0] >= r.i && first && cover.size >= 5) break; try { const doc = await (await again(`${FS}/system_stats/storm_timing_run_${r.id}`)).json(), w = (doc.fields?.windows?.arrayValue?.values || []).map(x => x.mapValue.fields).map(f => ({ a: Date.parse(val(f.validFrom)) / 1000, b: Date.parse(val(f.validTo)) / 1000, u: val(f.geojsonUrl), sv: val(f.severity?.mapValue?.fields?.geojsonUrl) })).filter(x => x.b > need[0] && x.a < need[1] && x.b - x.a <= 7200);
     for (const x of w) { const h = Math.floor(x.a / 3600); if (cover.has(h)) continue; const p = await pts(x.u); if (!p) continue; cover.add(h); first ??= r; hc.push({ a: x.a, b: x.b, i: 0, sv: x.sv, g: N.hourGrid(G, p) }); } if (cover.size >= 6) break; } catch (e) { /* try next run */ } }
   if (hc.some(w => T + 1800 >= w.a && T + 1800 < w.b)) return { hc, src: 'Hourcast', note: `issued ${iso(first.i - 900).slice(11, 16)} UTC`, id: first?.id || null, issued: first ? first.i - 900 : null, manual: false };
-  // Legacy demo archive fallback (England core .bin) only when Firestore has no Hourcast windows covering T.
+  // Legacy demo archive fallback (England core .bin) only when Firestore has no Hourcast windows covering T; blend with full-box Day 0 outside LEGACY_ENGLAND.
+  const dayBg = await dayFallbackGrid(R, G);
   demos ??= await fetch('data/nowcast/index.json').then(r => r.ok ? r.json() : []).catch(() => []);
   const d = own === region && demos.find(x => x.region === region && T >= x.a + 7200 && T <= x.b - 1800);
-  if (d) { const k = 'demo2-' + d.id + '-' + G.NC + 'x' + G.NR; if (!hours.has(k)) { const b = new Uint8Array(await new Response((await fetch(`data/nowcast/${d.id}.bin`)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), nw = b.length / (d.nc * d.nr), dHc = [];
-      for (let i = 0; i < nw; i++) { const p = new Float32Array(d.nc * d.nr); for (let q = 0; q < p.length; q++) p[q] = b[i * p.length + q] / 250; const a = d.a + i * 3600; const flr = 0.02 * 24 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()]; dHc.push({ a, b: a + 3600, i: 0, g: resampleLegacy(p, d, G, flr) }); } keep(hours, k, dHc, 60); }
-    return { hc: hours.get(k), src: 'Hourcast', note: 'saved archive demo (England core; diurnal outside legacy box)', id: `demo-${d.id}`, issued: d.a, manual: false }; }
-  const D = R.filter(r => r.day === '0').sort((a, b) => b.i - a.i)[0]; if (!D) return flat(G, T);
-  const p = await pts(ST + encodeURIComponent(D.path) + '?alt=media'); if (!p) return flat(G, T); const day = N.hourGrid(G, p), t0 = Math.floor(T / 3600) * 3600 - 7200;
-  return { hc: Array.from({ length: 7 }, (_, i) => { const f = 4.4 * DIURNAL[new Date((t0 + i * 3600) * 1000).getUTCHours()] / N.HC_K; return { a: t0 + i * 3600, b: t0 + (i + 1) * 3600, i: 0, g: day.map(x => Math.min(0.95, x * f)) }; }), src: 'Daily map', note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used', id: D?.id || null, issued: D ? D.i - 900 : null, manual: false }; }
+  if (d) {
+    const k = 'demo2-' + d.id + '-' + G.NC + 'x' + G.NR + '-' + (dayBg?.id || 'flr');
+    if (!hours.has(k)) {
+      const b = new Uint8Array(await new Response((await fetch(`data/nowcast/${d.id}.bin`)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), nw = b.length / (d.nc * d.nr), dHc = [];
+      for (let i = 0; i < nw; i++) {
+        const p = new Float32Array(d.nc * d.nr); for (let q = 0; q < p.length; q++) p[q] = b[i * p.length + q] / 250;
+        const a = d.a + i * 3600;
+        const bg = dayBg ? dayBg.gridAt(a) : 0.02 * 24 * 4 * DIURNAL[new Date(a * 1000).getUTCHours()];
+        dHc.push({ a, b: a + 3600, i: 0, g: resampleLegacy(p, d, G, bg) });
+      }
+      keep(hours, k, dHc, 60);
+    }
+    return {
+      hc: hours.get(k), src: 'Hourcast',
+      note: dayBg ? 'saved archive demo (England core; full-region Day 0 outside legacy box)' : 'saved archive demo (England core; diurnal outside legacy box)',
+      id: `demo-${d.id}`, issued: d.a, manual: false,
+    };
+  }
+  if (!dayBg) return flat(G, T);
+  const t0 = Math.floor(T / 3600) * 3600 - 7200;
+  return {
+    hc: Array.from({ length: 7 }, (_, i) => { const a = t0 + i * 3600; return { a, b: a + 3600, i: 0, g: dayBg.gridAt(a) }; }),
+    src: 'Daily map',
+    note: 'no Hourcast was saved for this time, so the daily outlook with a typical daily cycle is used',
+    id: dayBg.id || null, issued: dayBg.issued || null, manual: false,
+  };
+}
 
 const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.held.find(h => T >= h.a && T < h.b); return g ? g.set : 'all'; };
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
