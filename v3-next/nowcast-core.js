@@ -419,17 +419,18 @@ export function soundingField(G, samples, sigmaKm) {
   }
   return { w, buoy, curve, sigmaKm: sig };
 }
+// Two-stage convective initiation latency (cumulus growth -> electrification), gated by observed convective readiness.
+export const initLatency = (tMin, tau = TAU_CONV) => { const u = Math.max(0, tMin) / Math.max(10, tau); return 1 - (1 + u) * Math.exp(-u); };
+const tauInit = (init0 = 0.5) => TAU_CONV * (1.8 - 0.8 * clip(init0, 0, 1));
+const obsReadiness = (f, k) => clip(Math.max(f.live?.[k] || 0, 0.85 * (f.flash?.[k] || 0), 0.70 * (f.past?.[k] || 0), 0.75 * (f.core?.[k] || 0) + 0.25 * (f.grow?.[k] || 0) + 0.25 * (f.born?.[k] || 0), 0.25 * (f.wet?.[k] || 0)), 0, 1);
 export function initRefine(p, L, hcVal, initL, init0) {
   const base = clip(p, 0, 1);
   if (base <= 0) return 0;
   const pH = clip(hcVal, 0, 1);
   const deficit = Math.min(0, 2 * clip(initL, 0, 1) - 1);   // 0 when supportive (I >= 0.5), down to -1 when hostile (I = 0)
   const dLogit = 0.65 * deficit * (1 - pH) * Math.exp(-Math.max(0, L) / 35);
-  let outP = sg(lgt(base) + dLogit);
-  const fGrow = 1 - Math.exp(-Math.max(0, L) / TAU_CONV);
-  const growExp = 0.5 * (1 - pH) * (1 - 0.5 * clip(2 * init0, 0, 1)) * Math.exp(-Math.max(0, L) / 25);
-  outP *= Math.max(1e-3, fGrow) ** growExp;
-  return clip(outP, 0, 1);
+  void init0;
+  return clip(sg(lgt(base) + dLogit), 0, 1);
 }
 export function initMultiplier(L, hcVal, initL, init0) {
   return hcVal > 1e-6 ? initRefine(hcVal, L, hcVal, initL, init0) / hcVal : 1;
@@ -441,7 +442,7 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
   const overperf = Math.max(1, Number.isFinite(S?.trust) ? S.trust : 1);
   const holdMult = Math.exp(clip(Number.isFinite(check) ? check : 0, -0.35, 1) * 0.6);
   const dampDecay = Math.exp(-Math.max(0, s) / 15);
-  const liveSig = new Float32Array(n), coreSig = new Float32Array(n), obsSig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
+  const liveSig = new Float32Array(n), coreSig = new Float32Array(n), obsSig = new Float32Array(n), readySig = new Float32Array(n), vigor = new Float32Array(n), trendMax = new Float32Array(n).fill(-2);
   if (Array.isArray(Fslice)) {
     for (const f of Fslice) {
       if (!f) continue;
@@ -451,6 +452,8 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
         if (lvV > liveSig[k]) liveSig[k] = lvV;
         const cV = Math.min(1, Math.max(cr, 0.7 * gr, 0.8 * bn));
         if (cV > coreSig[k]) coreSig[k] = cV;
+        const rd = obsReadiness(f, k);
+        if (rd > readySig[k]) readySig[k] = rd;
         const v = Math.min(1, Math.max(lvV, 0.8 * cr * overperf));
         if (v > obsSig[k]) obsSig[k] = v;
         const vg = 0.45 * lv + 0.25 * cr + 0.20 * hd + 0.10 * clip(rt / 3, 0, 1);
@@ -460,8 +463,8 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
       }
     }
   }
-  const liveSmooth = G.blur(liveSig, 6), obsSmooth = G.blur(obsSig, 6);
-  const fGrow = 1 - Math.exp(-Math.max(0, Lm) / TAU_CONV);
+  const liveSmooth = G.blur(liveSig, 6), obsSmooth = G.blur(obsSig, 6), readySmooth = G.blur(readySig, 6);
+  const hasRadar = !(S && S.z0 === null);
   const out = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     const obsStrength = clip(Math.max(obsSig[k], obsSmooth[k]), 0, 1);
@@ -469,20 +472,26 @@ export function refineHourMap(G, pNow, hc, Fslice, s, env, S = null, check = 0) 
     const hcK = hc[k];
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
+    const init0 = hasEnv ? env.curve[0][k] : 0.5;
     const supEnv = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
     let pRef;
     if (hcK <= 0) {
       pRef = 0;
     } else if (hasEnv) {
-      const init0 = env.curve[0][k];
       const pSnd = initRefine(hcK, Lm, hcK, initL, init0);
       pRef = hcK + env.w[k] * (pSnd - hcK);
     } else {
-      const growExp = 0.35 * (1 - clip(hcK, 0, 1)) * Math.exp(-Lm / 25);
-      pRef = hcK * (Math.max(1e-3, fGrow) ** growExp);
+      pRef = hcK;
     }
     if (overperf > 1 && pRef > 0) {
       pRef = sg(lgt(pRef) + 0.35 * Math.log(overperf));
+    }
+    if (hasRadar && pRef > 0) {
+      const tau = tauInit(init0);
+      const gInitH = 0.25 * (initLatency(s + 7.5, tau) + initLatency(s + 22.5, tau) + initLatency(s + 37.5, tau) + initLatency(s + 52.5, tau));
+      const readiness = clip(Math.max(readySig[k], readySmooth[k]), 0, 1);
+      const gEff = readiness + (1 - readiness) * gInitH;
+      pRef = 1 - (1 - clip(pRef, 0, 0.999)) ** gEff;
     }
     let obsW;
     if (pNow[k] >= pRef) {
@@ -516,6 +525,7 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
   if (!F) return null;
   const { G } = D, P = new Float32Array(G.n), x = new Float64Array(NF), w = W[L];
   const hr = clip(L / 60, 0, 3), h0 = Math.floor(hr), h1 = Math.min(3, h0 + 1), hf = hr - h0;
+  const hasRadar = !(S && S.z0 === null), tMid = Math.max(0, L - 7.5);
   for (let k = 0; k < G.n; k++) {
     const hasEnv = !!(env && env.w[k] > 0);
     const initL = hasEnv ? env.curve[h0][k] * (1 - hf) + env.curve[h1][k] * hf : 0.5;
@@ -539,6 +549,11 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
         const pRef = initRefine(p, L, F.h[k], initL, init0);
         p = p + quietW * (pRef - p);
       }
+    }
+    if (hasRadar && p > 0) {
+      const rObs = obsReadiness(F, k);
+      const gSlot = rObs + (1 - rObs) * initLatency(tMid, tauInit(init0));
+      p = 1 - (1 - clip(p, 0, 0.999)) ** gSlot;
     }
     P[k] = p;
   }
