@@ -25,7 +25,7 @@ body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-temp
 .btn.ghost{background:#e8eef5;color:var(--site-navy)}
 #mapbox{position:relative;min-height:0}
 #map{position:absolute;inset:0;isolation:isolate;z-index:0}
-.card,.key{z-index:3}.card{position:absolute;left:12px;top:12px;width:min(330px,calc(100% - 24px));background:rgba(255,255,255,.96);border-radius:12px;box-shadow:0 4px 18px rgba(20,40,70,.18);padding:12px 14px;font-size:13.5px;line-height:1.45}
+.card,.key{z-index:3;box-sizing:border-box}.card{position:absolute;left:12px;top:12px;width:min(330px,calc(100% - 24px));background:rgba(255,255,255,.96);border-radius:12px;box-shadow:0 4px 18px rgba(20,40,70,.18);padding:12px 14px;font-size:13.5px;line-height:1.45}
 .card h1{margin:0;font-size:21px;font-weight:900;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .card .sub{color:#45566b;margin:1px 0 0}
 .card .line{margin:8px 0 0;padding-top:8px;border-top:1px solid #e6edf5;color:#36475b}
@@ -54,8 +54,8 @@ body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-temp
 .pop{display:flex;align-items:flex-end;gap:2px;height:64px;margin:8px 0 2px;width:210px}.pop i{flex:1;background:var(--site-blue);border-radius:2px 2px 0 0;min-height:1px}.pop i.on{background:var(--site-red)}
 :focus-visible{outline:3px solid #e0a100;outline-offset:2px}
 @media(max-width:720px){
- .top{padding:6px 10px;gap:6px 8px}.seg button,.seg a{padding:0 10px;font-size:13px}.top .seg:first-child{width:100%;overflow-x:auto}.top .seg:first-child>*{flex:1;text-align:center}
- .wl{display:none}.top select,.top input,.btn{height:40px;font-size:13.5px;padding:0 8px}.top label{flex:1 1 180px;min-width:0}.top input{width:100%;min-width:0}.btn{padding:0 14px}#demo{flex:1 1 100%}#region{flex:0 1 auto}
+ .top{padding:6px 10px;gap:6px 8px}.seg button,.seg a{padding:0 10px;font-size:13px}
+ .wl{display:none}.top select,.top input,.btn{height:40px;font-size:13.5px;padding:0 8px}.top label{flex:1 1 180px;min-width:0}.top input{width:100%;min-width:0}.btn{padding:0 14px}#region{flex:0 1 auto}
  .card{left:8px;top:8px;padding:9px 12px;width:auto;max-width:calc(100% - 16px)}.card .line{display:none}.card.open .line{display:block}
  .key{right:8px;bottom:28px;width:220px}.key .d{display:none}
  .time{padding:6px 10px calc(6px + env(safe-area-inset-bottom))}.steps{display:flex;overflow-x:auto;scrollbar-width:none}.steps button{flex:0 0 62px}.opts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap}.opts label{flex:none}.opts span{margin-left:0;flex:none}}
@@ -65,14 +65,14 @@ body.site-body{height:100dvh;min-height:0;overflow:hidden;display:grid;grid-temp
 [data-theme=dark] :is(.seg,.steps button){background:#1a2638;color:#c6d3e2}[data-theme=dark] .seg button{color:#c6d3e2}[data-theme=dark] :is(.seg [aria-pressed=true],.steps button[aria-pressed=true],#play){background:#6f9cff;color:#08101c}[data-theme=dark] .steps button[aria-pressed=true] small{color:#13233f}
 [data-theme=dark] .top :is(select,input){background:#182334;border-color:#2b3a50;color:#e8eef6;color-scheme:dark}[data-theme=dark] .mapboxgl-popup-content{background:#0f1826;color:#dfe7f1}[data-theme=dark] .mapboxgl-popup-content p{color:#a9b8ca!important}[data-theme=dark] .mapboxgl-popup-tip{border-top-color:#0f1826}
 #hrs,#demo{max-width:172px}.hop{display:inline-flex;align-items:center;gap:6px;min-width:0}.hop .btn{padding:0 12px;font-size:18px}[data-theme=dark] .btn.ghost{background:#1a2638;color:#c6d3e2}
-@media(max-width:720px){.hop{flex:1 1 230px}.hop label{flex:1 1 auto}#hrs,#demo{flex:1 1 120px!important;min-width:0;max-width:none}}
+@media(max-width:720px){.hop{flex:1 1 215px}.top .hop input{padding:0 4px;font-size:13px}.top .hop .btn{padding:0 9px}.hop label{flex:1 1 auto}#hrs,#demo{flex:1 1 84px!important;min-width:0;max-width:none}#hrs:not([hidden])~#demo{display:none}}
 </style>
 </head>
 <body class="site-body">
 <div class="top">
-  <div class="seg" role="group" aria-label="Area" id="areaSeg" hidden><button data-a="England">England and Wales</button><button data-a="Ireland">Ireland</button></div>
+  <div class="seg" role="group" aria-label="Area" id="areaSeg" hidden><button data-a="England">England<span class="wl">&nbsp;and Wales</span></button><button data-a="Ireland">Ireland</button></div>
   <div class="seg" role="group" aria-label="Time"><button id="mLive" aria-pressed="true">Live</button><button id="mArc" aria-pressed="false">Archive</button></div>
-  <span id="arc" style="display:contents"><span class="hop"><button class="btn ghost" id="hrB" aria-label="One hour earlier" title="One hour earlier">‹</button><label><span class="wl">Start from</span> <input type="datetime-local" id="when" step="300" aria-label="Start from"></label><button class="btn ghost" id="hrF" aria-label="One hour later" title="One hour later">›</button></span><select id="hrs" aria-label="Hours in this Hourcast" hidden></select><button class="btn" id="go">Forecast</button>
+  <span id="arc" style="display:contents"><span class="hop"><button class="btn ghost" id="hrB" aria-label="One hour earlier" title="One hour earlier">‹</button><label><span class="wl">Start from</span> <input type="datetime-local" id="when" step="300" aria-label="Start from"></label><button class="btn ghost" id="hrF" aria-label="One hour later" title="One hour later">›</button></span><select id="hrs" aria-label="Hours in this Hourcast" hidden></select>
   <select id="demo" aria-label="Example storms"><option value="">Example storms…</option></select></span>
 </div>
 <div id="mapbox"><div id="map"></div><div class="busy" id="busy" role="status">Loading…</div>
@@ -142,7 +142,7 @@ const mode = (l) => { ST.live = l; $('mLive').setAttribute('aria-pressed', l); $
 const stop = () => { ST.sub = 0; clearInterval(ST.play); ST.play = null; icon(); };
 $('mLive').onclick = () => { mode(true); ST.step = Math.max(1, ST.step); go(); }; $('mArc').onclick = () => { if (!$('when').value) $('when').value = local(Math.floor(Date.now() / 300000) * 300 - 14400); mode(false); go(); };
 $('hrs').onchange = (e) => { if (e.target.value) { $('when').value = local(+e.target.value); go(); } }; for (const [id, d] of [['hrB', -3600], ['hrF', 3600]]) $(id).onclick = () => { const t = fromUK($('when').value); if (t > 0) { $('when').value = local(Math.min(t + d, Math.floor(Date.now() / 300000) * 300)); go(); } };
-$('go').onclick = go; $('areaSeg').onclick = (e) => { const a = e.target.dataset.a; if (a && a !== ST.region) { ST.region = a; area(); go(); } }; $('when').onkeydown = (e) => { if (e.key === 'Enter') go(); }; $('demo').onchange = (e) => { const x = EX[e.target.value]; if (!x) return; ST.region = x[0]; area(); $('when').value = x[1]; go(); };
+$('areaSeg').onclick = (e) => { const a = e.target.closest('button')?.dataset.a; if (a && a !== ST.region) { ST.region = a; area(); go(); } }; let typing = 0; $('when').onchange = () => { clearTimeout(typing); typing = setTimeout(() => { if (!ST.live && fromUK($('when').value) > 0) go(); }, 700); }; $('when').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(typing); go(); } }; $('demo').onchange = (e) => { const x = EX[e.target.value]; if (!x) return; ST.region = x[0]; area(); $('when').value = x[1]; go(); };
 $('steps').onclick = (e) => { const b = e.target.closest('button'); if (b) { stop(); ST.step = +b.dataset.i; draw(); } };
 // playing moves in 5-minute steps, filled in between the 15-minute maps
 $('play').onclick = () => { if (ST.play) { stop(); return draw(); } ST.play = setInterval(() => { if (!ST.r) return; const v = V(ST.r), i = ST.step; if (i && ST.sub < 2 && v.now[i]) ST.sub++; else { ST.sub = 0; let k = i; do k = (k + 1) % (v.n + 1); while (k && !v.now[k - 1]); ST.step = k; if (matchMedia('(max-width:720px)').matches) $('steps').children[k].scrollIntoView({ block: 'nearest', inline: 'center' }); } draw(); }, 280); icon(); };
