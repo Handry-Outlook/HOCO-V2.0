@@ -3,8 +3,8 @@
 // same storm had lightning in the last 90 minutes, how unstable the air is, and what Hourcast says. Learned from about half a million shower snapshots on 57 days;
 // the 7 demo storm days were kept out of the "held" set and are used to check it. The smoothed map signs in nowcast-core.js missed these: a small storm growing from
 // 30 to 54 dBZ was blurred into an ordinary shower, and Hourcast then held it down.
-import * as N from './nowcast-core.js?v=69';
-import { image } from './nowcast-sat.js?v=69';
+import * as N from './nowcast-core.js?v=70';
+import { image } from './nowcast-sat.js?v=70';
 const PAD = 3, med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; }, sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v;
 const maxAt = (G, f, r, c, n) => { let v = 0; if (!f) return 0; for (let y = Math.max(0, r - n); y <= Math.min(G.NR - 1, r + n); y++) for (let x = Math.max(0, c - n); x <= Math.min(G.NC - 1, c + n); x++) if (f[y * G.NC + x] > v) v = f[y * G.NC + x]; return v; };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f[r * G.NC + c]; s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return (s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]) / Math.max(1, (b - a) * (y - x)); }; };
