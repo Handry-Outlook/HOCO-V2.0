@@ -332,7 +332,13 @@ function openAt(lngLat) {
 }
 export function initSoundings(ctx) {
   X = ctx; map = ctx.map;
-  map.on('contextmenu', (e) => { e.originalEvent?.preventDefault?.(); openAt(e.lngLat); });
+  // A right-click opens the sounding, a right-click drag tilts and turns the 3D map. Some computers send the menu event when the button goes down, others when it comes up again, so the sounding always
+  // waits until the button is up and only opens if the pointer stayed where it was.
+  let rd = null; const box = map.getCanvasContainer();
+  box.addEventListener('mousedown', (e) => { rd = e.button === 2 || (e.button === 0 && e.ctrlKey) ? { x: e.clientX, y: e.clientY, down: true, moved: false, at: null } : null; }, true);
+  addEventListener('mousemove', (e) => { if (rd?.down && Math.hypot(e.clientX - rd.x, e.clientY - rd.y) > 4) { rd.moved = true; rd.at = null; } }, true);
+  addEventListener('mouseup', () => { if (!rd?.down) return; rd.down = false; if (rd.at && !rd.moved) openAt(rd.at); rd.at = null; }, true);
+  map.on('contextmenu', (e) => { e.originalEvent?.preventDefault?.(); if (rd?.down) { if (!rd.moved) rd.at = e.lngLat; } else if (!rd?.moved) openAt(e.lngLat); });
   // long-press on touch screens
   let lp = 0, start = null;
   map.on('touchstart', (e) => { clearTimeout(lp); if (e.originalEvent.touches.length !== 1) return; start = e.point; const ll = e.lngLat; lp = setTimeout(() => openAt(ll), 550); });
