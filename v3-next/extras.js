@@ -2,7 +2,7 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=2';
+import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=3';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -141,11 +141,10 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   canvas.width = Wd; canvas.height = Hd;
   const g = canvas.getContext('2d'), img = g.createImageData(Wd, Hd), out = img.data, L = LUT;
   if (fc) {   // the Radar Nowcast: every pixel is looked up once in the newest picture, back along the storm track
-    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd);
+    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
     for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); const row = j * Wd * 4;
-      for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1); if (!(a | b | c | d)) continue; const wx = fx - x0, wy = fy - y0, v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
-        const k = Math.max(0, Math.min(510, Math.round(v + Z1[i] * Math.min(1, v / 40)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
-    sprout(out, Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead, L);
+      for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!(a | b | c | d || nw > 0)) continue; const wx = fx - x0, wy = fy - y0, v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
+        const k = Math.max(0, Math.min(510, Math.round(meld(v + Z1[i] * Math.min(1, v / 40), nw)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
     g.putImageData(img, 0, 0); return got;
   }
   for (let j = 0; j < Hd; j++) {
@@ -379,7 +378,7 @@ function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m |
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
   const satOn = !!(X.S.nowcast && X.nowcast?.get?.('flash'));
-  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b><span><i class="fc-stripe"></i>Possible new shower, from satellite (about 4 in 10 form)</span>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks. A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
+  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks, with likely new showers from satellite grown in (about 4 in 10 form). A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
     + (satOn ? `<div class="okey"><b>Satellite</b><span><i style="background:#c04df0"></i>Cloud flashes (last 15 min, © EUMETSAT)</span></div>` : '')
     + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
