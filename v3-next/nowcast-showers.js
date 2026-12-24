@@ -3,8 +3,8 @@
 // same storm had lightning in the last 90 minutes, how unstable the air is, and what Hourcast says. Learned from about half a million shower snapshots on 57 days;
 // the 7 demo storm days were kept out of the "held" set and are used to check it. The smoothed map signs in nowcast-core.js missed these: a small storm growing from
 // 30 to 54 dBZ was blurred into an ordinary shower, and Hourcast then held it down.
-import * as N from './nowcast-core.js?v=46';
-import { image } from './nowcast-sat.js?v=46';
+import * as N from './nowcast-core.js?v=47';
+import { image } from './nowcast-sat.js?v=47';
 const PAD = 3, med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; }, sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v;
 const maxAt = (G, f, r, c, n) => { let v = 0; if (!f) return 0; for (let y = Math.max(0, r - n); y <= Math.min(G.NR - 1, r + n); y++) for (let x = Math.max(0, c - n); x <= Math.min(G.NC - 1, c + n); x++) if (f[y * G.NC + x] > v) v = f[y * G.NC + x]; return v; };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f[r * G.NC + c]; s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return (s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]) / Math.max(1, (b - a) * (y - x)); }; };
@@ -43,6 +43,19 @@ export function blend(G, p, S, s, day) { if (!p || !S.length || day <= 0) return
   for (const c of S) { const v = mid(c.p), u = s / 60, x0 = c.c + c.vx * u / 5, y0 = c.r + c.vy * u / 5, dx = c.vx / 5, dy = c.vy / 5, L = dx * dx + dy * dy, gone = BLEND.gone + BLEND.grow * u, R = Math.ceil(gone / 5);
     for (let r = Math.max(0, Math.floor(Math.min(y0, y0 + dy)) - R); r <= Math.min(G.NR - 1, Math.ceil(Math.max(y0, y0 + dy)) + R); r++) for (let q = Math.max(0, Math.floor(Math.min(x0, x0 + dx)) - R); q <= Math.min(G.NC - 1, Math.ceil(Math.max(x0, x0 + dx)) + R); q++) { const t = L ? clip(((q - x0) * dx + (r - y0) * dy) / L, 0, 1) : 0, a = clip((gone - 5 * Math.hypot(q - x0 - t * dx, r - y0 - t * dy)) / (gone - BLEND.full), 0, 1), k = r * G.NC + q; if (a > cov[k]) cov[k] = a; if (a * v > top[k]) top[k] = a * v; } }
   return Float32Array.from(p, (x, k) => { if (!cov[k]) return x; const z = lg(x), d = lg(top[k] / cov[k]) - z; return sg(z + cov[k] * (d > 0 ? up : dn) * d); }); }
+// Several signs in one place: a growing shower heading for a Watch area (cumulus building in unstable air; it need not be the same spot) where Hourcast expects storms too.
+// Tested twice. On 320 saved starts the second and third hour were clearly too low there (44% and 41% forecast, 46-62% and 49-53% seen); on 85 other starts they were right on
+// average (43% and 39% forecast, 39% and 39% seen) and a large lift overshot. So the lift is small, about 5 points. None in the first hour, beside live storms (both were high
+// enough already), or for Long shots or two signs out of three (no sign of being too low).
+export const TOGETHER = { add: [0, 0.25, 0.3], full: 13, gone: 25, watch: [0.05, 0.15], hc: [0.12, 0.15] };
+// w: watchMask's fields; near: its Watch mask blurred over 20 km. Returns how much to add (in log odds) for the hour starting s minutes ahead, or null
+export function together(G, S, w, near, s, day = 1) { const Q = TOGETHER, i = Math.min(1, Math.floor(s / 60)), t0 = Math.min(1, s / 60 - i), add = day * (Q.add[i] * (1 - t0) + Q.add[i + 1] * t0); if (!(add > 0)) return null; let o = null;
+  for (const c of S) { if (!(c.p[0] >= 0.2) || c.x[DIST] < 15) continue; let h = 0; for (let u = s; u <= s + 60; u += 10) h = Math.max(h, maxAt(G, w.h, Math.round(c.r + c.vy * u / 300), Math.round(c.c + c.vx * u / 300), 4)); const H = clip((h - Q.hc[0]) / Q.hc[1], 0, 1); if (!H) continue;
+    const u = s / 60, x0 = c.c + c.vx * u / 5, y0 = c.r + c.vy * u / 5, dx = c.vx / 5, dy = c.vy / 5, L = dx * dx + dy * dy, R = Math.ceil(Q.gone / 5);
+    for (let r = Math.max(0, Math.floor(Math.min(y0, y0 + dy)) - R); r <= Math.min(G.NR - 1, Math.ceil(Math.max(y0, y0 + dy)) + R); r++) for (let q = Math.max(0, Math.floor(Math.min(x0, x0 + dx)) - R); q <= Math.min(G.NC - 1, Math.ceil(Math.max(x0, x0 + dx)) + R); q++) { const k = r * G.NC + q, W = clip((near[k] - Q.watch[0]) / Q.watch[1], 0, 1); if (!W) continue;
+      const t = L ? clip(((q - x0) * dx + (r - y0) * dy) / L, 0, 1) : 0, v = add * H * W * clip((Q.gone - 5 * Math.hypot(q - x0 - t * dx, r - y0 - t * dy)) / (Q.gone - Q.full), 0, 1); if (v > 0) { o ??= new Float32Array(G.n); if (v > o[k]) o[k] = v; if (G.isIn(k)) c.agree = Math.max(c.agree || 0, v / add); } } } return o; }
+// maps are 0-250 on the fine grid. Places at 0 stay at 0
+export const lift = (map, d) => map && d ? Uint8Array.from(map, (v, k) => { if (!v || !d[k]) return v; const p = clip(v / 250, 1e-3, 0.995); return Math.round(250 * sg(Math.log(p / (1 - p)) + d[k])); }) : map;
 // Showers worth pointing out: no lightning yet, none within 25 km, and at least a 20% chance in the next hour. On 64 past days, each hidden in turn, 35% of these had
 // lightning within an hour and 59% within 3 hours (51% where no storm was within 60 km); half of the first strikes came 24 minutes or more after the mark.
 const degC = (v) => Math.round(v >= 209 ? -60 - (v - 209) / 46 * 20 : v >= 140 ? -30 - (v - 140) / 69 * 30 : v >= 74 ? -(v - 74) / 66 * 30 : 30 - v / 74 * 30);
