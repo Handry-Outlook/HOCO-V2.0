@@ -287,7 +287,7 @@ export function strikeFeatures(list, t, s) {
   return { type: 'FeatureCollection', features: feats };
 }
 function drawStrikes() {
-  const map = X.map; if (!O.strikes || O.t == null || !O.strikeData) return;
+  const map = X.map; if (!O.strikes || O.t == null || (!O.strikeData && !O.fcBase)) return;
   const g = O.fcBase ? { type: 'FeatureCollection', features: [] } : strikeGeo();   // no strikes over a forecast picture
   if (map.getSource('strikes')) map.getSource('strikes').setData(g);
   else {
@@ -417,7 +417,8 @@ async function setTime(ms, force, opts = {}) {
   Snd?.setTime(O.t);
   const sl = $('obsSlider'); sl.value = Math.round((O.t - O.t0) / RADAR_STEP); sl.style.setProperty('--pct', sl.max > 0 ? sl.value / sl.max * 100 + '%' : '100%');
   renderObsHead();
-  if (O.strikes) {
+  if (O.strikes && O.fcBase) drawStrikes();   // a forecast picture has no strikes to wait for
+  else if (O.strikes) {
     const run = O.run;
     const period = obsRange(run);
     const ownPeriod = effMode() === 'run';
