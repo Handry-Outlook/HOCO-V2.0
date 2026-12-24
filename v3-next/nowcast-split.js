@@ -6,12 +6,14 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
   let on = false, map = null, box = null, ready = false, moving = false, pool = null, style = null, radar = null, hadFc = false, tok = 0;
   const label = () => map.getStyle().layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field'])?.id;
   function build() {
-    box = document.createElement('div'); box.id = 'splitWrap'; box.innerHTML = '<div id="mapB" aria-label="Observed radar and lightning"></div><div class="split-tag" id="splitTagA"></div><div class="split-tag fc" id="splitTagB"></div><div class="split-none hidden" id="splitNone"><b>Not happened yet</b><span>Pick an earlier start time with History to compare with what really happened.</span></div>';
+    box = document.createElement('div'); box.id = 'splitWrap'; box.innerHTML = '<div id="mapB" aria-label="Observed radar and lightning"></div><div class="split-tag" id="splitTagA"></div><div class="split-tag fc" id="splitTagB"></div><div class="split-dot hidden" id="splitDot"><i></i><b></b></div><div class="split-none hidden" id="splitNone"><b>Not happened yet</b><span>Pick an earlier start time with History to compare with what really happened.</span></div>';
     X.map.getContainer().after(box); layout(); style = X.styleUrl();
     map = new mapboxgl.Map({ container: 'mapB', style, center: X.map.getCenter(), zoom: X.map.getZoom(), attributionControl: false, dragRotate: false, pitchWithRotate: false, fadeDuration: 0 });
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left'); map.touchZoomRotate.disableRotation();
     radar = newRadarState('radar-b'); radar.add = (co, m, st) => addCanvasRadar(co, m, st, m.getLayer('hoco-line') ? 'hoco-line' : label(), X.radarOpacity ? X.radarOpacity() : .85); X.map.on('styledata', later); X.map.on('data', (e) => { if (e.dataType === 'source' && !e.tile) later(); });
     map.on('style.load', () => { ready = true; radar.key = ''; base = new Set(map.getStyle().layers.map(l => l.id)); have.clear(); seen.clear(); mirror(); labels(); sync(); });
+    // the risk value under the pointer: the card at the pointer, a small mark with the same value at the same place on the other half
+    let raf = 0; map.on('mousemove', (e) => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; X.probeOn(e.point, map.getContainer().getBoundingClientRect()); }); }); map.on('mouseout', () => X.probeOn(null)); map.on('click', (e) => { if (!e.originalEvent?.target?.closest?.('.nc-sv, .mapboxgl-marker, .mapboxgl-popup')) X.probeOn(e.point, map.getContainer().getBoundingClientRect()); });
     map.on('move', () => follow(map, X.map)); map.on('moveend', () => { if (on) sync(); }); X.map.on('move', () => { if (on) follow(X.map, map); });
   }
   const follow = (a, b) => { if (moving || !on) return; moving = true; try { b.jumpTo({ center: a.getCenter(), zoom: a.getZoom() }); } finally { moving = false; } };
@@ -55,9 +57,11 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
       const s = map.getSource('strikes-b'); if (s) s.setData(g); else { map.addSource('strikes-b', { type: 'geojson', data: g }); map.addLayer(strikeLayer('strikes-b'), label()); } })();
     await Promise.all([strikes.catch(() => {}), future ? null : paintRadar(map, radar, t, playing).catch(() => {})]); if (map.getLayer('radar-b') && X.radarOpacity) map.setPaintProperty('radar-b', 'raster-opacity', X.radarOpacity()); later();
   }
-  function exit() { if (!on) return; on = false; document.body.classList.remove('nc-split', 'split-side', 'split-big'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); labels(); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
+  function twin(props, point, box) { const d = $('splitDot'); if (!d) return; if (!on || !props || !point || !box) return d.classList.add('hidden'); const A = X.map.getContainer().getBoundingClientRect(), o = Math.abs(box.left - A.left) + Math.abs(box.top - A.top) < 2 ? map.getContainer().getBoundingClientRect() : A, r = X.riskOf(props), b = X.bandFor(r);
+    d.style.left = o.left + point.x + 'px'; d.style.top = o.top + point.y + 'px'; d.lastChild.textContent = r < 1 ? '<1%' : Math.round(r) + '%'; d.firstChild.style.background = b ? b.fill : '#fff'; d.classList.remove('hidden'); }
+  function exit() { if (!on) return; on = false; twin(); document.body.classList.remove('nc-split', 'split-side', 'split-big'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); labels(); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
   function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; box?.classList.remove('hidden'); if (!map) build(); else { if (style !== X.styleUrl()) restyle(); layout(); follow(X.map, map); mirror(); labels(); radar.key = ''; } X.map.jumpTo({ center: view, zoom: zoom - .5 }); }
   const restyle = () => { if (!map) return; style = X.styleUrl(); ready = false; map.setStyle(style, { diff: false }); };
   addEventListener('resize', () => { if (on) { layout(); sync(); } });
-  return { enter, exit, sync, layout, active: () => on, geo: later, labels, restyle: () => { if (on && style !== X.styleUrl()) restyle(); } };
+  return { enter, exit, sync, layout, active: () => on, geo: later, labels, twin, restyle: () => { if (on && style !== X.styleUrl()) restyle(); } };
 }

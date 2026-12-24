@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=57">
+<link rel="stylesheet" href="styles.css?v=58">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -685,14 +685,15 @@ function spreadProbe({ mean, sigma, values }, near) {
       <div class="spread-members">${Array.from(values, (value, i) => `<span>${spreadEscape(names[i])} <b>${value}%</b></span>`).join('')}</div>
     </div>`;
 }
-function showProbe(props, point) {
+function showProbe(props, point, box = null) {   // box: where the map is that was pointed at (the split view has two)
+  box ||= map.getContainer().getBoundingClientRect(); Extras.onProbe?.(props, point, box);
   if (!props) { probe.classList.add('hidden'); return; }
-  lastProbe = { props, point };
+  lastProbe = { props, point, box };
   if (props.m_label) {   // Manual HOCO: the forecaster's category, not a modelled percentage
     const c = MANUAL_CATS[props.m_rank] || {}, near = point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nearestPlace(ll.lat, ll.lng); })() : '';
     probe.innerHTML = `<div class="top"><span class="sw" style="background:${c.color};border:1px solid var(--border)"></span><b>${c.title}</b><small>manual outlook<br>${c.text || ''}</small></div><small>Near ${near} · issued by the forecaster</small>`;
     probe.classList.remove('hidden');
-    if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 120; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
+    if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 120; let x = box.left + point.x + 18, y = box.top + point.y + 18; if (x + w > innerWidth - 10) x = box.left + point.x - w - 18; if (y + h > innerHeight - 10) y = box.top + point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
     return;
   }
   const risk = riskOf(props), b = bandFor(risk), agree = Number(props.agree), nmod = Number(props.nmod);
@@ -701,7 +702,7 @@ function showProbe(props, point) {
   const sev = point && map.unproject && S.sevGeo && severityVisible() ? (() => { const ll = map.unproject([point.x, point.y]); return severityAt(S.sevGeo, ll.lng, ll.lat); })() : null;
   const sevHtml = sev ? `<div class="probe-sev"><span class="sev-badge l${sev.level}">${SEVERITY_LEVELS[sev.level]?.label || 'Severe'}</span><small>${sev.hazards?.length ? `Flagged here: ${formatHazards(sev.hazards, sev.level).join(' · ')}` : (SEVERITY_LEVELS[sev.level]?.title || '')}</small></div>` : '';
   let contrib = '';
-  if (S.role === 'developer' && props.src && !MODEL_NAMES) loadModelNames().then(() => { if (MODEL_NAMES && !probe.classList.contains('hidden') && lastProbe) showProbe(lastProbe.props, lastProbe.point); });
+  if (S.role === 'developer' && props.src && !MODEL_NAMES) loadModelNames().then(() => { if (MODEL_NAMES && !probe.classList.contains('hidden') && lastProbe) showProbe(lastProbe.props, lastProbe.point, lastProbe.box); });
   if (S.role === 'developer' && props.src) {
     const parts = String(props.src).split(',').map(x => x.split(':')).filter(x => x.length === 2).map(([c, v]) => [(MODEL_NAMES && MODEL_NAMES[c]) || c, +v]).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (parts.length) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span>${parts.map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${Math.min(100, v)}%"></i></span><b>${v}%</b></div>`).join('')}</div>`;
@@ -711,7 +712,7 @@ function showProbe(props, point) {
   probe.innerHTML = props.spread && spreadActive() ? spreadProbe(props.spread, near) :
     `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${sevHtml}${pips}<small>Near ${near} · ${S.nowcast ? `${nowcast.durPhrase()}, ${$('nowPreview').textContent}` : S.timing ? 'selected window' : 'whole period'}</small>${why ? `<small>${why}</small>` : ''}${contrib}`;
   probe.classList.remove('hidden');
-  if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 160; let x = point.x + 18, y = point.y + 18; if (x + w > innerWidth - 10) x = point.x - w - 18; if (y + h > innerHeight - 10) y = point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
+  if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 160; let x = box.left + point.x + 18, y = box.top + point.y + 18; if (x + w > innerWidth - 10) x = box.left + point.x - w - 18; if (y + h > innerHeight - 10) y = box.top + point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
 }
 // Developers see real model names in the hover card; everyone else never receives them.
 let MODEL_NAMES = null;
@@ -721,7 +722,7 @@ async function loadModelNames() { if (S.role !== 'developer' || MODEL_NAMES) ret
     if (c) { MODEL_NAMES = {}; Object.entries(c).forEach(([k, v]) => { if (typeof v === 'string') MODEL_NAMES[k] = v; else if (v && v.name) MODEL_NAMES[k] = v.name; }); } } catch (e) { MODEL_NAMES = null; } })(); return namesLoading; }
 let raf = null;
 map.on('mousemove', (e) => { if (raf) return; raf = requestAnimationFrame(() => { raf = null; showProbe(probeAt(e.point), e.point); }); });
-map.on('mouseout', () => probe.classList.add('hidden'));
+map.on('mouseout', () => showProbe(null));
 map.on('dragstart', () => probe.classList.add('hidden')); map.on('zoomstart', () => { if (!matchMedia('(hover:hover)').matches) probe.classList.add('hidden'); });
 map.on('click', (e) => {
   if (e.originalEvent?.target?.closest?.('.nc-sv, .mapboxgl-marker, .mapboxgl-popup')) return;
@@ -1825,9 +1826,9 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=115').then((m) => {
+import('./extras.js?v=116').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
-    srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
+    probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
     riskAtGeo, runsFor, addDays, nearestPlace, colorExpr, mapStyle: () => SETTINGS.mapStyle, setMapStyle: (k) => { const s = { ...SETTINGS, mapStyle: k, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } applySettings(s, { mapStyle: k }); },
     setting: (k) => SETTINGS[k], setSetting: (k, v) => { const s2 = { ...SETTINGS, [k]: v, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s2)); } catch (e) { } applySettings(s2, { [k]: v }); },
