@@ -2,8 +2,8 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=10';
-import { createSplit } from './nowcast-split.js?v=7';
+import { mesh, sprout, meld, wane, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=11';
+import { createSplit } from './nowcast-split.js?v=8';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null;
@@ -142,10 +142,10 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   canvas.width = Wd; canvas.height = Hd;
   const g = canvas.getContext('2d'), img = g.createImageData(Wd, Hd), out = img.data, L = LUT;
   if (fc) {   // the Radar Nowcast: every pixel is looked up once in the newest picture, back along the storm track
-    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
-    for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); const row = j * Wd * 4;
+    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
+    for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); m.b(j, B1); const row = j * Wd * 4;
       for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!(a | b | c | d || nw > 0)) continue; const wx = fx - x0, wy = fy - y0, v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
-        const k = Math.max(0, Math.min(510, Math.round(meld(v + Z1[i] * Math.min(1, v / 40), nw)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
+        const k = Math.max(0, Math.min(510, Math.round(meld(wane(v + Z1[i] * Math.min(1, v / 40), B1[i]), nw)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
     g.putImageData(img, 0, 0); return got;
   }
   for (let j = 0; j < Hd; j++) {
@@ -164,7 +164,8 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
 }
 // The corners of what is on screen. On the 3D globe the edges are curved, so there it is the box around everything in view.
 function corners(map, W, H) {
-  if (map.getProjection?.()?.name === 'globe' && map.getZoom() < 7) { const b = map.getBounds(); if (b && b.getEast() - b.getWest() < 200) return [{ lng: b.getWest(), lat: Math.min(80, b.getNorth()) }, { lng: b.getEast(), lat: Math.max(-80, b.getSouth()) }]; }
+  // Tilted, it would reach the horizon: then no further than 1.6 times what the flat map would show, so the picture stays sharp.
+  if (map.getProjection?.()?.name === 'globe') { const b = map.getBounds(), c = map.getCenter(), k = map.getPitch() > 1 ? 1.6 : 1.15, dx = W / (512 * 2 ** map.getZoom()) * 360 / 2 * k, dy = dx * H / W * Math.cos(c.lat * Math.PI / 180), turn = Math.abs(Math.sin(map.getBearing() * Math.PI / 180)) * (H > W ? H / W : W / H), ex = dx * (1 + turn), ey = dy * (1 + turn); return [{ lng: Math.max(b.getWest(), c.lng - ex), lat: Math.min(80, b.getNorth(), c.lat + ey) }, { lng: Math.min(b.getEast(), c.lng + ex), lat: Math.max(-80, b.getSouth(), c.lat - ey) }]; }
   return [map.unproject([0, 0]), map.unproject([W, H])];
 }
 // Draw one radar frame for any map (the main map, or a compare map). st keeps that map's canvas and state.
@@ -586,7 +587,8 @@ function renderLayersPop() {
     <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Forecast as outlines only</b><small>Handy with radar on</small></span><input type="checkbox" class="switch" id="lyHocoLines" ${O.outlines ? 'checked' : ''}></label>
-    <label class="item layer"><span><b>3D globe</b><small>Off: flat map. On: the map curves like the Earth</small></span><input type="checkbox" class="switch" id="lyGlobe" ${X.setting?.('globe') ? 'checked' : ''}></label>
+    <label class="item layer"><span><b>3D globe</b><small>The map curves like the Earth. Tilt and turn it with a right-click drag, or two fingers on a phone</small></span><input type="checkbox" class="switch" id="lyGlobe" ${X.setting?.('globe') ? 'checked' : ''}></label>
+    <div class="ly-sliders" id="lyTiltRow" ${X.setting?.('globe') ? '' : 'hidden'}><label><span>Tilt</span><input type="range" id="lyTilt" aria-label="Map tilt" min="0" max="65" step="1" value="${Math.round(X.map.getPitch())}" style="--pct:${X.map.getPitch() / 65 * 100}%"><output id="lyTiltOut">${Math.round(X.map.getPitch())}°</output></label></div>
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
@@ -596,7 +598,9 @@ function renderLayersPop() {
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
-  $('lyGlobe').onchange = (e) => X.setSetting?.('globe', e.target.checked);
+  $('lyGlobe').onchange = (e) => { X.setSetting?.('globe', e.target.checked); $('lyTiltRow').hidden = !e.target.checked; tiltOut(); };
+  const tiltOut = () => { const e = $('lyTilt'), v = Math.round(X.map.getPitch()); if (!e) return; e.value = v; e.style.setProperty('--pct', v / 65 * 100 + '%'); $('lyTiltOut').textContent = v + '°'; };
+  $('lyTilt').oninput = (e) => { const v = +e.target.value; X.map.jumpTo({ pitch: v }); e.target.style.setProperty('--pct', v / 65 * 100 + '%'); $('lyTiltOut').textContent = v + '°'; };
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);
   pop.querySelectorAll('[data-style]').forEach(b => b.onclick = () => { X.setMapStyle(b.dataset.style); pop.querySelectorAll('[data-style]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   pop.querySelector('[data-close]').onclick = () => { pop.classList.add('hidden'); $('layersBtn').setAttribute('aria-expanded', 'false'); $('layersBtn').focus(); };
