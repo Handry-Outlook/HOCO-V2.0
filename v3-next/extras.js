@@ -554,7 +554,8 @@ function renderLayersPop() {
       <label><span>Forecast opacity</span><input type="range" id="lyOp" aria-label="Forecast opacity" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
       <label><span>Radar strength</span><input type="range" id="lyROp" aria-label="Radar strength" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
     </div>
-    ${X.S.nowcast ? `<label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
+    ${X.S.nowcast ? `<label class="item layer"><span><b>Bolder Nowcast</b><small>Shows early signs higher and stays closer to Hourcast. Catches a few more storms, with more false alarms</small></span><input type="checkbox" class="switch" id="lyNowBold" ${X.nowcast.get('bold') ? 'checked' : ''}></label>
+    <label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Storms may start here</b><small>Areas where storms may start, and showers that may become storms. A heads-up, not a forecast</small></span><input type="checkbox" class="switch" id="lyNowWatch" ${X.nowcast.get('watch') ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Satellite flashes</b><small>Lightning seen from space, last 15 minutes. © EUMETSAT</small></span><input type="checkbox" class="switch" id="lyNowFlash" ${X.nowcast.get('flash') ? 'checked' : ''}></label>` : `<label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>`}
@@ -564,7 +565,7 @@ function renderLayersPop() {
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
-  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowWatch', 'watch'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
+  for (const [id, k] of [['lyNowBold', 'bold'], ['lyNowSev', 'severe'], ['lyNowWatch', 'watch'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
   wireSat();
   if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
