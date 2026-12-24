@@ -3,7 +3,7 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
 import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=10';
-import { createSplit } from './nowcast-split.js?v=6';
+import { createSplit } from './nowcast-split.js?v=7';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null;
@@ -162,6 +162,11 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   g.putImageData(img, 0, 0);
   return got;
 }
+// The corners of what is on screen. On the 3D globe the edges are curved, so there it is the box around everything in view.
+function corners(map, W, H) {
+  if (map.getProjection?.()?.name === 'globe' && map.getZoom() < 7) { const b = map.getBounds(); if (b && b.getEast() - b.getWest() < 200) return [{ lng: b.getWest(), lat: Math.min(80, b.getNorth()) }, { lng: b.getEast(), lat: Math.max(-80, b.getSouth()) }]; }
+  return [map.unproject([0, 0]), map.unproject([W, H])];
+}
 // Draw one radar frame for any map (the main map, or a compare map). st keeps that map's canvas and state.
 export async function paintRadar(map, st, t, playing, info) {
   const cv = map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight; if (!W || !H || t == null) return;
@@ -169,7 +174,7 @@ export async function paintRadar(map, st, t, playing, info) {
   let dpr = playing ? 1 : Math.max(1, Math.min(2, Math.ceil((devicePixelRatio || 1) - 1e-3)));
   while ((W * dpr > 4096 || H * dpr > 4096 || W * H * dpr * dpr > 5e6) && dpr > 1) dpr -= 0.5;
   const Wd = Math.round(W * dpr), Hd = Math.round(H * dpr);
-  const nw = map.unproject([0, 0]), se = map.unproject([W, H]);
+  const [nw, se] = corners(map, W, H);
   // native data zoom: one level sharper than the screen needs, capped at the provider's z7
   const fc = st === MAIN_RADAR ? forecastAt(t) : null, win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5, fc ? 2 : 1), frame = frameOf(t), key = `${fc ? 'fc' + fc.flow.t + '|' : ''}${paletteRev}|${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
   if (key === st.key) return;
@@ -581,6 +586,7 @@ function renderLayersPop() {
     <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
     <label class="item layer"><span><b>Map outlines</b><small>Coasts and borders on top of the colours</small></span><input type="checkbox" class="switch" id="lyOutlines" ${X.outlines() ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Forecast as outlines only</b><small>Handy with radar on</small></span><input type="checkbox" class="switch" id="lyHocoLines" ${O.outlines ? 'checked' : ''}></label>
+    <label class="item layer"><span><b>3D globe</b><small>Off: flat map. On: the map curves like the Earth</small></span><input type="checkbox" class="switch" id="lyGlobe" ${X.setting?.('globe') ? 'checked' : ''}></label>
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
@@ -590,6 +596,7 @@ function renderLayersPop() {
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();
   $('lyOutlines').onchange = (e) => X.setOutlines(e.target.checked);
+  $('lyGlobe').onchange = (e) => X.setSetting?.('globe', e.target.checked);
   $('lyHocoLines').onchange = (e) => setOutlines(e.target.checked);
   pop.querySelectorAll('[data-style]').forEach(b => b.onclick = () => { X.setMapStyle(b.dataset.style); pop.querySelectorAll('[data-style]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   pop.querySelector('[data-close]').onclick = () => { pop.classList.add('hidden'); $('layersBtn').setAttribute('aria-expanded', 'false'); $('layersBtn').focus(); };
@@ -1087,7 +1094,7 @@ export function onShownOutlook(run) {
 }
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again
-export const onGeo = () => Split?.geo(), onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
+export const onProjection = () => { MAIN_RADAR.key = ''; Split?.projection(); if (O.radar) drawRadar(); }, onGeo = () => Split?.geo(), onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
 export function onStyle() {
   Split?.restyle();
   O.frameKey = ''; MAIN_RADAR.key = ''; lineSaved = null;

@@ -283,7 +283,7 @@ const PLACES = [['London',51.51,-0.13],['Brighton',50.82,-0.14],['Southampton',5
 let Tools = { onRuns() {}, signedOut() {}, openTab() {} };
 let Extras = { onShown() {}, onShownOutlook() {}, syncNowcastObs() { return Promise.resolve(); }, prefetchRadar() {}, obsActive() { return false; }, obsRadarOn() { return false; }, onEmpty() {}, onStyle() {}, openShortcuts() {}, openCookies() {}, syncCookieBar() {}, checkAlerts() {}, archiveMode() {}, openAlerts() {} };
 let Stage4 = { canInstall: () => false, renderAds() {}, startTutorial() {}, openSettings() {}, openAccuracy() {}, install() {}, openEmbed() {}, openUpgrade() {}, openApi() {}, openEurope() {}, openCompare() {}, openHazardSplit() {}, renderSettings() {}, comparing: () => false, loadTo() {}, installBanner() {} };
-const SET_DEFAULTS = { outlines: true, severity: true, mapStyle: 'default', opacity: 1, radarOpacity: 0.85, region: '', changed: true, palette: 'standard', strikesDefault: false, notifyRuns: true };
+const SET_DEFAULTS = { globe: false, outlines: true, severity: true, mapStyle: 'default', opacity: 1, radarOpacity: 0.85, region: '', changed: true, palette: 'standard', strikesDefault: false, notifyRuns: true };
 const SETTINGS = (() => { try { const s = { ...SET_DEFAULTS, ...JSON.parse(localStorage.getItem('hocoSettings') || '{}') }; if (s.mapStyle === 'standard' && !s.styleV2) s.mapStyle = 'default'; return s; } catch (e) { return { ...SET_DEFAULTS }; } })();
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 if (EMBED) document.body.classList.add('embed');
@@ -481,6 +481,7 @@ const severityVisible = () => SETTINGS.severity !== false && !spreadActive();
 function applySettings(s, patch) {
   Object.assign(SETTINGS, s);
   if ('mapStyle' in patch) { const next = styleUrl(); if (next !== currentStyleUrl) { currentStyleUrl = next; map.setStyle(next, { diff: false }); } }
+  if ('globe' in patch) { map.setProjection(s.globe ? 'globe' : 'mercator'); Extras.onProjection?.(); }
   if ('outlines' in patch) setOutlines(s.outlines !== false);
   if ('severity' in patch) syncSeverityLayers(map, S.sevGeo, severityVisible());
   if ('opacity' in patch && map.getLayer('hoco-fill')) map.setPaintProperty('hoco-fill', 'fill-opacity', fillOp(S.geo));
@@ -512,7 +513,7 @@ renderLegend();
 // ---------- map ----------
 const initialRegion = REGIONS.find(region => region.id === S.region);
 const map = new mapboxgl.Map({ container: 'map', style: styleUrl(), cooperativeGestures: LITE,
-  bounds: [[initialRegion.west, initialRegion.south], [initialRegion.east, initialRegion.north]], fitBoundsOptions: { padding: innerWidth <= 640 ? { top: 110, bottom: 130, left: 10, right: 10 } : { top: 80, bottom: 100, left: innerWidth > 1100 ? 120 : 20, right: 20 } }, attributionControl: false, logoPosition: 'bottom-left', projection: 'mercator', preserveDrawingBuffer: true });
+  bounds: [[initialRegion.west, initialRegion.south], [initialRegion.east, initialRegion.north]], fitBoundsOptions: { padding: innerWidth <= 640 ? { top: 110, bottom: 130, left: 10, right: 10 } : { top: 80, bottom: 100, left: innerWidth > 1100 ? 120 : 20, right: 20 } }, attributionControl: false, logoPosition: 'bottom-left', projection: SETTINGS.globe && !EMBED ? 'globe' : 'mercator', preserveDrawingBuffer: true });
 map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left');
 map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation?.();
 // Keep the Mapbox logo and credits visible: lift them above the dock / phone sheet when those cover the corner.
@@ -1826,7 +1827,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=116').then((m) => {
+import('./extras.js?v=117').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
