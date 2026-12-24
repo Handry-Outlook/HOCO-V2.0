@@ -1,8 +1,8 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=42';
+import * as N from './nowcast-core.js?v=43';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=42';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=42';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=43';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=43';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -167,6 +167,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   const D = { G: GW, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
   const early = Promise.all([...[lag, lag + 5, lag + 10, lag + 15, lag + 30].map(m => frame(region, 1, (T - m * 60) * 1000, live)), stability(GW, T).catch(() => null), W.fresh?.terrain ? terrain(GW) : null]);
   const [h] = await Promise.all([hourcast(region, GW, T, base, q.dayFallback || null), ...rf.map(async ms => { const z = await frame(region, 1, ms, live); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
+  { const raw = P; P = await N.dropStrays(GW, P, T, live ? T + 1 : Math.min(T + 10800, Date.now() / 1000), lag, ms => D.radar.has(ms) ? D.radar.get(ms) : frame(region, 1, ms, live)); if (dead()) return; if (P !== raw) D.bins = N.binStrikes(GW, P, t0, NB).bins; }
   const b0Init = (T - t0) / 300; let S = N.state(D, b0Init);
   // a lightning feed that has stopped would look like every storm dying at once
   let europe = null; if (live) { let last = 0, before = 0; for (const p of P) if (p.t <= T && p.t > last) last = p.t; for (const p of P) if (p.t <= last && p.t > last - 3600) before++; europe = { gap: T - last, before }; }

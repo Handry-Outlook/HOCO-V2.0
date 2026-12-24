@@ -50,6 +50,14 @@ export function makeGrid(region, fine = 1, rad = RAD, pad = null) {   // fine: 1
 // ---- strikes in 5-minute bins
 export function binStrikes(G, points, t0, NB) { const bins = Array.from({ length: NB }, () => []); let n = 0;
   for (const p of points) { const b = Math.floor((p.t - t0) / 300); if (b < 0 || b >= NB) continue; const k = G.cell(p.lat, p.lon); if (k >= 0) { bins[b].push(k); n++; } } return { bins, n }; }
+// Stray strikes: lightning put in the wrong place by the network, most often at night when there are big storms far away. One is dropped only if no other
+// strike fell within about 25 km and fewer than 5 within about 60 km in the 20 minutes around it, and the radar shows nothing within 20 km. On 11 past days only
+// about 1 in 10 of these was followed by a storm within the hour; with storms around, or any rain near, it was about half, so those are kept. With no radar
+// picture it is kept too. Strikes before T are judged only on what was known at T. `get` gives the radar picture for a time.
+export async function dropStrays(G, P, T, to, lag, get) { const q = P.filter(p => p.t >= T - 5400 && p.t < to && G.cell(p.lat, p.lon) >= 0).sort((a, b) => a.t - b.t), lone = [], by = (a, b, r) => Math.abs(a.lat - b.lat) < 0.23 * r && Math.abs(a.lon - b.lon) < 0.37 * r;
+  for (let i = 0; i < q.length; i++) { const p = q[i], end = p.t <= T ? T : Infinity; let c = 0; const add = (o) => { c += by(o, p, 1) ? 5 : by(o, p, 2.4) ? 1 : 0; }; for (let j = i - 1; j >= 0 && c < 5 && p.t - q[j].t < 1200; j--) add(q[j]); for (let j = i + 1; j < q.length && c < 5 && q[j].t <= end && q[j].t - p.t < 1200; j++) add(q[j]); if (c < 5) lone.push(p); }
+  if (!lone.length) return P; const base = T - lag * 60, at = (p) => (base + Math.min(p.t <= T ? 0 : 99, Math.max(-5, Math.round((p.t - base) / 900))) * 900) * 1000, Z = new Map(); await Promise.all([...new Set(lone.map(at))].map(async ms => { let z = null; try { z = await get(ms); } catch (e) { /* no picture: the strike is kept */ } Z.set(ms, z); }));
+  const bad = new Set(lone.filter(p => { const z = Z.get(at(p)); if (!z) return false; const k = G.cell(p.lat, p.lon), r = (k / G.NC) | 0, c = k % G.NC; for (let y = Math.max(0, r - 4); y <= Math.min(G.NR - 1, r + 4); y++) for (let x = Math.max(0, c - 4); x <= Math.min(G.NC - 1, c + 4); x++) if (z[y * G.NC + x] >= 12) return false; return true; })); return bad.size ? P.filter(p => !bad.has(p)) : P; }
 export const counts = (G, bins, a, b) => { const o = new Float32Array(G.n); for (let i = Math.max(0, a); i < b; i++) for (const k of bins[i] || []) o[k]++; return o; };
 export const footprint = (G, bins, a, b) => { const o = new Float32Array(G.n); for (let i = Math.max(0, a); i < b; i++) for (const k of bins[i] || []) o[k] = 1; return G.dilate(o); };
 
