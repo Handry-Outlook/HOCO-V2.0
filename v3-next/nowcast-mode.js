@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=45';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=46';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=45', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=46', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -376,6 +376,7 @@ export function createNowcast(X) {
     if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there, most of all where Hourcast also expects storms${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
     { const W1 = (r.watch || []).filter(a => a.tier !== 2), W2 = (r.watch || []).filter(a => a.tier === 2), near = (q) => [...new Set(q.slice(0, 3).map(a => X.nearestPlace(a.la, a.lo)))].map(esc).join(', ');
+      const GR = r.growing || []; if (GR.length) L.push(`<b>Growing showers:</b> ${GR.length === 1 ? 'one shower' : GR.length + ' showers'} without lightning ${GR.length === 1 ? 'looks' : 'look'} able to become ${GR.length === 1 ? 'a storm' : 'storms'}, near ${near(GR)}. About 6 in 10 like this get lightning within 3 hours.`);
       if (W1.length) L.push(`<b>Storms may start:</b> no storm on radar yet near ${near(W1)}, but the signs line up: unstable air, cloud building and Hourcast in favour${W1.some(a => a.near) ? ', with storms already in the wider area' : ''}. On past days about 6 in 10 of these areas got lightning within 3 hours.`);
       if (W2.length) L.push(`<b>Long shot:</b> satellite shows cumulus building in very unstable air near ${near(W2)}, with little else to go on yet. About 1 in 3 of these areas get lightning within 3 hours.`); }
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
@@ -519,6 +520,13 @@ export function createNowcast(X) {
       const el = document.createElement('button'); el.type = 'button'; el.className = `nc-watch-tag${a.tier === 2 ? ' long' : ''}`; el.textContent = a.tier === 2 ? 'Long shot' : 'Watch'; el.setAttribute('aria-label', `Storms may start near ${X.nearestPlace(a.la, a.lo)}`);
       const pop = new mapboxgl.Popup({ maxWidth: '270px', offset: 14, className: 'strikepop' }).setHTML(`<b>Storms may start here</b><br>${a.tier === 2 ? `Radar shows no storm yet. Satellite shows cumulus building in very unstable air${a.ice ? ', with some tops starting to freeze' : ''}, and Hourcast has up to ${a.hc}% nearby in the next 3 hours.` : `Radar shows no storm here yet, but the signs line up: unstable air, cloud building${a.ice ? ' with some tops starting to freeze' : ''}, Hourcast up to ${a.hc}% nearby in the next 3 hours${a.near ? ', and storms already in the wider area' : ''}.`}<br><small>${a.tier === 2 ? 'A long shot: about 1 in 3 of these areas get lightning within 3 hours, but it can catch the first storm of the day early.' : 'A heads-up, not a forecast: on past days about 6 in 10 of these areas got lightning within 3 hours.'}</small>`);
       st.pops.push(pop); const mk = new mapboxgl.Marker({ element: el }).setLngLat([a.lo, a.la]).addTo(map);
+      el.addEventListener('click', (e) => { e.stopPropagation(); const was = pop.isOpen(); closeAllPopups(); if (!was) pop.setLngLat(mk.getLngLat()).addTo(map); $('probe')?.classList.add('hidden'); }); st.marks.push(mk);
+    }
+    for (const g of st.watch ? st.r.growing || [] : []) {
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'nc-watch-tag grow'; el.textContent = `Growing ${g.p[0]}%`; el.setAttribute('aria-label', `Shower that may become a storm near ${X.nearestPlace(g.la, g.lo)}, ${g.p[0]}% in the next hour`);
+      const why = [`radar ${g.z30 >= 12 && g.z - g.z30 >= 5 ? `up from ${g.z30} to ${g.z} dBZ in 30 minutes` : g.z30 < 12 ? `${g.z} dBZ, and nothing there 30 minutes ago` : `${g.z} dBZ`}`, `cloud top about ${g.top}°C${g.cooling ? ' and getting colder' : ''}`]; if (g.li !== null && g.li <= -2) why.push(`${g.li <= -5 ? 'very ' : ''}unstable air`); if (g.seen) why.push(`lightning seen from it about ${g.seen} minutes ago`);
+      const pop = new mapboxgl.Popup({ maxWidth: '270px', offset: 14, className: 'strikepop' }).setHTML(`<b>This shower may become a storm</b><br>No lightning ${g.seen ? 'right now' : 'yet'}. Chance along its path: <b>${g.p[0]}%</b> in the next hour, ${g.p[1]}% in the hour after, ${g.p[2]}% in the third.<br>Signs: ${why.join('; ')}.<br><small>On past days about 6 in 10 showers marked like this had lightning within 3 hours.</small>`);
+      st.pops.push(pop); const mk = new mapboxgl.Marker({ element: el }).setLngLat([g.lo, g.la]).addTo(map);
       el.addEventListener('click', (e) => { e.stopPropagation(); const was = pop.isOpen(); closeAllPopups(); if (!was) pop.setLngLat(mk.getLngLat()).addTo(map); $('probe')?.classList.add('hidden'); }); st.marks.push(mk);
     }
     if (quick) return;

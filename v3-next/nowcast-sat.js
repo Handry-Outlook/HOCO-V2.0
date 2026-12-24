@@ -1,7 +1,7 @@
 // Satellite pictures from EUMETSAT's public map service, on the nowcast grid: flashes seen by its lightning imager.
-import * as N from './nowcast-core.js?v=45';
+import * as N from './nowcast-core.js?v=46';
 const WMS = 'https://view.eumetsat.int/geoserver/wms', K = 6378137, kept = new Map();
-async function image(G, layer, ms, up = 1) { const y0 = G.yN * K, y1 = (G.yN - G.NR * G.STEP) * K, x0 = G.W / 180 * Math.PI * K, x1 = G.east / 180 * Math.PI * K, w = G.NC * up, h = G.NR * up;
+export async function image(G, layer, ms, up = 1) { const y0 = G.yN * K, y1 = (G.yN - G.NR * G.STEP) * K, x0 = G.W / 180 * Math.PI * K, x1 = G.east / 180 * Math.PI * K, w = G.NC * up, h = G.NR * up;
   const u = `${WMS}?service=WMS&version=1.3.0&request=GetMap&layers=${layer.includes(':') ? layer : 'mtg_fd:' + layer}&styles=&format=image/png&transparent=true&crs=EPSG:3857&bbox=${[x0, y1, x1, y0].map(v => v.toFixed(1))}&width=${w}&height=${h}&time=${new Date(ms).toISOString()}`;
   for (let i = 0; i < 2; i++) try { const r = await fetch(u); if (!r.ok) throw 0; const bl = await r.blob(); if (!/png/.test(bl.type)) return null; const b = await createImageBitmap(bl), c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); return g.getImageData(0, 0, w, h).data; } catch (e) { await new Promise(r => setTimeout(r, 800 * (i + 1))); } return null; }
 
