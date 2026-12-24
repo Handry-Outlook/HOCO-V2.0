@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=37';
+import * as N from './nowcast-core.js?v=38';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -54,6 +54,7 @@ async function idbPut(k, v) {
     tx.objectStore('air').put(v, k);
   } catch { /* ignore quota/private-mode errors */ }
 }
+let late = null; export const soundingsLate = () => inflight.size ? late : null;   // the request still on its way, if any
 export function soundingStatus() {
   const now = Date.now();
   if (now < dailyLimitUntil) return { status: 'daily_limit', until: dailyLimitUntil };
@@ -98,7 +99,7 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     if (inflight.has(k)) waitInflight.push(inflight.get(k));
     else if (!misses.includes(k)) misses.push(k);
   }
-  if (waitInflight.length) await Promise.all(waitInflight);
+  if (waitInflight.length) await Promise.race([Promise.all(waitInflight), new Promise(r => setTimeout(r, timeoutMs))]);
   const need = misses.filter(k => !air.has(k) && !inflight.has(k)).slice(0, maxPts);
   const blockedUntil = Math.max(backoffUntil, dailyLimitUntil);
   if (need.length && Date.now() >= blockedUntil) {
@@ -109,7 +110,7 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
       lastReqAt = Date.now();
       const P = need.map(k => k.split('|')), h = Math.floor(Math.round(T / 3600) / 24) * 86400, iso = (m) => new Date((h + m * 3600) * 1000).toISOString().slice(0, 13) + ':00', base = Date.now() / 1000 - T > 80 * 86400 ? 'https://historical-forecast-api.open-meteo.com' : 'https://api.open-meteo.com';
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
+      const timer = ac ? setTimeout(() => ac.abort(), 30000) : null;   // past days take about a second a place: let it finish, for the next look
       try {
         const r = await fetch(`${base}/v1/forecast?${new URLSearchParams({ latitude: P.map(p => p[0]).join(), longitude: P.map(p => p[1]).join(), hourly: VARS.join(), timezone: 'GMT', wind_speed_unit: 'ms', start_hour: iso(-6), end_hour: iso(27) })}`, ac ? { signal: ac.signal } : undefined);
         if (r.status === 429) {
@@ -149,8 +150,8 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
         need.forEach(k => inflight.delete(k));
       }
     })();
-    need.forEach(k => inflight.set(k, job));
-    await job;
+    need.forEach(k => inflight.set(k, job)); late = job;
+    await Promise.race([job, new Promise(r => setTimeout(r, timeoutMs))]);
   } else if (need.length && Date.now() < blockedUntil) {
     lastStatus = Date.now() < dailyLimitUntil ? 'daily_limit' : 'rate_limited';
   }

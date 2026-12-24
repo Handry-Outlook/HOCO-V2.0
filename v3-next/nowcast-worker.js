@@ -1,7 +1,7 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=37';
-import { severe, soundings, soundingStatus } from './nowcast-severe.js?v=37';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=37';
+import * as N from './nowcast-core.js?v=38';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=38';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=38';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -223,7 +223,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
       init = {
         unavailable: true, status: stSnd.status,
         checked: hot.quietCount, coresChecked: hot.coreCount, stormChecked: hot.stormCount || 0, got: 0,
-        note: stSnd.status === 'daily_limit' ? 'Soundings unavailable (daily limit reached) — using neutral atmosphere.' : 'Soundings unavailable — using neutral atmosphere.',
+        note: stSnd.status === 'daily_limit' ? 'Soundings unavailable (daily limit reached) — using neutral atmosphere.' : soundingsLate() ? 'Soundings are still loading — the map will update when they arrive.' : 'Soundings unavailable — using neutral atmosphere.',
       };
     }
   }
@@ -260,6 +260,8 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   };
   const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   postMessage(msg); if (dead()) return;
+  // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
+  const wait = env ? null : soundingsLate(); if (wait && !q.again) wait.then(() => { if (!dead()) onmessage({ data: { ...q, again: true } }); });
   if (cu === undefined) cuSoon.then(c => { if (!c || dead()) return; const n = withNew(c); postMessage({ id: q.id, slot, redo: true, hourly: n.hourly, slots15: slots(n.hourly), early: n.early }); }).catch(() => {});
   // flashes the satellite saw: shown on the map only. At its 10 to 15 minute delay it did not make the forecast itself any better.
   flashes(G, T, live).then(f => { if (!dead()) postMessage({ id: q.id, slot, flash: f && f.map(k => [G.lon(k % G.NC), G.lat((k / G.NC) | 0)]), flashTimes: f?.times || [] }); });
