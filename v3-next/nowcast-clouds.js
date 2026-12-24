@@ -2,8 +2,8 @@
 // cooling is traced back up to an hour along the cloud movement, carried forward to now, and its own signs decide how likely lightning is along its path in the next 1, 2 and 3
 // hours: how cold it is, how fast it cools, its size and growth, how it stands out from the cloud around it, light radar echoes, instability, Hourcast, and other clouds growing
 // nearby. Learned from about 510,000 cloud snapshots on 64 days; the 7 demo storm days were kept out of the "held" set.
-import * as N from './nowcast-core.js?v=75';
-import { image, sunUp } from './nowcast-sat.js?v=75';
+import * as N from './nowcast-core.js?v=76';
+import { image, sunUp } from './nowcast-sat.js?v=76';
 export const SIGNS = ['p', 'c10', 'c20', 'c30', 'c40', 'c60', 'pMaxPast', 'acc', 'area', 'areaUp', 'area0', 'ring', 'ringFar', 'cover', 'rough', 'li', 'liMin', 'hc', 'hcMax', 'hour', 'dist', 'act', 'rad', 'radUp', 'wet', 'crowd', 'crowdCold', 'speed', 'hill', 'coast', 'seen', 'far30'];
 export const LAG = 20, times = (m) => [0, 10, 20, 30, 40, 60].map(a => (m - LAG - a) * 60000);   // which pictures it needs, newest first
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
@@ -91,6 +91,8 @@ const boomOf = (c) => +boom(Math.min(c.x[SIGNS.indexOf('li')], c.x[SIGNS.indexOf
 // Has something set it off already? 0 to 1, from lightning in the last half hour within 100 km and small cells growing fast on radar within 80 km. In explosive air (0.5 or more) this decides most: new rain
 // in an area of 120 km after 1 and 2 hours was 2 and 6 boxes of 5 km with no lightning around, 10 and 17 with a lot of it, and 14 and 30 with two fast-growing cells in the area.
 export function trigger(G, P, T, grow) { const L = []; for (const p of P) if (p.t > T - 1800 && p.t <= T) L.push([G.row(p.lat) - .5, (p.lon - G.W) / G.DLON - .5]); const kept = new Map(); return (r, c) => { const key = Math.round(r / 4) * 1000 + Math.round(c / 4); let v = kept.get(key); if (v === undefined) { let n = 0, g = 0; for (const [y, x] of L) if ((y - r) ** 2 + (x - c) ** 2 < 400) n++; for (const q of grow) if ((q.r - r) ** 2 + (q.c - c) ** 2 < 256) g++; v = Math.max(clip(Math.log1p(n) / Math.log(150), 0, 1), clip(g / 3, 0, 1)); kept.set(key, v); } return v; }; }
+// The share of high ice cloud within 60 km, from the newest cloud top picture: big storms spread a shield that shades the ground
+export const shield = (G, p) => { const s = sums(G, Float32Array.from(p, v => v >= 74 ? 1 : 0)), o = new Float32Array(G.n); for (let r = 0; r < G.NR; r++) for (let c = 0; c < G.NC; c++) o[r * G.NC + c] = s(r, c, 12); return o; };
 // Later new storms come from the risk bands themselves (hours 1 to 3), where no rain from now will have arrived by then: as many as the chances add up to on boxes of 25 km (a chance counts lightning
 // within 20 km, twice the size of a box), a few more where the air is explosive, the likeliest places first with a little chance in it. P: the hourly maps from 0, 60 and 120 minutes, 0 to 1.
 export function seeds(G, P, z0, mot, have, li, hc, T, trig = () => .5) { const out = [], ST = 5, { r0, c0, NR, NC } = G.inner, f = 4 * G.KM; if (!mot || !z0) return out; let sd = (T / 300) % 2147483647 || 1; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, wet = G.dilate(Float32Array.from(z0, v => v >= 25 ? 1 : 0)), mu = have.length ? have.map(s => s.vx).sort((a, b) => a - b)[have.length >> 1] : null, mv = have.length ? have.map(s => s.vy).sort((a, b) => a - b)[have.length >> 1] : null;

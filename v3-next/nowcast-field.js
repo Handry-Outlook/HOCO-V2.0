@@ -4,7 +4,7 @@
 // Learned from 217,000 cases on 64 days away from storms already running; "held" never saw the 7 demo storm days and is used when they are replayed. By day only, when the pictures are there.
 // Checked on 78 past starts it had not seen, in places where the map had less than 15% and no storm was near (so: new storms): it ranks them better than the boost along single clouds' paths did,
 // in all three hours, with less error, so where this reading exists it is used instead of that boost, not on top of it.
-import * as N from './nowcast-core.js?v=75';
+import * as N from './nowcast-core.js?v=76';
 export const SIGNS = ['h', 'vMean', 'vLump', 'vLumpMax', 'vMax', 'vMean50', 'vLump50', 'dLump', 'dMean', 'ice', 'bright', 'lumpUp50', 'liMean', 'liMin', 'liOld', 'liMiss', 'hc', 'hcMax40', 'hc3', 'nGrow', 'c20Max', 'topMax', 'irMean', 'irSd', 'irUp', 'irHigh', 'rad', 'radWet', 'radUp', 'act50', 'act150', 'dist', 'hour', 'hill', 'coast', 'lumpXun', 'brightXun', 'g40', 'g80', 'g150', 'gNear', 'gUp', 'gZ', 'cells80', 'gLive', 'gHc'];
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, lg = (p) => { p = clip(p, 1e-4, .995); return Math.log(p / (1 - p)); };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f(r * G.NC + c); s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return b <= a || y <= x ? 0 : s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]; }; };
