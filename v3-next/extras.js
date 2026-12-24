@@ -1,6 +1,7 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=33';
+import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=1';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -370,7 +371,7 @@ function renderObsKeys() {
 function syncObs(opts = {}) {
   const on = O.radar || O.strikes, bar = $('obsBar');
   document.body.classList.toggle('obs-on', on);
-  if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); X.measureDock(); return Promise.resolve(); }
+  if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); satSync(); X.measureDock(); return Promise.resolve(); }
   bar.classList.remove('hidden'); renderObsKeys();
   const r = obsRange(O.run);
   if (!r || r.future) { $('obsSlider').disabled = true; $('obsPlay').disabled = true; $('obsNow').disabled = true;
@@ -448,7 +449,7 @@ async function setTime(ms, force, opts = {}) {
     }
     drawStrikes();
   }
-  followHoco();
+  followHoco(); if (!opts.playing && !O.playing) satSync();
   if (O.radar) await drawRadar(!!opts.playing);
 }
 // In 'last24' the map shows the newest forecast that had been issued by the time on the slider.
@@ -463,7 +464,7 @@ async function followHoco() {
   try { const g = await X.fetchGeo(run); if (tok === hocoTok) X.showObsGeo(g, run); } catch (e) { /* keep what is shown */ }
 }
 let playTimer = null;
-function stop() { O.playing = false; clearTimeout(playTimer); const b = $('obsPlay'); if (b) { b.innerHTML = PLAY; b.setAttribute('aria-label', 'Play'); } }
+function stop() { if (O.playing) { O.playing = false; satSync(); } clearTimeout(playTimer); const b = $('obsPlay'); if (b) { b.innerHTML = PLAY; b.setAttribute('aria-label', 'Play'); } }
 async function step() {
   if (!O.playing) return;
   let next = O.t + RADAR_STEP * ((O.tNow - O.t0) > 12 * 3600000 ? 3 : 2); if (next > O.tNow) next = O.t0;
@@ -548,6 +549,7 @@ function renderLayersPop() {
   pop.innerHTML = `<div class="pop-head"><span class="kicker">Map layers</span><button class="btn icon sm" data-close aria-label="Close map layers">×</button></div>
     ${[['forecast', 'Forecast areas', 'HOCO thunderstorm risk'], ['radar', 'Rain radar', 'Observed rain through the period'], ['strikes', 'Lightning strikes', 'Newest in gold']].map(([k, l, d]) =>
       `<label class="item layer"><span><b>${l}</b><small>${d}</small></span><input type="checkbox" class="switch" data-layer="${k}" ${O[k] ? 'checked' : ''}></label>`).join('')}
+    ${satRow()}
     <div class="ly-sliders">
       <label><span>Forecast opacity</span><input type="range" id="lyOp" aria-label="Forecast opacity" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
       <label><span>Radar strength</span><input type="range" id="lyROp" aria-label="Radar strength" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
@@ -563,6 +565,7 @@ function renderLayersPop() {
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
   for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowWatch', 'watch'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
+  wireSat();
   if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();
@@ -949,6 +952,8 @@ export function initExtras(ctx) {
   window.__hocoRenderExport = (k, opts) => Exp.renderExport(k || 'landscape', opts).then(c => c.toDataURL('image/png'));   // for checking the layout
   window.__hocoExportApi = Exp;
   buildObsBar();
+  // which moment the satellite picture shows: the radar slider when it is in use, else the start of the Nowcast, else now (or the end of a past period)
+  initSat(X, () => { const now = Date.now(), r = O.run && obsRange(O.run); if ((O.radar || O.strikes) && O.t) return O.t; if (X.S.nowcast && O.run) return X.startOf(O.run)?.getTime() || now; return r && !r.future ? Math.min(now, r.now) : now; });
   if (X.embedLayers != null) { O.radar = X.embedLayers.includes('radar'); O.strikes = X.embedLayers.includes('strikes'); }
   else { try { const l = JSON.parse(localStorage.getItem('hocoLayers') || 'null'); if (l) { O.radar = !!l.radar; O.strikes = !!l.strikes; } else if (X.strikesDefault?.()) O.strikes = true; } catch (e) { } }
   $('layersBtn').onclick = (e) => {
@@ -1065,4 +1070,5 @@ export function onStyle() {
   if (O.radar) drawRadar();
   if (O.outlines) setOutlines(true);
   if (diffOn) showDiff(true);
+  satSync();
 }
