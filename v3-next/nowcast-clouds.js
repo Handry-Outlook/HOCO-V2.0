@@ -2,8 +2,8 @@
 // cooling is traced back up to an hour along the cloud movement, carried forward to now, and its own signs decide how likely lightning is along its path in the next 1, 2 and 3
 // hours: how cold it is, how fast it cools, its size and growth, how it stands out from the cloud around it, light radar echoes, instability, Hourcast, and other clouds growing
 // nearby. Learned from about 510,000 cloud snapshots on 64 days; the 7 demo storm days were kept out of the "held" set.
-import * as N from './nowcast-core.js?v=60';
-import { image, sunUp } from './nowcast-sat.js?v=60';
+import * as N from './nowcast-core.js?v=61';
+import { image, sunUp } from './nowcast-sat.js?v=61';
 export const SIGNS = ['p', 'c10', 'c20', 'c30', 'c40', 'c60', 'pMaxPast', 'acc', 'area', 'areaUp', 'area0', 'ring', 'ringFar', 'cover', 'rough', 'li', 'liMin', 'hc', 'hcMax', 'hour', 'dist', 'act', 'rad', 'radUp', 'wet', 'crowd', 'crowdCold', 'speed', 'hill', 'coast', 'seen', 'far30'];
 export const LAG = 20, times = (m) => [0, 10, 20, 30, 40, 60].map(a => (m - LAG - a) * 60000);   // which pictures it needs, newest first
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
@@ -32,6 +32,10 @@ export function find(G, { T, ir, z0, z20, li, H, P, L, hill, coast }) { if (!z0)
     out.push({ k, r, c: q, vx: c.u * 30, vy: c.w * 30, x: SIGNS.map(n => x[n]), top: c.x.p, cool: c.x.c20 }); } return out; }
 const tree = (J, M, x) => { const b = (M.bytes ??= Uint8Array.from(atob(M.data), c => c.charCodeAt(0))); let z = M.z0; for (let o = 0; o < b.length; o += 22) { let k = 0; for (let d = 0; d < 3; d++) { const f = b[o + 2 * k]; k = 2 * k + (f === 255 || x[f] >= J.edges[f][b[o + 2 * k + 1]] ? 2 : 1); } const v = b[o + 7 + k]; z += (v > 127 ? v - 256 : v) * J.q; } return z; };
 export const chances = (J, set, s) => [0, 1, 2, 3].map(i => sg(tree(J, J[set] || J.all, [...s.x, i])));   // hours 1, 2 and 3 ahead, then any time in the 3 hours
+// Loaded-gun air: extremely unstable (lifted index below -6 to -8) where Hourcast has 12 to 22% or more close by. There the trees were too careful, because most of what they learned from was ordinary
+// air: about 2,000 clouds on 64 days, 25% forecast, 30% seen; on the 7 storm days kept out it was 15-18% against 29-61%. Holding the map at Hourcast itself near growing clouds was tested too and
+// is wrong: 17% against 2% seen in the first hour.
+export const loaded = (S) => { for (const c of S) { if (!c.p) continue; const g = 0.7 * clip((-c.x[SIGNS.indexOf('li')] - 6) / 2, 0, 1) * clip((c.x[SIGNS.indexOf('hcMax')] - 0.12) / 0.1, 0, 1); if (g) c.p = c.p.map(p => { const q = clip(p, 1e-5, .99999); return sg(Math.log(q / (1 - q)) + g); }); } return S; };
 // ---- the daylight picture (half a kilometre a pixel). For every cloud: how white it is at its brightest and on average, how lumpy, the same compared with everything within 60 km, how much it
 // changed in 20 minutes, whether its top is freezing; then how it ranks among the other growing clouds within 120 km, and white or lumpy cloud over unstable air counted together. Learned from
 // far fewer pictures (hourly, not every 10 minutes), so it is averaged with the signs above. On the 7 storm days kept out, new showers drawn went from 27% to 30% right and from 35% to 37%
