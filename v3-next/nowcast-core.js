@@ -658,7 +658,7 @@ export function predict(D, S, L, W, F = fields(D, S, L), env = null) {
       }
     }
     const supK = hasEnv ? env.w[k] * clip(2 * initL - 1, 0, 1) : 0;
-    const trustEff = S.trustField ? S.trustField[k] : (S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust);
+    const trustEff = S.trustField ? (S.trustField[k] < 1 ? 1 + (S.trustField[k] - 1) * Math.exp(-Math.max(0, L) / 60) : S.trustField[k]) : (S.trust < 1 ? 1 + (S.trust - 1) * Math.exp(-Math.max(0, L) / 60) * (1 - supK) : S.trust);
     let hOverride = null;
     if (F.live[k] > 0.0009 && hasEnv && maintL > 0.45 && F.h[k] < maintL) {
       const brokenCapLift = env.w[k] * clip((maintL - 0.45) / 0.45, 0, 1) * (maintL - F.h[k]) * 0.75;
