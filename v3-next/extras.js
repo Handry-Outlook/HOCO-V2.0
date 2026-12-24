@@ -2,7 +2,7 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, wane, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=11';
+import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=12';
 import { createSplit } from './nowcast-split.js?v=9';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -127,6 +127,7 @@ function radarTileWindow(nw, se, targetZoom, far = 1) {   // far: how many piece
     z--;
   }
 }
+const RING = [4, 1, 2, -4, -4, -2, -2, 4, 8, -5, -6, -8, -8, 6, 6, 8];   // eight points 3 to 7 km away
 export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, guard, win, fc = null) {
   const { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 } = win || radarTileWindow(nw, se, targetZoom, fc ? 2 : 1);
   const frame = fc ? fc.base : frameOf(t), n = 2 ** z, jobs = [];
@@ -144,7 +145,8 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   if (fc) {   // the Radar Nowcast: every pixel is looked up once in the newest picture, back along the storm track
     const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
     for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); m.b(j, B1); const row = j * Wd * 4;
-      for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!(a | b | c | d || nw > 0)) continue; const wx = fx - x0, wy = fy - y0, v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
+      for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!(a | b | c | d || nw > 0)) continue; const wx = fx - x0, wy = fy - y0; let v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
+        if (B1[i] > .01) { let s = 0; for (let q = 0; q < 16; q += 2) s += val(x0 + RING[q], y0 + RING[q + 1]); const f = Math.min(.8, B1[i] * MIX); v = v * (1 - f) + s / 8 * f; }   // big systems: the cores melt into the rain around them
         const k = Math.max(0, Math.min(510, Math.round(meld(wane(v + Z1[i] * Math.min(1, v / 40), B1[i]), nw)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
     g.putImageData(img, 0, 0); return got;
   }
