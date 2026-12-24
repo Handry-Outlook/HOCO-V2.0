@@ -3,8 +3,8 @@
 // same storm had lightning in the last 90 minutes, how unstable the air is, and what Hourcast says. Learned from about half a million shower snapshots on 57 days;
 // the 7 demo storm days were kept out of the "held" set and are used to check it. The smoothed map signs in nowcast-core.js missed these: a small storm growing from
 // 30 to 54 dBZ was blurred into an ordinary shower, and Hourcast then held it down.
-import * as N from './nowcast-core.js?v=59';
-import { image } from './nowcast-sat.js?v=59';
+import * as N from './nowcast-core.js?v=60';
+import { image } from './nowcast-sat.js?v=60';
 const PAD = 3, med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; }, sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v;
 const maxAt = (G, f, r, c, n) => { let v = 0; if (!f) return 0; for (let y = Math.max(0, r - n); y <= Math.min(G.NR - 1, r + n); y++) for (let x = Math.max(0, c - n); x <= Math.min(G.NC - 1, c + n); x++) if (f[y * G.NC + x] > v) v = f[y * G.NC + x]; return v; };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f[r * G.NC + c]; s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return (s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]) / Math.max(1, (b - a) * (y - x)); }; };
@@ -60,4 +60,4 @@ export const lift = (map, d) => map && d ? Uint8Array.from(map, (v, k) => { if (
 // lightning within an hour and 59% within 3 hours (51% where no storm was within 60 km); half of the first strikes came 24 minutes or more after the mark.
 const degC = (v) => Math.round(v >= 209 ? -60 - (v - 209) / 46 * 20 : v >= 140 ? -30 - (v - 140) / 69 * 30 : v >= 74 ? -(v - 74) / 66 * 30 : 30 - v / 74 * 30);
 export function growing(G, S, most = 8) { const x = (c, n) => c.x[SIGNS.indexOf(n)], out = []; for (const c of S.filter(c => c.p && c.p[0] >= 0.2 && x(c, 'dist') >= 25 && G.isIn(c.k)).sort((a, b) => b.p[0] - a.p[0])) { if (out.length >= most) break; if (out.some(o => Math.hypot(o.r - c.r, o.c - c.c) < 6)) continue; const li = x(c, 'li'), seen = Math.min(x(c, 'since'), x(c, 'sinceL'));
-    out.push({ r: c.r, c: c.c, la: G.lat(c.r), lo: G.lon(c.c), p: c.p.map(v => Math.round(100 * v)), z: x(c, 'z'), z30: x(c, 'z30'), top: degC(x(c, 'irA')), cooling: x(c, 'cool20') >= 10, li: li < 9 ? Math.round(li) : null, seen: seen < 100 ? Math.round(seen / 5) * 5 : null, near: x(c, 'dist') < 60 }); } return out; }
+    out.push({ r: c.r, c: c.c, la: G.lat(c.r), lo: G.lon(c.c), vx: c.vx, vy: c.vy, p: c.p.map(v => Math.round(100 * v)), z: x(c, 'z'), z30: x(c, 'z30'), top: degC(x(c, 'irA')), cooling: x(c, 'cool20') >= 10, li: li < 9 ? Math.round(li) : null, seen: seen < 100 ? Math.round(seen / 5) * 5 : null, near: x(c, 'dist') < 60 }); } return out; }

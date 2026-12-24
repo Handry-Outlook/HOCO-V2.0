@@ -1,10 +1,10 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=59';
+import * as N from './nowcast-core.js?v=60';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=59';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=59';
-import * as SH from './nowcast-showers.js?v=59';
-import * as CL from './nowcast-clouds.js?v=59';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=60';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=60';
+import * as SH from './nowcast-showers.js?v=60';
+import * as CL from './nowcast-clouds.js?v=60';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -283,7 +283,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   // places to watch, from pictures of building cumulus (by day only; they take a few seconds, so they come after the map)
   (W.fresh?.cumulus ? cuSoon : cumulus(G, GW, T, S.mot)).then(cu => { if (dead()) return; const w = N.watchMask(D, S, EA, HH, cu, li), areas = []; let agree = null;
     if (w && shown && day > 0) { const near = GW.blur(Float32Array.from(w.m), 20), lit = GW.dilate(GW.dilate(GW.dilate(N.footprint(GW, D.bins, S.b0 - 6, S.b0)))); let any = false; for (let k = 0; k < GW.n; k++) if (lit[k]) near[k] = 0;   // beside live storms the forecast was already right
-      const H2 = hourly.map((m, i) => { const d = SH.together(GW, shown, w, near, 15 * i, day); if (!d) return m; any = true; return SH.lift(m, N.upsample(GW.crop(d), G, G2)); });
+      const H2 = hourly.map((m, i) => { let d = SH.together(GW, shown, w, near, 15 * i, day); if (q.bold) { const a = CL.watched(near, w.h, 15 * i, day); if (a.some(v => v > 0)) d = d ? d.map((v, k) => Math.max(v, a[k])) : a; } if (!d) return m; any = true; return SH.lift(m, N.upsample(GW.crop(d), G, G2)); });
       if (any) { agree = shown.filter(c => c.agree > 0.25 && GW.isIn(c.k)).map(c => [GW.lat(c.r), GW.lon(c.c)]); postMessage({ id: q.id, slot, redo: true, agree, hourly: H2, slots15: slots(H2), early: earlyInfo }); } } if (w) { const NC = G.NC, NR = G.NR, h = GW.crop(w.h), ice = GW.crop(w.ice), far = GW.crop(w.far), L = GW.crop(li), taken = new Uint8Array(G.n);
       for (const [mask, tier, size] of [[w.m, 1, 90], [w.low, 2, 110]]) { const raw = GW.crop(mask), v = G.blur(Float32Array.from(raw), 9), seen = new Uint8Array(G.n); for (let k0 = 0; k0 < G.n; k0++) { if (seen[k0] || v[k0] < 0.3) continue; const st = [k0], a = []; seen[k0] = 1; while (st.length) { const k = st.pop(); a.push(k); const c = k % NC; for (const j of [c ? k - 1 : -1, c < NC - 1 ? k + 1 : -1, k - NC, k + NC]) if (j >= 0 && j < G.n && !seen[j] && v[j] >= 0.3) { seen[j] = 1; st.push(j); } }
         const on = a.filter(k => raw[k]); if (a.length < size || on.length < 25 || (tier === 2 && a.filter(k => taken[k]).length > a.length * 0.4)) continue; if (tier === 1) for (const k of a) taken[k] = 1; const g = new Float64Array(NC * NR); for (const k of a) g[k] = v[k]; const C = contours().size([NC, NR]).thresholds([0.3])(g)[0]; let sx = 0, sy = 0, top = 0, un = 0, fr = 0, nr = 0; for (const k of on) { sx += k % NC; sy += (k / NC) | 0; top = Math.max(top, h[k]); un = Math.min(un, L[k]); if (ice[k] > 0.1) fr++; nr += far[k]; }

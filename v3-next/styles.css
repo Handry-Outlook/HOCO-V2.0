@@ -1335,15 +1335,3 @@ body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:v
 .sat-row select option{color:#111;background:#fff}
 .okey i.fc-ring{background:#fff;border:2px solid #7a1fe0;border-radius:50%}
 .fc-tag{display:inline-block;padding:1px 6px;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:11px;font-weight:700;vertical-align:1px}.obsbar .obs-btns .btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.nc-sign-btn{width:32px;height:32px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer;border-radius:50%}
-.nc-sign-btn:focus-visible{outline:2px solid #0a84ff;outline-offset:-3px}
-.nc-sign{width:18px;height:18px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
-.nc-sign circle{fill:#0a6fe0;stroke:#fff;stroke-width:1.8}.nc-sign path{fill:#fff}
-.nc-key{display:flex;flex-wrap:wrap;gap:0 9px}.nc-key[hidden]{display:none}
-.nc-key button{display:inline-flex;align-items:center;gap:5px;padding:3px 0;min-height:26px;border:0;background:none;color:inherit;font:inherit;font-size:11.5px;line-height:1.25;text-align:left;cursor:pointer}
-.nc-key button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
-.nc-key button:focus-visible{outline:2px solid #0a84ff;outline-offset:1px;border-radius:6px}
-.nc-key .nc-sign{width:14px;height:14px;flex:none;filter:none}
-@media (max-width:640px){.nc-key{column-gap:7px}.nc-key button{font-size:11px;gap:4px}.nc-key .nc-sign{width:12px;height:12px}}
-.nc-key b{font-weight:600}.nc-key i{font-style:normal;opacity:.65}.nc-key small{display:none}
-.summary.open .nc-key{flex-direction:column;gap:4px}.summary.open .nc-key button{align-items:flex-start}.summary.open .nc-key small{display:block;font-size:11px;opacity:.75;text-decoration:none}
