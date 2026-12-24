@@ -9,7 +9,7 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
   function build() {
     box = document.createElement('div'); box.id = 'splitWrap'; box.innerHTML = '<div id="mapB" aria-label="Observed radar and lightning"></div><div class="split-tag" id="splitTagA"></div><div class="split-tag fc" id="splitTagB"></div><div class="split-dot hidden" id="splitDot"><i></i><b></b></div><div class="split-none hidden" id="splitNone"><b>Not happened yet</b><span>Pick an earlier start time with History to compare with what really happened.</span></div>';
     X.map.getContainer().after(box); layout(); style = X.styleUrl();
-    map = new mapboxgl.Map({ container: 'mapB', style, center: X.map.getCenter(), zoom: X.map.getZoom(), attributionControl: false, projection: proj(), dragRotate: false, pitchWithRotate: false, fadeDuration: 0 });
+    map = new mapboxgl.Map({ container: 'mapB', style, center: X.map.getCenter(), zoom: X.map.getZoom(), attributionControl: false, projection: proj(), fadeDuration: 0 });
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left'); X.tiltable(proj() === 'globe', map);
     radar = newRadarState('radar-b'); radar.add = (co, m, st) => addCanvasRadar(co, m, st, m.getLayer('hoco-line') ? 'hoco-line' : label(), X.radarOpacity ? X.radarOpacity() : .85); X.map.on('styledata', later); X.map.on('data', (e) => { if (e.dataType === 'source' && !e.tile) later(); });
     map.on('style.load', () => { ready = true; radar.key = ''; base = new Set(map.getStyle().layers.map(l => l.id)); have.clear(); seen.clear(); mirror(); labels(); sync(); });
