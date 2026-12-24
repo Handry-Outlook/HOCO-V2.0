@@ -2,7 +2,7 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=6';
+import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=7';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -115,19 +115,19 @@ function drawRadar(fast = false) {
 async function drawRadarFrame() {
   await paintRadar(X.map, MAIN_RADAR, O.t, O.playing, setObsInfo);
 }
-function radarTileWindow(nw, se, targetZoom) {
+function radarTileWindow(nw, se, targetZoom, far = 1) {   // far: how many pieces beyond the edges (the Radar Nowcast looks back up to 3 hours)
   let z = Math.max(3, Math.min(7, Math.round(targetZoom)));
   for (;;) {
     const gx0 = lon2x(nw.lng, z) * 256, gx1 = lon2x(se.lng, z) * 256;
     const gy0 = lat2y(Math.min(85, nw.lat), z) * 256, gy1 = lat2y(Math.max(-85, se.lat), z) * 256;
-    const tx0 = Math.floor(gx0 / 256) - 1, tx1 = Math.floor(gx1 / 256) + 1;
-    const ty0 = Math.max(0, Math.floor(gy0 / 256) - 1), ty1 = Math.min(2 ** z - 1, Math.floor(gy1 / 256) + 1);
-    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 110 || z <= 3) return { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 };
+    const tx0 = Math.floor(gx0 / 256) - far, tx1 = Math.floor(gx1 / 256) + far;
+    const ty0 = Math.max(0, Math.floor(gy0 / 256) - far), ty1 = Math.min(2 ** z - 1, Math.floor(gy1 / 256) + far);
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= (far > 1 ? 150 : 110) || z <= 3) return { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 };
     z--;
   }
 }
 export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, guard, win, fc = null) {
-  const { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 } = win || radarTileWindow(nw, se, targetZoom);
+  const { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 } = win || radarTileWindow(nw, se, targetZoom, fc ? 2 : 1);
   const frame = fc ? fc.base : frameOf(t), n = 2 ** z, jobs = [];
   for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) { const wx = ((x % n) + n) % n; jobs.push(loadTile(frame, z, wx, y).then(d => [x, y, d])); }
   const tiles = await Promise.all(jobs); if (guard && !guard()) return null;
@@ -170,7 +170,7 @@ export async function paintRadar(map, st, t, playing, info) {
   const Wd = Math.round(W * dpr), Hd = Math.round(H * dpr);
   const nw = map.unproject([0, 0]), se = map.unproject([W, H]);
   // native data zoom: one level sharper than the screen needs, capped at the provider's z7
-  const win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5);
+  const win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5, forecastAt(t) ? 2 : 1);
   const fc = st === MAIN_RADAR ? forecastAt(t) : null, frame = frameOf(t), key = `${fc ? 'fc' + fc.flow.t + '|' : ''}${paletteRev}|${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
   if (key === st.key) return;
   const tok = ++st.tok; info?.('Loading radar…');
@@ -357,7 +357,7 @@ function buildObsBar() {
         <div class="obs-track"><input type="range" id="obsSlider" min="0" max="0" value="0" step="1"><span class="obs-future" id="obsFuture"><em>not happened yet</em></span></div>
         <div class="obs-ticks" id="obsTicks"></div>
       </div>
-      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next hour">Next hour</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
+      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
     </div>
     <div class="obs-keys hidden" id="obsKeys"></div>`;
   $('obsKeyBtn').onclick = () => { O.keyOpen = !O.keyOpen; $('obsKeys').classList.toggle('hidden', !O.keyOpen); $('obsKeyBtn').setAttribute('aria-expanded', O.keyOpen); X.measureDock(); };
@@ -366,13 +366,13 @@ function renderObsHead() {
   const t = $('obsTitle'); if (!t || O.t == null) return;
   const name = O.radar ? 'Rain radar' : 'Lightning strikes';
   const shortName = O.radar ? 'Radar' : 'Strikes';
-  const fc = O.radar ? forecastAt(O.t) : null; $('obsBar').classList.toggle('fc', !!fc); if (O.radar && flowNow()) t.innerHTML = fc ? `<span class="o-lg">Radar Nowcast · </span><span class="o-sh">Forecast · </span>${hm(O.t)} <span class="fc-tag">+${fc.lead} min</span>` : `<span class="o-lg">Newest radar · </span><span class="o-sh">Radar · </span>${hm(O.t)}`;
+  const fc = O.radar ? forecastAt(O.t) : null; $('obsBar').classList.toggle('fc', !!fc); if (O.radar && flowNow()) t.innerHTML = fc ? `<span class="o-lg">Radar Nowcast · </span><span class="o-sh">Forecast · </span>${hm(O.t)} <span class="fc-tag">+${fc.lead < 60 ? fc.lead + ' min' : Math.floor(fc.lead / 60) + 'h' + (fc.lead % 60 ? ' ' + fc.lead % 60 : '')}</span>` : `<span class="o-lg">Newest radar · </span><span class="o-sh">Radar · </span>${hm(O.t)}`;
   else t.innerHTML = `<span class="o-lg">${name} · </span><span class="o-sh">${shortName} · </span>${hm(O.t)}`;
   const isLiveRun = O.tNow != null && !O.fcBase && Date.now() - O.tNow < 20 * 60000;
   const atNow = isLiveRun && O.t >= O.tNow;
   $('obsLive').classList.toggle('hidden', !atNow);
   const msg = $('obsInfo').dataset.msg;
-  $('obsInfo').textContent = msg || (fc ? `${fc.lead <= 20 ? 'Forecast, not observed' : fc.lead <= 40 ? 'Forecast: may be 10 km out' : 'Forecast: may be 15 km out'}${O.strikes && O.simCount ? ' · lightning simulated' : ''}` : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
+  $('obsInfo').textContent = msg || (fc ? `${fc.lead <= 20 ? 'Forecast, not observed' : fc.lead <= 40 ? 'Forecast: may be 10 km out' : fc.lead <= 60 ? 'Forecast: may be 20 km out' : fc.lead <= 120 ? 'Rough guide: may be 30 km out' : 'Rough guide: may be 40 km out'}${O.strikes && O.simCount ? ' · lightning simulated' : ''}` : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
 }
 function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m || ''; renderObsHead(); } }
 function renderObsKeys() {
