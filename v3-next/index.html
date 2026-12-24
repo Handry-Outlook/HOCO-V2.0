@@ -134,7 +134,7 @@
     <input type="range" id="nowSlider" aria-label="Forecast time" min="0" max="24" step="1" value="0">
     <button class="btn sm now-speed" id="nowSpeed" type="button" title="Playback speed">1×</button>
     <select id="nowDur" class="now-dur" aria-label="Forecast duration per frame" title="Forecast duration per frame">
-      <option value="15">1 hour, every 15 min</option>
+      <option value="15">15 min</option>
       <option value="30">30 min</option>
       <option value="60" selected>1 hour</option>
       <option value="120">2 hours</option>
@@ -221,7 +221,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=52";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=53";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";

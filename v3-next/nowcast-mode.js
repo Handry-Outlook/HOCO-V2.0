@@ -133,7 +133,7 @@ export function createNowcast(X) {
     const u = new URL(location.href); u.search = '';
     u.searchParams.set('view', 'nowcast');
     u.searchParams.set('region', S.region);
-    if (st.dur !== 60 || st.hop) u.searchParams.set('dur', st.hop ? '15' : String(st.dur));
+    if (st.dur !== 60) u.searchParams.set('dur', String(st.dur));
     if (!st.live) {
       u.searchParams.set('t', ukLocal(st.t * 1000));
       if (st.run) u.searchParams.set('run', st.run);
@@ -209,7 +209,7 @@ export function createNowcast(X) {
     $('dateBtn').classList.toggle('arch', !st.live);
 
     const h = $('nowSlider');
-    h.max = mx; h.step = st.hop ? 3 : 1;
+    h.max = mx;
     h.value = st.step;
     h.disabled = mx === 0;
     h.style.setProperty('--pct', mx > 0 ? st.step / mx * 100 + '%' : '100%');
@@ -217,7 +217,7 @@ export function createNowcast(X) {
     $('nowNext').disabled = st.step >= mx || mx === 0;
     $('nowPlay').disabled = mx === 0;
     const durSel = $('nowDur');
-    { const v = st.hop ? '15' : String(st.dur); if (durSel && durSel.value !== v) durSel.value = v; }
+    if (durSel && +durSel.value !== st.dur) durSel.value = String(st.dur);
     const spBtn = $('nowSpeed');
     if (spBtn) spBtn.textContent = `${st.speed}×`;
 
@@ -231,12 +231,11 @@ export function createNowcast(X) {
 
   const setStep = (n, still) => { st.step = Math.max(0, Math.min(maxStep(), n)); dock(); draw(still); };
   function setDuration(durMin) {
-    const hop = +durMin === 15, d = hop ? 60 : DURATIONS.includes(+durMin) ? +durMin : 60, same = d === st.dur;
-    if (same && hop === !!st.hop) return;
+    const d = DURATIONS.includes(+durMin) ? +durMin : 60;
+    if (d === st.dur) return;
     stop();
-    st.dur = d; st.hop = hop;   // "every 15 min": the chance for the next hour, moved on 15 minutes at a time
-    st.step = Math.min(hop ? Math.round(st.step / 3) * 3 : st.step, maxStep());
-    if (same) { address(); dock(); draw(); return; }
+    st.dur = d;
+    st.step = Math.min(st.step, maxStep());
     address();
     dock();
     if (st.r) shape();
@@ -273,7 +272,7 @@ export function createNowcast(X) {
     const btn = $('nowPlay');
     btn.setAttribute('aria-pressed', 'true');
     btn.setAttribute('aria-label', 'Pause playback');
-    const by = smooth && !st.hop ? 1 : 3, mx = maxStep();
+    const by = smooth ? 1 : 3, mx = maxStep();
     const tok = ++st.playTok;
     prefetchAhead(st.step, by, mx);
     const tick = async () => {
@@ -628,7 +627,7 @@ export function createNowcast(X) {
   }
 
   // ---- wire controls
-  $('nowSlider').oninput = (e) => { stop(); setStep(smooth && !st.hop ? +e.target.value : Math.round(e.target.value / 3) * 3); };
+  $('nowSlider').oninput = (e) => { stop(); setStep(smooth ? +e.target.value : Math.round(e.target.value / 3) * 3); };
   $('nowPlay').onclick = play;
   $('nowPrev').onclick = () => step(-1);
   $('nowNext').onclick = () => step(1);
@@ -664,7 +663,7 @@ export function createNowcast(X) {
   return {
     open({ t = null, run = null, base = null, dur = null } = {}) {
       S.nowcast = true; last = null; lastPlaying = false; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
-      if (dur) st.hop = +dur === 15; st.dur = st.hop ? 60 : DURATIONS.includes(+dur) ? +dur : st.dur || 60;
+      st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
       st.base = base; st.run = run; st.baseId = base?.id || 'auto';
       st.live = !t; st.histOpen = !st.live;
       st.t = t ? Math.min(Math.round(fromUK(t) / 300) * 300, Math.floor(now() / 300) * 300 - 300) : 0;
