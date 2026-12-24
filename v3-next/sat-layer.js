@@ -5,7 +5,7 @@ const dot = (c, t) => `<span><i style="background:${c}"></i>${t}</span>`;
 export const SAT = {
   visible: { name: 'Clouds (daylight)', layer: 'mtg_fd:vis06_hrfi', step: 10, lag: 25, z: 8, say: 'Sharp daylight picture. Lumpy white patches are cumulus building up.', key: dot('#f4f4f4', 'Cloud') + dot('#3c3c3c', 'Clear') },
   tops: { name: 'Cloud tops', layer: 'mtg_fd:ir105_hrfi', step: 10, lag: 25, z: 7, say: 'Day and night. The whiter it is, the colder and taller the cloud.', key: dot('#ffffff', 'Cold, tall') + dot('#8a8a8a', 'Middle') + dot('#2c2c2c', 'Warm, low or clear') },
-  ice: { name: 'Freezing tops', layer: 'mtg_fd:rgb_cloudphase', step: 10, lag: 25, z: 7, day: true, say: 'Daylight only. Blue cloud has turned to ice, which often comes shortly before lightning.', key: dot('#4a7dff', 'Ice') + dot('#e9dfc4', 'Water') },
+  ice: { name: 'Freezing tops', layer: 'mtg_fd:rgb_cloudphase', step: 10, lag: 25, z: 7, day: true, say: 'Daylight only. Blue cloud has turned to ice, which often comes shortly before lightning.', key: dot('#4a7dff', 'Ice') + dot('#f0c9a0', 'Water') },
   unstable: { name: 'Unstable air', layer: 'msg_fes:gii_liftedindex', step: 15, lag: 35, z: 6, say: 'Measured where the sky is clear. Red and yellow air can feed strong storms.', key: dot('#d85050', 'Extreme') + dot('#cfc95f', 'Strong') + dot('#7f74c0', 'Some') + dot('#a77d5b', 'Stable') } };
 SAT.visible.day = true;
 let X, time, kind = '', shown = '', bad = false, timer = 0;
