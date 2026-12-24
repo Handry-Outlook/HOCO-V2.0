@@ -1344,5 +1344,6 @@ body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:v
 .nc-key button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
 .nc-key button:focus-visible{outline:2px solid #0a84ff;outline-offset:1px;border-radius:6px}
 .nc-key .nc-sign{width:14px;height:14px;flex:none;filter:none}
+@media (max-width:640px){.nc-key{column-gap:7px}.nc-key button{font-size:11px;gap:4px}.nc-key .nc-sign{width:12px;height:12px}}
 .nc-key b{font-weight:600}.nc-key i{font-style:normal;opacity:.65}.nc-key small{display:none}
 .summary.open .nc-key{flex-direction:column;gap:4px}.summary.open .nc-key button{align-items:flex-start}.summary.open .nc-key small{display:block;font-size:11px;opacity:.75;text-decoration:none}
