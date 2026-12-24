@@ -120,16 +120,16 @@
   </div>
   <div class="nowrow" id="nowRow">
     <button class="daytab" id="nowLive" aria-selected="true" title="From the latest radar and lightning"><span>Live</span></button>
-    <button class="btn icon sm" id="nowEarlier" aria-label="15 minutes earlier" title="15 minutes earlier"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
-    <div class="slider"><label class="sr" for="nowStart">Start time</label><input type="range" id="nowStart" aria-label="Start time" min="0" max="95" value="95" step="1"></div>
-    <button class="btn icon sm" id="nowLater" aria-label="15 minutes later" title="15 minutes later"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="btn icon sm" id="nowEarlier" aria-label="5 minutes earlier" title="5 minutes earlier"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <div class="slider"><label class="sr" for="nowStart">Start time</label><input type="range" id="nowStart" aria-label="Start time" min="0" max="287" value="287" step="1"></div>
+    <button class="btn icon sm" id="nowLater" aria-label="5 minutes later" title="5 minutes later"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <div class="runlabel nowlabel"><strong id="nowTime">Live</strong><em id="nowNote">Live</em></div>
   </div>
   <div id="nowPeriods">
     <label for="nowSlider">Forecast</label>
-    <button class="btn icon sm" id="nowPrev" aria-label="15 minutes earlier" title="Earlier (←)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="btn icon sm" id="nowPrev" aria-label="5 minutes earlier" title="Earlier (←)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
     <button class="btn icon sm" id="nowPlay" aria-pressed="false" aria-label="Play the next 3 hours" title="Play / pause"><svg class="i-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg><svg class="i-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
-    <button class="btn icon sm" id="nowNext" aria-label="15 minutes later" title="Later (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button class="btn icon sm" id="nowNext" aria-label="5 minutes later" title="Later (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <input type="range" id="nowSlider" aria-label="Forecast time" min="0" max="24" step="1" value="0">
     <button class="btn sm now-speed" id="nowSpeed" type="button" title="Playback speed">1×</button>
     <select id="nowDur" class="now-dur" aria-label="Forecast duration per frame" title="Forecast duration per frame">
@@ -220,7 +220,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=62";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=63";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";

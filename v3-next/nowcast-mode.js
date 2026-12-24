@@ -31,7 +31,7 @@ function closeAllPopups(exceptEl = null) {
 }
 
 export function createNowcast(X) {
-  const { S, $ } = X, smooth = !matchMedia('(pointer:coarse)').matches && (navigator.hardwareConcurrency || 4) > 4, STEP = 900;
+  const { S, $ } = X, smooth = !matchMedia('(pointer:coarse)').matches && (navigator.hardwareConcurrency || 4) > 4, STEP = 300;   // start times every 5 minutes, like the radar
   const st = {
     live: true, day: null, t: 0, step: 0, dur: 60, speed: 1, histOpen: false,
     base: null, run: null, baseId: 'auto', baseChoices: [], baseKey: '',
@@ -322,7 +322,7 @@ export function createNowcast(X) {
     const qtr = [];
     for (let s = 0; s <= mx; s += 3) qtr.push(s);
     if (qtr.at(-1) !== mx) qtr.push(mx);
-    const fine = smooth ? Array.from({ length: mx + 1 }, (_, i) => i) : [];
+    const fine = Array.from({ length: mx + 1 }, (_, i) => i);   // every 5 minutes, after the quarter hours
     const all = [...new Set([st.step, ...extraSteps, ...qtr, ...fine])].filter(s => s >= 0 && s <= mx);
     st.fresh = true;
     waiters.clear();
@@ -613,11 +613,11 @@ export function createNowcast(X) {
   }
 
   // ---- wire controls
-  $('nowSlider').oninput = (e) => { stop(); setStep(smooth ? +e.target.value : Math.round(e.target.value / 3) * 3); };
+  $('nowSlider').oninput = (e) => { stop(); setStep(+e.target.value); };
   $('nowPlay').onclick = play;
   $('nowPrev').onclick = () => step(-1);
   $('nowNext').onclick = () => step(1);
-  const step = (d) => { stop(); setStep((d > 0 ? Math.floor(st.step / 3) : Math.ceil(st.step / 3)) * 3 + d * 3); };
+  const step = (d) => { stop(); setStep(st.step + d); };
   $('nowStart').oninput = (e) => setStart(+e.target.value);
   $('nowEarlier').onclick = () => nudge(-1);
   $('nowLater').onclick = () => nudge(1);
