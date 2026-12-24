@@ -460,9 +460,10 @@ export function createNowcast(X) {
       map.addLayer({ id: 'nc-watch-fill', type: 'fill', source: 'nc-watch', paint: { 'fill-color': ['case', ['==', ['get', 't'], 2], '#8a94a6', '#0a84ff'], 'fill-opacity': 0.08 } }, under);
       map.addLayer({ id: 'nc-watch', type: 'line', source: 'nc-watch', paint: { 'line-color': ['case', ['==', ['get', 't'], 2], '#6b7688', '#0a6fe0'], 'line-width': ['case', ['==', ['get', 't'], 2], 1.5, 2], 'line-dasharray': [2.2, 1.6] } }, under);
       map.addLayer({ id: 'nc-flash', type: 'circle', source: 'nc-flash', paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 5, 2.2, 10, 70], 'circle-color': '#c04df0', 'circle-blur': 0.8, 'circle-opacity': 0.35 } }, under);
-      map.addLayer({ id: 'nc-trk', type: 'line', source: 'nc-trk', paint: { 'line-color': X.dark() ? '#fff' : '#1a2a44', 'line-width': 1.8, 'line-dasharray': [2, 1.6] } }, under);
+      map.addLayer({ id: 'nc-trk-case', type: 'line', source: 'nc-trk', layout: { 'line-cap': 'round' }, paint: { 'line-color': X.dark() ? '#10192a' : '#fff', 'line-width': 5, 'line-opacity': .85 } }, under);
+      map.addLayer({ id: 'nc-trk', type: 'line', source: 'nc-trk', paint: { 'line-color': X.dark() ? '#fff' : '#1a2a44', 'line-width': 2.2, 'line-dasharray': [2, 1.2] } }, under);
     } else if (map.getLayer('nc-trk')) {
-      map.setPaintProperty('nc-trk', 'line-color', X.dark() ? '#fff' : '#1a2a44');
+      map.setPaintProperty('nc-trk', 'line-color', X.dark() ? '#fff' : '#1a2a44'); map.setPaintProperty('nc-trk-case', 'line-color', X.dark() ? '#10192a' : '#fff');
     }
     return true;
   }
@@ -471,11 +472,15 @@ export function createNowcast(X) {
     return `${ks.map(k => `<div class="sp-head"><span class="nc-pop-dot nc-sv-${k}"></span><b>${NAME[k]}</b></div><ul class="nc-why">${f.h[k].why.map(w => `<li>${w[0].toUpperCase() + w.slice(1)}</li>`).join('')}</ul>`).join('')}<div class="nc-foot">Moving at about ${Math.round(f.sp / 5) * 5} km/h.${f.rate >= 1 ? ` ${Math.round(f.rate)} flashes a minute.` : ''} Experimental, not an official warning.</div>`;
   }
 
-  function hazardLngLat(f) {
-    const s = st.step <= 9 ? st.step / 3 : 0;
-    const yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
-    return [f.lo + f.v[0] * s, latOf(my(f.la) - f.v[1] * s * yS * 2)];
+  // Where a flagged storm is at a step, and its next 45 minutes: carried from the time of the radar picture it was found in (older than the start time) with the same movement as the Radar Nowcast,
+  // so the label stays on its storm and the track starts at the label.
+  function hazardAt(f, minutes) {
+    const F = st.r.flow, lag = F ? (st.r.T - F.t) / 60 : st.r.meta?.lag || 0, all = minutes + lag, yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
+    if (!F) return [f.lo + f.v[0] * all / 15, latOf(my(f.la) - f.v[1] * all / 15 * yS * 2)];
+    let x = (f.lo - F.W) / F.dlon - .5, y = (F.yN - my(f.la)) / F.step - .5; const n = Math.max(1, Math.ceil(all / 5)), d = all / 15 / n; for (let q = 0; q < n; q++) { const k = Math.max(0, Math.min(F.nr - 1, Math.round(y))) * F.nc + Math.max(0, Math.min(F.nc - 1, Math.round(x))); x += F.u[k] * d; y += F.v[k] * d; }
+    return [F.W + (x + .5) * F.dlon, latOf(F.yN - (y + .5) * F.step)];
   }
+  const hazardLngLat = (f) => hazardAt(f, st.step <= 9 ? st.step * 5 : 0);
 
   function openHazardPop(f, ks, lngLat, pop = null) {
     const map = X.map();
@@ -528,7 +533,7 @@ export function createNowcast(X) {
         $('probe')?.classList.add('hidden');
       });
       st.marks.push(mk);
-      L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
+      L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [0, 15, 30, 45].map(m => hazardAt(f, st.step * 5 + m)) } });
     }
     map.getSource('nc-trk').setData(FC(L)); X.extras().onMarks?.();
     if (quick) return;
@@ -602,13 +607,12 @@ export function createNowcast(X) {
       shapes.postMessage({ gen, a: { dim: st.r.dim, box: st.r.box, grids: activeGrids() }, b: null, dur: st.dur, bands: bands(), round: 8, steps: missing });
       await Promise.race([Promise.all(want), new Promise(r => setTimeout(r, 8000))]);
     }
-    const yS = (my(st.r.box[1]) - my(st.r.box[3])) / st.r.dim[1];
     return steps.map((step) => {
-      const a = st.r.T + step * 300, b = a + st.dur * 60, frac = step / 3;
+      const a = st.r.T + step * 300, b = a + st.dur * 60;
       const marks = st.severe && step <= 9 ? (st.r.severe || []).map(f => ({
         ks: RANK.filter(k => f.h[k]),
-        lon: f.lo + f.v[0] * frac,
-        lat: latOf(my(f.la) - f.v[1] * frac * yS * 2),
+        lon: hazardAt(f, step * 5)[0],
+        lat: hazardAt(f, step * 5)[1],
         ahead: f.ahead || [],
         la: f.la, lo: f.lo,
       })).filter(m => m.ks.length) : [];
@@ -671,7 +675,7 @@ export function createNowcast(X) {
       st.marks.forEach(m => m.remove()); st.marks = [];
       st.pops.forEach(p => p.remove()); st.pops = [];
       const map = X.map();
-      for (const i of ['nc-watch-fill', 'nc-watch', 'nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
+      for (const i of ['nc-watch-fill', 'nc-watch', 'nc-trk-case', 'nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
       $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map');
       document.body.classList.remove('nowcast-hist-open');
       $('nowHint')?.classList.add('hidden');
