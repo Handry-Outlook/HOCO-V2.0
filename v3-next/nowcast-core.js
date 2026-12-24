@@ -235,7 +235,7 @@ export function state(D, b0, given, tr) {   // given: motion worked out on the 5
 }
 // ---- new storms: places with no lightning near them in the last half hour. Radar growth and Hourcast count together here: a growing shower where
 // Hourcast expects storms is worth far more than either alone, and Hourcast with nothing on radar is worth little. How little lightning has been seen so far is left out on purpose: it held back the first storms of a day. Decision trees (data/nowcast/
-// new-storms.json) learned from 30 days; the demo storm days use trees that never saw them. The order of NEW is the order the trees use.
+// new-storms.json) learned from 37 days and 20 nights; the demo storm days use trees that never saw them. The order of NEW is the order the trees use.
 export const NEW = ['s', 'p', 'h', 'hmax', 'gmax', 'gpath', 'lpath', 'cpath', 'g5', 'g10', 'g15', 'born', 'cell', 'lvl', 'gw', 'w20', 'z30', 'z40', 'far', 'mm', 'tf', 'li', 'hour', 'near', 'cuTex', 'cuTow', 'cuGrow', 'cuCov', 'cuMore', 'cuIce', 'cuIceUp', 'sun', 'area', 'areaUp', 'areaUp60', 'heavy', 'heavyUp', 'cells', 'cellsUp', 'cuPath', 'cuHere', 'hill', 'coast', 'lift'], NODES = [0, 30, 60, 120];
 export function newSigns(D, S, Z, li = null, cu = null, land = null) { const [z0, z5, z10, z15, z30] = Z; if (!z0) return null;   // radar now and 5, 10, 15 and 30 minutes before
   const { G } = D, n = G.n, m = G.clutter, f = G.fine, nc = G.NC / f, v0 = Float32Array.from(z0); for (let k = 0; k < n; k++) if (v0[k] && (S.still?.[k] || m?.[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)])) v0[k] = 0;
