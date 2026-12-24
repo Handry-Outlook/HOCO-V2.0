@@ -1,0 +1,15 @@
+// Radar Nowcast: what the radar may look like over the next hour. Every pixel of the newest radar picture is moved once along the storm tracks the Nowcast found, straight from the original
+// picture, so it stays as sharp at 60 minutes as it is now (about 700 m a pixel, the sharpest the radar comes in). Echoes also get stronger or weaker as they were doing over the last half
+// hour, and that trend fades with time. New showers cannot be drawn before they exist: the Nowcast map and its symbols show where those may start.
+export const LAST = 60, STEP = 5 * 60000;
+const kept = new Map(), clip = (v, a, b) => v < a ? a : v > b ? b : v;
+const at = (f, nc, nr, x, y) => { x = clip(x, 0, nc - 1.001); y = clip(y, 0, nr - 1.001); const c = x | 0, r = y | 0, a = x - c, b = y - r, k = r * nc + c; return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + nc] * (1 - a) + f[k + nc + 1] * a) * b; };
+// how far back each place has to look for the echo that arrives there (in cells of the motion grid), and how many dBZ it gains or loses
+function path(w, lead) { const key = w.t + '|' + lead; if (kept.has(key) && kept.get(key).w === w) return kept.get(key); const { nc, nr, u, v, g } = w, dx = new Float32Array(nc * nr), dy = new Float32Array(nc * nr), dz = new Float32Array(nc * nr), n = Math.max(1, Math.round(lead / 10)), s = lead / 15 / n, f = 1 - Math.exp(-lead / 30);
+  for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) { let x = c, y = r; for (let i = 0; i < n; i++) { const a = at(u, nc, nr, x, y), b = at(v, nc, nr, x, y); x -= a * s; y -= b * s; } const k = r * nc + c; dx[k] = c - x; dy[k] = r - y; dz[k] = (g ? f * at(g, nc, nr, x, y) : 0) + 1.5 * lead / 60; }
+  const o = { w, dx, dy, dz }; kept.set(key, o); while (kept.size > 14) kept.delete(kept.keys().next().value); return o; }
+// The way back for every screen pixel, on a mesh of 12 pixels. Returns, for one row of pixels, functions that fill the shift (in radar pixels) and the change (in the tiles' own units).
+export function mesh(w, lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd) { const P = path(w, lead), S = 256 * 2 ** z, M = 12, mc = Math.ceil(Wd / M) + 2, mr = Math.ceil(Hd / M) + 2, X = new Float32Array(mc * mr), Y = X.slice(), Z = X.slice(), kx = w.dlon / 360 * S, ky = w.step / (2 * Math.PI) * S;
+  for (let j = 0; j < mr; j++) { const gy = gy0 + (j * M + 0.5) / Hd * (gy1 - gy0), row = (w.yN - Math.PI * (1 - 2 * gy / S)) / w.step - 0.5; for (let i = 0; i < mc; i++) { const gx = gx0 + (i * M + 0.5) / Wd * (gx1 - gx0), col = (gx / S * 360 - 180 - w.W) / w.dlon - 0.5, k = j * mc + i; X[k] = at(P.dx, w.nc, w.nr, col, row) * kx; Y[k] = at(P.dy, w.nc, w.nr, col, row) * ky; Z[k] = at(P.dz, w.nc, w.nr, col, row) * 188 / 56; } }
+  const line = (F, j, o) => { const b = j / M, r = b | 0, wy = b - r; for (let i = 0; i < Wd; i++) { const a = i / M, c = a | 0, wx = a - c, k = r * mc + c; o[i] = (F[k] * (1 - wx) + F[k + 1] * wx) * (1 - wy) + (F[k + mc] * (1 - wx) + F[k + mc + 1] * wx) * wy; } return o; };
+  return { x: (j, o) => line(X, j, o), y: (j, o) => line(Y, j, o), z: (j, o) => line(Z, j, o) }; }

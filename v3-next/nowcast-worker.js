@@ -1,10 +1,10 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=52';
+import * as N from './nowcast-core.js?v=53';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=52';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=52';
-import * as SH from './nowcast-showers.js?v=52';
-import * as CL from './nowcast-clouds.js?v=52';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=53';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=53';
+import * as SH from './nowcast-showers.js?v=53';
+import * as CL from './nowcast-clouds.js?v=53';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -271,6 +271,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   msg.building = day > 0 ? CL.building(GW, cloudy) : [];
+  msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, u: Float32Array.from(S.mot.u), v: Float32Array.from(S.mot.v), g: N.echoTrend(D, S), t: T - lag * 60 } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
   postMessage(msg); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
   // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
