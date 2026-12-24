@@ -100,6 +100,8 @@ export function motion(G, pairs, last, foc) {   // pairs of [now, 30 minutes bef
   const a = MOT.turn / R2D, C = Math.cos(a) * MOT.fast, Z = Math.sin(a) * MOT.fast; if (a || MOT.fast !== 1) { for (let k = 0; k < n; k++) { const p = u[k], q = v[k]; u[k] = p * C - q * Z; v[k] = p * Z + q * C; } return { g: [g[0] * C - g[1] * Z, g[0] * Z + g[1] * C], u, v, raw: g }; }
   return { g, u, v, raw: g };
 }
+// Lightning chances move a little to the right of the echoes (MOT.turn); rain does not: turned back, the moved radar picture overlapped the real one better (37.3 against 34.3% after an hour, 24.9 against 23.2% after two)
+export const straight = (mot) => { const a = MOT.turn / R2D, C = Math.cos(a), Z = Math.sin(a), { u, v } = mot; return { u: Float32Array.from(u, (x, k) => x * C + v[k] * Z), v: Float32Array.from(v, (x, k) => x * C - u[k] * Z) }; };
 // How echoes changed over the last half hour, following the movement: stronger or weaker, and spreading or shrinking (dBZ, about -12 to 12). On past days, adding it to the moved radar
 // picture matched the real one a little better at every lead time up to an hour.
 export function echoTrend(D, S) { const { G } = D, T = D.t0 + S.b0 * 300, lag = D.lag ?? RLAG, z0 = echo(D, (T - lag * 60) * 1000), z2 = echo(D, (T - (lag + 30) * 60) * 1000); if (!z0 || !z2) return null; const a = Float32Array.from(z0), b = carry(G, Float32Array.from(z2), S.mot, 30), on = f => f.map(v => v > 12 ? 1 : 0), A = G.blur(a, 15), B = G.blur(b, 15), P = G.blur(on(a), 15), Q = G.blur(on(b), 15);
@@ -209,7 +211,10 @@ export function localTrust(D, b0) {
 export function state(D, b0, given, tr) {   // given: motion worked out on the 5 km grid   // everything known at issue time
   const { G } = D, n = G.n, T = D.t0 + b0 * 300, lag = D.lag ?? RLAG, fr = (m) => echo(D, (T - (lag + m) * 60) * 1000), z0 = fr(0), z1 = fr(15), z2 = fr(30), z3 = fr(45);
   const still = new Uint8Array(n), zs = [z0, z1, z2, z3].filter(Boolean); if (zs.length > 2) for (let k = 0; k < n; k++) { if (z0[k] < 18) continue; let a = 99, b = 0; for (const z of zs) { if (z[k] < a) a = z[k]; if (z[k] > b) b = z[k]; } if (b - a <= 3) still[k] = 1; }   // echoes that never change are not weather
-  const pat = (z, a) => { const o = new Float32Array(n); if (z) for (let k = 0; k < n; k++) o[k] = still[k] ? 0 : clip((z[k] - 18) / 30, 0, 1); const s = G.blur(counts(G, D.bins, a - 3, a), 4); for (let k = 0; k < n; k++) if (s[k]) o[k] = Math.min(1.5, o[k] + 0.4 * Math.log1p(4 * s[k])); return G.blur(o, 3); };
+  // For the movement only lone echoes count as fixed: steady rain over a wide area hardly changes either, and blanking it out left a pattern that never moved, so the whole band seemed to stand still
+  // (27 August 2026: 2 km/h instead of 24).
+  const stuck = Uint8Array.from(still); if (z0 && still.some(v => v)) { const w = G.blur(Float32Array.from(z0, x => x >= 18 ? 1 : 0), 20); for (let k = 0; k < n; k++) if (w[k] > 0.35) stuck[k] = 0; }
+  const pat = (z, a) => { const o = new Float32Array(n); if (z) for (let k = 0; k < n; k++) o[k] = stuck[k] ? 0 : clip((z[k] - 18) / 30, 0, 1); const s = G.blur(counts(G, D.bins, a - 3, a), 4); for (let k = 0; k < n; k++) if (s[k]) o[k] = Math.min(1.5, o[k] + 0.4 * Math.log1p(4 * s[k])); return G.blur(o, 3); };
   const back = Math.round(lag / 5), pairs = given ? null : [[pat(z0, b0 - back), pat(z0 ? z2 : null, b0 - 6 - back), 1]]; if (pairs && z1 && z3 && MOT.old) pairs.push([pat(z1, b0 - 3 - back), pat(z3, b0 - 9 - back), MOT.old]);
   const lastOk = D.mot && Math.abs(D.motB - b0) <= 12 ? D.mot : null, mot = given || motion(G, pairs, lastOk, footprint(G, D.bins, b0 - 6, b0)); D.mot = mot; D.motB = b0;
   const live = footprint(G, D.bins, b0 - 3, b0), c0 = G.blur(counts(G, D.bins, b0 - 3, b0), 8), c1 = carry(G, G.blur(counts(G, D.bins, b0 - 6, b0 - 3), 8), mot, 15), core = new Float32Array(n), wet = new Float32Array(n), grow = new Float32Array(n), top = new Float32Array(n), hold = new Float32Array(n), born = new Float32Array(n), trend = new Float32Array(n), rate = new Float32Array(n);
