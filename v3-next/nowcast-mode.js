@@ -695,6 +695,7 @@ export function createNowcast(X) {
     extras() { last = null; lastPlaying = false; if (st.r) obs(); },
     set(k, on) { st[k] = on; if (k === 'bold') { try { localStorage.setItem('hocoNowcastBold', on ? '1' : '0'); } catch {} return load(); } extrasDraw(); },
     get: (k) => st[k],
+    follow(n) { if (!st.r || st.loading || st.play) return; n = Math.max(0, Math.min(maxStep(), n)); if (n !== st.step) { st.step = n; dock(); draw(true); } },   // split view: the risk areas go along with the radar time
     why,
     flow: () => S.nowcast && st.r?.flow || null,
     at: () => ({ live: st.live, t: st.live ? now() : st.t, day: st.day }),
