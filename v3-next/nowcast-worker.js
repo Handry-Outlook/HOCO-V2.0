@@ -1,9 +1,9 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=48';
+import * as N from './nowcast-core.js?v=49';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=48';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=48';
-import * as SH from './nowcast-showers.js?v=48';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=49';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=49';
+import * as SH from './nowcast-showers.js?v=49';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -18,7 +18,7 @@ let uk = true; async function dayStrikes(d, live) {
   const c = strikes.get(d); if (c && (!live || Date.now() - c.at < 45000)) return c;
   const r = await again(live ? UKWX + '/europe' : `${UKWX}/archive/europe/${d}.json`, live ? { cache: 'no-cache' } : {}); if (!r.ok) throw Error('No lightning data for this time.');
   const j = await r.json(), p = []; for (const q of j.points || []) if (q.lon > -12 && q.lon < 29.5 && q.lat > 40.5 && q.lat < 61.5) p.push(q); return keep(strikes, d, { p, at: Date.now(), to: Date.parse(j.fetched_at) / 1000, src: live ? 'UKWX Europe (live)' : 'UKWX Europe (archive)' }, 3); }
-async function frame(region, fine, ms, live) { const k = region + fine + ms; if (frames.has(k)) return frames.get(k); const G = gridW(region, fine); let z = await N.radarFrame(G, ms, live); if (!z && live) z = await N.radarFrame(G, ms, false); return z ? keep(frames, k, z, 40) : null; }
+async function frame(region, fine, ms, live) { const k = region + fine + ms; if (frames.has(k)) return frames.get(k); const G = gridW(region, fine); let z = await N.radarFrame(G, ms, live); if (!z && live) z = await N.radarFrame(G, ms, false); return z ? (z.part ? z : keep(frames, k, z, 40)) : null; }
 
 // ---- Hourcast: stored maps for the demo storms, else the automatic runs issued by then, else the daily map with a typical daily cycle
 const normRegion = (r) => { const rr = String(r || 'UK').trim(); return (rr === 'UK' || rr.startsWith('England')) ? 'England' : rr.startsWith('Scotland') ? 'Scotland' : rr; };
@@ -269,6 +269,10 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   postMessage(msg); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
+  // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
+  if (!q.retry) (async () => { const g = shSoon && await shSoon, at = SH.satTimes(T, lag), miss = []; for (const ms of new Set([...rf, ...(g ? g.z.map((_, i) => (T - (lag + 10 * i) * 60) * 1000) : [])])) if (!frames.has(region + 1 + ms)) miss.push(() => frame(region, 1, ms, live).then(z => z && !z.part));
+    if (g) g.ir.forEach((x, i) => { if (!x) miss.push(() => SH.cold(GW, at.cold[i])); }); if (!li) miss.push(() => stability(GW, T, 20000)); if (!miss.length) return; await new Promise(r => setTimeout(r, 1000)); if (dead()) return;
+    const ok = await Promise.all(miss.map(f => f().catch(() => null))); if (!dead() && ok.some(Boolean)) onmessage({ data: { ...q, retry: true } }); })().catch(() => {});
   const wait = env ? null : soundingsLate(); if (wait && !q.again) wait.then(() => { if (!dead()) onmessage({ data: { ...q, again: true } }); });
   if (cu === undefined) cuSoon.then(c => { if (!c || dead()) return; const n = withNew(c); postMessage({ id: q.id, slot, redo: true, hourly: n.hourly, slots15: slots(n.hourly), early: n.early }); }).catch(() => {});
   // places to watch, from pictures of building cumulus (by day only; they take a few seconds, so they come after the map)
