@@ -1,12 +1,12 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=78';
+import * as N from './nowcast-core.js?v=79';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=78';
-import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=78';
-import * as SH from './nowcast-showers.js?v=78';
-import * as CL from './nowcast-clouds.js?v=78';
-import { zaps, room } from './radar-nowcast.js?v=12';
-import * as CF from './nowcast-field.js?v=78';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=79';
+import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=79';
+import * as SH from './nowcast-showers.js?v=79';
+import * as CL from './nowcast-clouds.js?v=79';
+import { zaps, room } from './radar-nowcast.js?v=13';
+import * as CF from './nowcast-field.js?v=79';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -277,8 +277,8 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   msg.alive = CF.card(GW, alive);
   msg.building = day > 0 ? CL.building(GW, cloudy) : [];
-  let steadyMot = null, allNew = []; if (S.z0) { steadyMot = N.steady(GW, S.mot, S.z0); allNew = CL.along(GW, newRain, steadyMot, S.z0); allNew = allNew.concat(CL.seeds(GW, [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), S.z0, steadyMot, allNew, li, HH.filter((_, i) => i % 4 === 0), T, trig)); { const P3 = [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), H3 = HH.filter((_, i) => i % 4 === 0), risk = (la, lo, m) => { const h = Math.min(2, Math.floor(m / 60)), k = GW.cell(la, lo); if (k < 0) return 0; let v = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = k + y * GW.NC + x; v = Math.max(v, P3[h]?.[j] || 0, .3 * (H3[h]?.[j] || 0)); } return v; }; allNew = room(GW, allNew, S.z0, steadyMot, airNear, roof, risk, P.filter(p => p.t > T - 1800 && p.t <= T).map(p => [p.lat, p.lon])); } }
-  msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), b: CL.systems(GW, S.z0), sim: CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T).concat(zaps(allNew)) } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
+  let steadyMot = null, allNew = []; let big = null, fade = null; const lit30 = P.filter(p => p.t > T - 1800 && p.t <= T).map(p => [p.lat, p.lon]); if (S.z0) { big = CL.systems(GW, S.z0, lit30); fade = HH.filter((_, i) => i % 4 === 0).slice(0, 3).map(h => h && CL.dying(GW, h, li)); if (fade.length < 3 || fade.some(f => !f)) fade = null; steadyMot = N.steady(GW, S.mot, S.z0); allNew = CL.along(GW, newRain, steadyMot, S.z0); allNew = allNew.concat(CL.seeds(GW, [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), S.z0, steadyMot, allNew, li, HH.filter((_, i) => i % 4 === 0), T, trig)); { const P3 = [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), H3 = HH.filter((_, i) => i % 4 === 0), risk = (la, lo, m) => { const h = Math.min(2, Math.floor(m / 60)), k = GW.cell(la, lo); if (k < 0) return 0; let v = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = k + y * GW.NC + x; v = Math.max(v, P3[h]?.[j] || 0, .3 * (H3[h]?.[j] || 0)); } return v; }; allNew = room(GW, allNew, S.z0, steadyMot, airNear, roof, risk, lit30, fade && ((la, lo, m) => { const k = GW.cell(la, lo); return k < 0 ? .6 : fade[Math.min(2, Math.floor(m / 60))][k]; })); } }
+  msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), b: big, k: fade, sim: CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T, big, fade).concat(zaps(allNew)) } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
   postMessage(msg); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
   // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
