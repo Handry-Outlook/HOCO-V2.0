@@ -100,7 +100,7 @@ export function motion(G, pairs, last, foc) {   // pairs of [now, 30 minutes bef
   const a = MOT.turn / R2D, C = Math.cos(a) * MOT.fast, Z = Math.sin(a) * MOT.fast; if (a || MOT.fast !== 1) { for (let k = 0; k < n; k++) { const p = u[k], q = v[k]; u[k] = p * C - q * Z; v[k] = p * Z + q * C; } return { g: [g[0] * C - g[1] * Z, g[0] * Z + g[1] * C], u, v, raw: g }; }
   return { g, u, v, raw: g };
 }
-// Lightning chances move a little to the right of the echoes (MOT.turn); rain does not: turned back, the moved radar picture overlapped the real one better (37.3 against 34.3% after an hour, 24.9 against 23.2% after two)
+// Lightning chances move a little to the right of the echoes (MOT.turn); rain does not: turned back, the moved radar picture overlapped the real one better (37.8 against 35.1% after an hour, 26.0 against 24.5% after two)
 export const straight = (mot) => { const a = MOT.turn / R2D, C = Math.cos(a), Z = Math.sin(a), { u, v } = mot; return { u: Float32Array.from(u, (x, k) => x * C + v[k] * Z), v: Float32Array.from(v, (x, k) => x * C - u[k] * Z) }; };
 // How echoes changed over the last half hour, following the movement: stronger or weaker, and spreading or shrinking (dBZ, about -12 to 12). On past days, adding it to the moved radar
 // picture matched the real one a little better at every lead time up to an hour.
