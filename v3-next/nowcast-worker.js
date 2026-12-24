@@ -1,9 +1,9 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=47';
+import * as N from './nowcast-core.js?v=48';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=47';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=47';
-import * as SH from './nowcast-showers.js?v=47';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=48';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=48';
+import * as SH from './nowcast-showers.js?v=48';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -126,7 +126,7 @@ async function hourcast(region, G, T, base, dayFallback = null) {
   // Legacy demo archive fallback (England core .bin) only when Firestore has no Hourcast windows covering T; blend with full-box Day 0 outside LEGACY_ENGLAND.
   const dayBg = await dayFallbackGrid(R, G, dayFallback);
   demos ??= await fetch('data/nowcast/index.json').then(r => r.ok ? r.json() : []).catch(() => []);
-  const d = own === region && demos.find(x => x.region === region && T >= x.a + 7200 && T <= x.b - 1800);
+  const d = own === region && demos.find(x => x.region === region && T >= x.a && T <= x.b - 1800);
   if (d) {
     const k = 'demo2-' + d.id + '-' + G.NC + 'x' + G.NR + '-' + (dayBg?.id || 'flr');
     if (!hours.has(k)) {
