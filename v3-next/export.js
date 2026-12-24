@@ -964,7 +964,7 @@ export function initExport(deps) {
     const labelStr = manual ? 'Category:' : isSpread ? 'Spread (pp):' : 'Risk (%):';
     ctx.font = F(14.5, 700);
     const lblW = Math.ceil(ctx.measureText(labelStr).width) + Math.round(14 * u);
-    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : lowBand ? [{ min: 1, fill: '#cdeee1' }, ...X.BANDS] : X.BANDS;
+    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : lowBand ? [{ min: 1, fill: '#cdeee1' }, ...X.BANDS] : (X.curBands?.() || X.BANDS);
     const endLabel = isSpread ? '30+' : '100%';
     ctx.font = F(12.5, 600);
     const endCapW = Math.ceil(ctx.measureText(endLabel).width / 2) + Math.round(6 * u);
@@ -2124,7 +2124,7 @@ export function initExport(deps) {
       .filter((f) => (f.properties?.feature_type === 'polygon' || f.properties?.feature_type === 'manual_severe') && (f.geometry?.type === 'Polygon' || f.geometry?.type === 'MultiPolygon'))
       .map((f) => {
         const manualF = f.properties.m_rank != null || f.properties.feature_type === 'manual_severe';
-        const risk = X.riskOf(f.properties), b = X.bandFor(risk), idx = Math.max(0, X.BANDS.indexOf(b));
+        const risk = X.riskOf(f.properties), b = X.bandFor(risk), idx = Math.max(0, X.BANDS.findIndex(x => x.fill === b?.fill));
         const name = manualF ? (f.properties.feature_type === 'manual_severe' ? 'Severe' : MCATS()[f.properties.m_rank]?.title || 'Outlook') : X.bandLabel(b);
         const style = manualF ? (f.properties.feature_type === 'manual_severe' ? 'msev' : `m${f.properties.m_rank}`) : `b${idx}`;
         const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;

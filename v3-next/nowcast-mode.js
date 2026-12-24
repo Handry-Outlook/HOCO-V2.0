@@ -46,7 +46,7 @@ export function createNowcast(X) {
   const lastSlot = () => Math.min(slots() - 1, Math.floor((now() - 300 - dayStart()) / STEP));
   const maxStep = () => Math.max(0, Math.round((180 - st.dur) / 5));
   const durPhrase = () => DUR_PHRASE[st.dur] || 'this hour';
-  const bands = () => X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }));
+  const bands = () => { S.ncDur = st.dur; const L = X.curBands(); return L.map((b, i) => ({ min: b.min, max: L[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b), paint: st.dur < 60 })); };
   const activeGrids = () => st.r ? durationGrids(st.r.hourly, st.r.slots15, st.dur).grids : [];
 
   function syncHistToggle() {
@@ -304,7 +304,7 @@ export function createNowcast(X) {
   // ---- the map and the card
   function ensureShapes() {
     if (shapes) return;
-    shapes = new Worker('nowcast-geo.js?v=4', { type: 'module' });
+    shapes = new Worker('nowcast-geo.js?v=5', { type: 'module' });
     shapes.onmessage = ({ data: m }) => {
       if (m.gen !== gen || !S.nowcast) return;
       if (st.fresh) { st.geo = new Map(); st.geoDur = m.dur || st.dur; st.fresh = false; }
@@ -333,7 +333,7 @@ export function createNowcast(X) {
     const r = st.r, g = st.geo?.get(st.step);
     if (!r || !g || st.fresh || !S.nowcast) return;
     const a = from(), b = a + st.dur * 60;
-    S.current = null; X.setGeo(g);
+    S.current = null; S.ncDur = st.dur; if (st.legendDur !== st.dur) { st.legendDur = st.dur; X.renderLegend(); } X.setGeo(g);
     $('summary').classList.remove('hidden');
     $('summary').classList.add('has-timed-map');
     X.renderSummaryPeak(g);
@@ -371,7 +371,7 @@ export function createNowcast(X) {
     L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${biasNote}`);
     if (r.meta?.feedGap) L.push(`<b>Lightning feed problem:</b> no strikes have come in for about ${r.meta.feedGap} minutes, but radar still shows strong storms. The last storms seen are carried along their track, so treat this one with care.`);
     if (r.meta?.late) L.push(`<b>Running late:</b> the newest lightning data is ${r.meta.late} minutes old.`);
-    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
+    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook. The colours have their own scale here: 1% in 15 minutes is about as notable as 5% in an hour.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there, most of all where Hourcast also expects storms${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
