@@ -1,9 +1,9 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=49';
+import * as N from './nowcast-core.js?v=50';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=49';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=49';
-import * as SH from './nowcast-showers.js?v=49';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=50';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=50';
+import * as SH from './nowcast-showers.js?v=50';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -179,12 +179,12 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
-  let env = null, init = null;
+  let env = null, init = null, thin = false;   // thin: some soundings had not arrived in time
   if (hot.points.length) {
     say(q.id, 'Checking sounding…', slot);
     const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: hot.points.length, timeoutMs: 4000 });
     if (dead()) return;
-    const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air);
+    const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air); thin = samples.length < hot.points.length;
     env = samples.length ? N.soundingField(GW, samples, hot.sigmaKm) : null;
     if (samples.length) {
       const quiet = samples.filter(s => s.kind === 'quiet'), stormSamples = samples.filter(s => s.kind === 'storm'), use = quiet.length ? quiet : samples;
@@ -273,7 +273,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   if (!q.retry) (async () => { const g = shSoon && await shSoon, at = SH.satTimes(T, lag), miss = []; for (const ms of new Set([...rf, ...(g ? g.z.map((_, i) => (T - (lag + 10 * i) * 60) * 1000) : [])])) if (!frames.has(region + 1 + ms)) miss.push(() => frame(region, 1, ms, live).then(z => z && !z.part));
     if (g) g.ir.forEach((x, i) => { if (!x) miss.push(() => SH.cold(GW, at.cold[i])); }); if (!li) miss.push(() => stability(GW, T, 20000)); if (!miss.length) return; await new Promise(r => setTimeout(r, 1000)); if (dead()) return;
     const ok = await Promise.all(miss.map(f => f().catch(() => null))); if (!dead() && ok.some(Boolean)) onmessage({ data: { ...q, retry: true } }); })().catch(() => {});
-  const wait = env ? null : soundingsLate(); if (wait && !q.again) wait.then(() => { if (!dead()) onmessage({ data: { ...q, again: true } }); });
+  const wait = env && !thin ? null : soundingsLate(); if (wait && !q.again) wait.then(() => { if (!dead()) onmessage({ data: { ...q, again: true } }); });
   if (cu === undefined) cuSoon.then(c => { if (!c || dead()) return; const n = withNew(c); postMessage({ id: q.id, slot, redo: true, hourly: n.hourly, slots15: slots(n.hourly), early: n.early }); }).catch(() => {});
   // places to watch, from pictures of building cumulus (by day only; they take a few seconds, so they come after the map)
   (W.fresh?.cumulus ? cuSoon : cumulus(G, GW, T, S.mot)).then(cu => { if (dead()) return; const w = N.watchMask(D, S, EA, HH, cu, li), areas = []; let agree = null;
