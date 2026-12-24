@@ -485,10 +485,23 @@ export function createNowcast(X) {
   // Severe markers: display ALL co-occurring hazard symbols inside each marker, avoid global `.spin` animation collision,
   // open popups directly (instead of Marker.setPopup) so e.stopPropagation() prevents Mapbox double-popups without breaking clicks,
   // and make LHS hazard chips clickable buttons that pan to and open the hazard details.
+  // Three small map symbols, told apart by shape as well as colour. The key in the forecast card names them, and each name shows or hides its symbols.
+  const SIGN = { grow: { name: 'Growing shower', say: 'A shower with no lightning yet that may become a storm. About 6 in 10 get lightning within 3 hours.', svg: '<path d="M10 3 18 16.5H2z"/>' }, watch: { name: 'Watch area', say: 'Nothing on radar yet, but the signs line up. About 6 in 10 get lightning within 3 hours.', svg: '<circle cx="10" cy="10" r="6.5"/>' }, long: { name: 'Long shot', say: 'Building cloud in very unstable air, little else yet. About 1 in 3 get lightning within 3 hours.', svg: '<path d="M10 2.5 17.5 10 10 17.5 2.5 10z"/>' } }, signSvg = (k) => `<svg class="nc-sign ${k}" viewBox="0 0 20 20" aria-hidden="true">${SIGN[k].svg}</svg>`;
+  try { st.off = new Set(JSON.parse(localStorage.getItem('hocoNowcastSigns') || '[]').filter(k => SIGN[k])); } catch { st.off = new Set(); }
+  const kindOf = (a) => a.tier === 2 ? 'long' : 'watch';
+  function signKey() {
+    const box = $('ncKey'); if (!box) return;
+    const n = { grow: (st.r?.growing || []).length, watch: 0, long: 0 }; for (const a of st.r?.watch || []) n[kindOf(a)]++;
+    const ks = S.nowcast && st.r && st.watch ? Object.keys(SIGN).filter(k => n[k]) : [];
+    box.hidden = !ks.length; if (!ks.length) { box.innerHTML = ''; return; }
+    box.innerHTML = ks.map(k => `<button type="button" data-k="${k}" aria-pressed="${!st.off.has(k)}" title="${SIGN[k].say} Tap to ${st.off.has(k) ? 'show' : 'hide'}.">${signSvg(k)}<span><b>${SIGN[k].name}</b> <i>${n[k]}</i><small>${SIGN[k].say}</small></span></button>`).join('');
+    for (const b of box.querySelectorAll('button')) b.onclick = (e) => { e.stopPropagation(); const k = b.dataset.k; if (st.off.has(k)) st.off.delete(k); else st.off.add(k); try { localStorage.setItem('hocoNowcastSigns', JSON.stringify([...st.off])); } catch {} extrasDraw(); $('ncKey').querySelector(`[data-k="${k}"]`)?.focus(); };
+  }
   function extrasDraw(quick) {
     st.marks.forEach(m => m.remove()); st.marks = [];
     st.pops.forEach(p => p.remove()); st.pops = [];
     const map = X.map(), on = S.nowcast && st.r && layers();
+    if (!quick) signKey();
     if (!on) return;
     const all = st.r.severe || [], show = st.severe && st.step <= 9 ? all : [], L = [];
     for (const f of show) {
@@ -515,15 +528,15 @@ export function createNowcast(X) {
       L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
     }
     map.getSource('nc-trk').setData(FC(L));
-    const wt = st.watch ? st.r.watch || [] : [];
+    const wt = st.watch ? (st.r.watch || []).filter(a => !st.off.has(kindOf(a))) : [];
     for (const a of wt) {
-      const el = document.createElement('button'); el.type = 'button'; el.className = `nc-watch-tag${a.tier === 2 ? ' long' : ''}`; el.textContent = a.tier === 2 ? 'Long shot' : 'Watch'; el.setAttribute('aria-label', `Storms may start near ${X.nearestPlace(a.la, a.lo)}`);
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'nc-sign-btn'; el.innerHTML = signSvg(kindOf(a)); el.setAttribute('aria-label', `${SIGN[kindOf(a)].name}: storms may start near ${X.nearestPlace(a.la, a.lo)}`);
       const pop = new mapboxgl.Popup({ maxWidth: '270px', offset: 14, className: 'strikepop' }).setHTML(`<b>Storms may start here</b><br>${a.tier === 2 ? `Radar shows no storm yet. Satellite shows cumulus building in very unstable air${a.ice ? ', with some tops starting to freeze' : ''}, and Hourcast has up to ${a.hc}% nearby in the next 3 hours.` : `Radar shows no storm here yet, but the signs line up: unstable air, cloud building${a.ice ? ' with some tops starting to freeze' : ''}, Hourcast up to ${a.hc}% nearby in the next 3 hours${a.near ? ', and storms already in the wider area' : ''}.`}<br><small>${a.tier === 2 ? 'A long shot: about 1 in 3 of these areas get lightning within 3 hours, but it can catch the first storm of the day early.' : 'A heads-up, not a forecast: on past days about 6 in 10 of these areas got lightning within 3 hours.'}</small>`);
       st.pops.push(pop); const mk = new mapboxgl.Marker({ element: el }).setLngLat([a.lo, a.la]).addTo(map);
       el.addEventListener('click', (e) => { e.stopPropagation(); const was = pop.isOpen(); closeAllPopups(); if (!was) pop.setLngLat(mk.getLngLat()).addTo(map); $('probe')?.classList.add('hidden'); }); st.marks.push(mk);
     }
-    for (const g of st.watch ? st.r.growing || [] : []) {
-      const el = document.createElement('button'); el.type = 'button'; el.className = 'nc-watch-tag grow'; el.textContent = 'Growing'; el.setAttribute('aria-label', `Shower that may become a storm near ${X.nearestPlace(g.la, g.lo)}, ${g.p[0]}% in the next hour`);
+    for (const g of st.watch && !st.off.has('grow') ? st.r.growing || [] : []) {
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'nc-sign-btn'; el.innerHTML = signSvg('grow'); el.setAttribute('aria-label', `Growing shower that may become a storm near ${X.nearestPlace(g.la, g.lo)}, ${g.p[0]}% in the next hour`);
       const why = [`radar ${g.z30 >= 12 && g.z - g.z30 >= 5 ? `up from ${g.z30} to ${g.z} dBZ in 30 minutes` : g.z30 < 12 ? `${g.z} dBZ, and nothing there 30 minutes ago` : `${g.z} dBZ`}`, `cloud top about ${g.top}°C${g.cooling ? ' and getting colder' : ''}`]; if (g.li !== null && g.li <= -2) why.push(`${g.li <= -5 ? 'very ' : ''}unstable air`); if (g.seen) why.push(`lightning seen from it about ${g.seen} minutes ago`);
       const pop = new mapboxgl.Popup({ maxWidth: '270px', offset: 14, className: 'strikepop' }).setHTML(`<b>This shower may become a storm</b><br>No lightning ${g.seen ? 'right now' : 'yet'}. On its own signs: <b>${g.p[0]}%</b> chance of lightning along its path in the next hour, ${g.p[1]}% in the hour after, ${g.p[2]}% in the third. The map also weighs in Hourcast, so it can show a different number.<br>Signs: ${why.join('; ')}.<br><small>On past days about 6 in 10 showers marked like this had lightning within 3 hours.</small>`);
       st.pops.push(pop); const mk = new mapboxgl.Marker({ element: el }).setLngLat([g.lo, g.la]).addTo(map);
@@ -672,7 +685,7 @@ export function createNowcast(X) {
       for (const i of ['nc-watch-fill', 'nc-watch', 'nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
       $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map');
       document.body.classList.remove('nowcast-hist-open');
-      $('nowHint')?.classList.add('hidden');
+      $('nowHint')?.classList.add('hidden'); if ($('ncKey')) $('ncKey').hidden = true;
       $('nowBaseBox')?.classList.add('hidden');
       st.r = null;
     },
