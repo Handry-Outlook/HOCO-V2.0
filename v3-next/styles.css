@@ -1335,3 +1335,15 @@ body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:v
 .sat-row select option{color:#111;background:#fff}
 .okey i.fc-ring{background:#fff;border:2px solid #7a1fe0;border-radius:50%}
 .fc-tag{display:inline-block;padding:1px 6px;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:11px;font-weight:700;vertical-align:1px}.obsbar .obs-btns .btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+/* the Nowcast is being prepared: a circle in the middle of the map until everything is in */
+.nc-prep{position:fixed;z-index:11;left:50%;top:46%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);padding:14px 20px 14px 14px;border-radius:18px;background:var(--solid);border:1px solid var(--border);box-shadow:var(--shadow);color:var(--text);pointer-events:none}
+.nc-prep.hidden{display:none}
+.ncp-ring{position:relative;width:60px;height:60px;flex:none;display:grid;place-items:center}
+.ncp-ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.ncp-ring circle{fill:none;stroke:var(--track);stroke-width:5}
+.ncp-ring .ncp-arc{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:163.36;stroke-dashoffset:163.36;transition:stroke-dashoffset .45s ease}
+.ncp-pct{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.ncp-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ncp-text b{font-size:15px;font-weight:700}
+.ncp-text small{font-size:12.5px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.ncp-ring .ncp-arc{transition:none}}

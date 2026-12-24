@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=72';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=73';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -59,42 +59,46 @@ export function createNowcast(X) {
     }
   }
 
+  // ---- drawn once: the Nowcast comes in several passes (late satellite pictures, soundings), so nothing is shown until the worker says it is ready. A circle in the middle of the map shows how far it is.
+  // A map that is already up for this place and time (live, every 5 minutes) stays until the new one is complete.
+  const RING = 2 * Math.PI * 26;
+  function prep(p, text) {
+    const el = $('ncPrep'); if (!el) return; st.prog = Math.max(st.prog || 0, p || 0); const pct = Math.round(100 * st.prog);
+    el.querySelector('.ncp-arc').style.strokeDashoffset = String(RING * (1 - st.prog)); el.querySelector('.ncp-pct').textContent = `${pct}%`; el.setAttribute('aria-valuenow', String(pct));
+    if (text) el.querySelector('.ncp-step').textContent = text;
+  }
+  const stepText = (p) => p < .3 ? 'Reading radar and lightning' : p < .62 ? 'Reading satellite pictures' : p < .87 ? 'Following the clouds' : 'Working out the storms';
+  function prepShow() {
+    clearTimeout(st.prepT); st.prog = 0; const quiet = st.r && st.live && st.r.live && st.r.region === S.region; if (quiet) return prepHide();
+    prep(.03, stepText(0)); $('ncpTitle').textContent = st.live ? 'Preparing the Nowcast' : `Preparing the Nowcast for ${fmt(st.t)}`; st.prepT = setTimeout(() => { if (S.nowcast && st.loading) $('ncPrep')?.classList.remove('hidden'); }, 350);
+  }
+  function prepHide() { clearTimeout(st.prepT); $('ncPrep')?.classList.add('hidden'); }
+  function commit() {
+    const m = st.pend; if (!m) return; clearTimeout(st.holdT); st.pend = null; st.drawn = st.id; st.r = m; prep(1);
+    if (st.live) st.t = m.T;
+    X.syncVerify?.(); dock(); shape();
+  }
+
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=72', { type: 'module' });
-    worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
+    worker = new Worker('nowcast-worker.js?v=73', { type: 'module' });
+    worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
       if (m.base) return;
+      if ('prog' in m) { if (st.drawn !== st.id) prep(m.prog, stepText(Math.max(st.prog || 0, m.prog))); return; }
+      if (m.ready) return commit();
       if (m.step) { if (!st.r) status(m.step); return; }
-      if (m.error) { st.loading = false; $('summary').classList.remove('nc-loading'); status(m.error, true); $('sumPeak').textContent = '–'; $('sumWhere').textContent = 'No Nowcast for this time'; return; }
-      if ('flash' in m) {
-        if (st.r) {
-          st.r.flash = m.flash;
-          if (st.r.meta?.sat) st.r.meta.sat.liTimes = m.flashTimes || [];
-        }
-        info();
-        return extrasDraw();
-      }
-      if ('watch' in m) { if (st.r) { st.r.watch = m.watch; st.r.watchAt = m.watchAt; } info(); return extrasDraw(); }
-      if ('severe' in m) {
-        if (st.r) {
-          st.r.severe = m.severe;
-          if (st.r.meta?.soundings) {
-            st.r.meta.soundings.air = m.air ?? 0;
-            st.r.meta.soundings.asked = m.asked ?? 0;
-          }
-        }
-        info();
-        return extrasDraw();
-      }
+      if (m.error) { if (st.pend) return commit(); st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status(m.error, true); $('sumPeak').textContent = '–'; $('sumWhere').textContent = 'No Nowcast for this time'; return; }
+      const R = st.pend || (st.drawn === st.id ? st.r : null), up = !!R && !st.pend;   // not drawn yet: keep it with the map that is waiting
+      if ('flash' in m) { if (R) { R.flash = m.flash; if (R.meta?.sat) R.meta.sat.liTimes = m.flashTimes || []; } if (up) { info(); extrasDraw(); } return; }
+      if ('watch' in m) { if (R) { R.watch = m.watch; R.watchAt = m.watchAt; } if (up) { info(); extrasDraw(); } return; }
+      if ('severe' in m) { if (R) { R.severe = m.severe; if (R.meta?.soundings) { R.meta.soundings.air = m.air ?? 0; R.meta.soundings.asked = m.asked ?? 0; } } if (up) { info(); extrasDraw(); } return; }
       if (m.sharp) return;
-      if (m.redo) { if (st.r) { st.r.hourly = m.hourly; st.r.slots15 = m.slots15; if (st.r.meta) st.r.meta.early = m.early; if (m.agree) { st.r.agree = m.agree; for (const g of st.r.growing || []) g.agree = m.agree.some(q => Math.abs(q[0] - g.la) < .02 && Math.abs(q[1] - g.lo) < .03); } X.syncVerify?.(); dock(); shape(); } return; }
-      st.r = m;
-      if (st.live) st.t = m.T;
-      X.syncVerify?.();
-      dock();
-      shape();
+      if (st.drawn === st.id) return;   // already drawn: the next update brings anything that came too late
+      if (m.redo) { const r = st.pend; if (r) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; if (m.agree) { r.agree = m.agree; for (const g of r.growing || []) g.agree = m.agree.some(q => Math.abs(q[0] - g.la) < .02 && Math.abs(q[1] - g.lo) < .03); } } return; }
+      const old = st.pend; st.pend = m; if (old) for (const k of ['flash', 'watch', 'watchAt', 'severe']) if (old[k] !== undefined && m[k] === undefined) m[k] = old[k];
+      prep(.93, stepText(.93)); if (!old) st.holdT = setTimeout(commit, 25000);
     };
   }
 
@@ -120,7 +124,7 @@ export function createNowcast(X) {
   function status(text, bad) { $('timingStatus').textContent = text || ''; $('nowPeriods').classList.toggle('loading', !!text && !bad); X.measureDock(); }
 
   function load(wait = 0) {
-    clearTimeout(st.timer); stop(); st.id++; st.loading = true;
+    clearTimeout(st.timer); clearTimeout(st.holdT); st.pend = null; stop(); st.id++; st.loading = true; prepShow();
     $('summary').classList.add('nc-loading');
     dock(); address(); notice(); syncHistToggle(); refreshBaseChoices();
     $('nowPeriods').classList.add('loading');
@@ -343,8 +347,8 @@ export function createNowcast(X) {
     $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`;
     if (!quick) { info(); obs(); }
     extrasDraw(quick);
-    if (r.T === st.t) {
-      st.loading = false;
+    if (r.T === st.t && st.drawn === st.id) {
+      st.loading = false; prepHide();
       $('summary').classList.remove('nc-loading');
       $('nowPeriods').classList.remove('loading');
       if ($('timingStatus').textContent) status('');
@@ -662,7 +666,7 @@ export function createNowcast(X) {
       load();
     },
     close() {
-      stop(); clearTimeout(st.timer); clearInterval(st.tick); st.id++; st.loading = false;
+      stop(); clearTimeout(st.timer); clearInterval(st.tick); clearTimeout(st.holdT); st.pend = null; st.id++; st.loading = false; prepHide();
       $('summary').classList.remove('nc-loading');
       st.marks.forEach(m => m.remove()); st.marks = [];
       st.pops.forEach(p => p.remove()); st.pops = [];
