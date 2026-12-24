@@ -1,10 +1,10 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=58';
+import * as N from './nowcast-core.js?v=59';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=58';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=58';
-import * as SH from './nowcast-showers.js?v=58';
-import * as CL from './nowcast-clouds.js?v=58';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=59';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=59';
+import * as SH from './nowcast-showers.js?v=59';
+import * as CL from './nowcast-clouds.js?v=59';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -175,7 +175,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   let europe = null; if (live) { let last = 0, before = 0; for (const p of P) if (p.t <= T && p.t > last) last = p.t; for (const p of P) if (p.t <= last && p.t > last - 3600) before++; europe = { gap: T - last, before }; }
   const gap = N.feedGap(D, b0Init, europe); if (gap) { D.bins = N.holdStrikes(D, b0Init, gap, S.mot); D.slot = null; S = N.state(D, b0Init); }
   // every shower on its own: radar 10 minutes apart for the last hour, cloud tops and lightning from the satellite
-  const shSoon = W.showers && SH.daytime((T / 3600) % 24) > 0 ? (async () => { const at = SH.satTimes(T, lag), wait = (p, ms) => Promise.race([p.catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]), [z, ir, L, tops, sun] = await Promise.all([Promise.all([0, 10, 20, 30, 40, 50, 60].map(m => frame(region, 1, (T - (lag + m) * 60) * 1000, live).catch(() => null))), Promise.all(at.cold.map(t => wait(SH.cold(GW, t), 6000))), Promise.all(at.flash.map((t, i) => wait(SH.flash(GW, t), 6000).then(f => [10 * (i + 1), f]))), W.clouds ? Promise.all(CL.times(at.m).map(t => wait(SH.cold(GW, t), 6000))) : null, W.clouds && W.daylight ? wait(CL.daylight(GW, at.m), 7000) : null]); return { z, ir, L, tops, sun }; })().catch(() => null) : null;
+  const shSoon = W.showers && SH.daytime((T / 3600) % 24) > 0 ? (async () => { const at = SH.satTimes(T, lag), wait = (p, ms) => Promise.race([p.catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]), [z, ir, L, tops, sun] = await Promise.all([Promise.all([0, 10, 20, 30, 40, 50, 60].map(m => frame(region, 1, (T - (lag + m) * 60) * 1000, live).catch(() => null))), Promise.all(at.cold.map(t => wait(SH.cold(GW, t), 6000))), Promise.all(at.flash.map((t, i) => wait(SH.flash(GW, t), 6000).then(f => [10 * (i + 1), f]))), W.clouds ? Promise.all(CL.times(at.m).map(t => wait(SH.cold(GW, t), 6000))) : null, W.clouds && W.daylight && CL.seenDay(GW, at.m) ? wait(CL.daylight(GW, at.m), 1500) : null]); return { z, ir, L, tops, sun }; })().catch(() => null) : null;
   const cuSoon = W.fresh?.cumulus ? cumulus(G, GW, T, S.mot).catch(() => null) : Promise.resolve(null);   // only when the trees in use know about cumulus
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;

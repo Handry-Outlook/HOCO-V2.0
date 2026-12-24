@@ -2,8 +2,8 @@
 // cooling is traced back up to an hour along the cloud movement, carried forward to now, and its own signs decide how likely lightning is along its path in the next 1, 2 and 3
 // hours: how cold it is, how fast it cools, its size and growth, how it stands out from the cloud around it, light radar echoes, instability, Hourcast, and other clouds growing
 // nearby. Learned from about 510,000 cloud snapshots on 64 days; the 7 demo storm days were kept out of the "held" set.
-import * as N from './nowcast-core.js?v=58';
-import { image, sunUp } from './nowcast-sat.js?v=58';
+import * as N from './nowcast-core.js?v=59';
+import { image, sunUp } from './nowcast-sat.js?v=59';
 export const SIGNS = ['p', 'c10', 'c20', 'c30', 'c40', 'c60', 'pMaxPast', 'acc', 'area', 'areaUp', 'area0', 'ring', 'ringFar', 'cover', 'rough', 'li', 'liMin', 'hc', 'hcMax', 'hour', 'dist', 'act', 'rad', 'radUp', 'wet', 'crowd', 'crowdCold', 'speed', 'hill', 'coast', 'seen', 'far30'];
 export const LAG = 20, times = (m) => [0, 10, 20, 30, 40, 60].map(a => (m - LAG - a) * 60000);   // which pictures it needs, newest first
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
@@ -40,6 +40,7 @@ export const DAY = ['vMax', 'vMean', 'vLump', 'relMax', 'relLump', 'rank', 'dMax
 const pics = new Map(), picture = (G, layer, t, up, fn) => { const k = layer + G.region + G.NC + t; if (!pics.has(k)) { const q = image(G, layer, t * 1000, up).then(p => p && fn(p, sunUp(G, t))).catch(() => null); pics.set(k, q); q.then(v => { if (!v) pics.delete(k); }); while (pics.size > 24) pics.delete(pics.keys().next().value); } return pics.get(k); };
 const white = (G) => (p, su) => { const w = G.NC * 4, m = new Uint8Array(G.n), x = new Uint8Array(G.n), s = new Uint8Array(G.n); let any = 0; for (let k = 0; k < G.n; k++) { if (su[k] < .12) continue; const e = Math.max(.2, su[k]), r = ((k / G.NC) | 0) * 4, c = (k % G.NC) * 4; let a = 0, b = 0, t = 0; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const v = p[((r + i) * w + c + j) * 4] / e; a += v; b += v * v; if (v > t) t = v; } a /= 16; if (t) any = 1; m[k] = Math.min(255, a * .5); x[k] = Math.min(255, t * .5); s[k] = Math.min(255, Math.sqrt(Math.max(0, b / 16 - a * a)) * 2); } return any ? { m, x, s, su } : null; };
 const icy = (G) => (p, su) => { const w = G.NC * 2, o = new Uint8Array(G.n); for (let k = 0; k < G.n; k++) { if (su[k] < .12) continue; const e = Math.max(.25, su[k]), r = ((k / G.NC) | 0) * 2, c = (k % G.NC) * 2; let t = 0; for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const q = ((r + i) * w + c + j) * 4, B = p[q + 2]; if (B / 255 / e < .45) continue; t = Math.max(t, (B - p[q + 1]) / 60); } o[k] = Math.min(255, Math.max(0, t * 200)); } return o; };
+export const seenDay = (G, m) => pics.has('rgb_cloudphase' + G.region + G.NC + (m - LAG) * 60);   // already asked for
 // m: the minute (since 1970) of the newest radar picture, on the 10 minutes; null when a picture is missing
 export async function daylight(G, m) { const t = (m - LAG) * 60; let hi = 0; for (const v of sunUp(G, t)) if (v > hi) hi = v; if (hi < 0.25) return null; const [v, w, i] = await Promise.all([picture(G, 'vis06_hrfi', t, 4, white(G)), picture(G, 'vis06_hrfi', t - 1200, 4, white(G)), picture(G, 'rgb_cloudphase', t, 2, icy(G))]); return v && w && i ? { v, w, i } : null; }
 // adds the daylight signs to the clouds and puts them into their chances; without a picture nothing changes
