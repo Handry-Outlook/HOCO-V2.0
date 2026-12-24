@@ -2,7 +2,7 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=3';
+import { mesh, sprout, meld, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=4';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -378,7 +378,7 @@ function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m |
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
   const satOn = !!(X.S.nowcast && X.nowcast?.get?.('flash'));
-  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks, with likely new showers from satellite grown in (about 4 in 10 form). A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
+  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks, with likely new showers from satellite grown in (about 1 in 3 form). A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
     + (satOn ? `<div class="okey"><b>Satellite</b><span><i style="background:#c04df0"></i>Cloud flashes (last 15 min, © EUMETSAT)</span></div>` : '')
     + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
