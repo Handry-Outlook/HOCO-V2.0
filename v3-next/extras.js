@@ -2,7 +2,7 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, LAST as FC_LAST } from './radar-nowcast.js?v=1';
+import { mesh, sprout, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=2';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null;
@@ -145,6 +145,7 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
     for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); const row = j * Wd * 4;
       for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1); if (!(a | b | c | d)) continue; const wx = fx - x0, wy = fy - y0, v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
         const k = Math.max(0, Math.min(510, Math.round(v + Z1[i] * Math.min(1, v / 40)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
+    sprout(out, Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead, L);
     g.putImageData(img, 0, 0); return got;
   }
   for (let j = 0; j < Hd; j++) {
@@ -288,7 +289,7 @@ export function strikeFeatures(list, t, s) {
 }
 function drawStrikes() {
   const map = X.map; if (!O.strikes || O.t == null || (!O.strikeData && !O.fcBase)) return;
-  const g = O.fcBase ? { type: 'FeatureCollection', features: [] } : strikeGeo();   // no strikes over a forecast picture
+  const g = O.fcBase ? { type: 'FeatureCollection', features: [] } : strikeGeo(); drawSim();   // real strikes never sit on a forecast picture
   if (map.getSource('strikes')) map.getSource('strikes').setData(g);
   else {
     map.addSource('strikes', { type: 'geojson', data: g });
@@ -296,6 +297,10 @@ function drawStrikes() {
   }
   O.strikeCount = g.features.length; renderObsHead();
 }
+// Simulated lightning on the Radar Nowcast: hollow violet rings, so nobody takes them for real strikes
+function drawSim() { const map = X.map, fc = O.strikes && O.t != null ? forecastAt(O.t) : null, d = fc ? strikesAt(fc.flow.sim, fc.lead) : { type: 'FeatureCollection', features: [] }; O.simCount = d.features.length;
+  if (map.getSource('sim-strikes')) return map.getSource('sim-strikes').setData(d); if (!d.features.length) return;
+  map.addSource('sim-strikes', { type: 'geojson', data: d }); map.addLayer({ id: 'sim-strikes', type: 'circle', source: 'sim-strikes', paint: { 'circle-color': '#ffffff', 'circle-opacity': ['-', 0.75, ['*', 0.6, ['get', 'a']]], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.2, 9, 5], 'circle-stroke-color': '#7a1fe0', 'circle-stroke-width': 1.6, 'circle-stroke-opacity': ['-', 1, ['*', 0.7, ['get', 'a']]] } }, labelLayer()); }
 export function strikeLayer(id) {
   return { id, type: 'circle', source: id, layout: { 'circle-sort-key': ['-', 4, ['get', 'c']] }, paint: {
     'circle-color': ['match', ['get', 'c'], 0, STRIKE_CLASSES[0][0], 1, STRIKE_CLASSES[1][0], 2, STRIKE_CLASSES[2][0], 3, STRIKE_CLASSES[3][0], STRIKE_CLASSES[4][0]],
@@ -303,7 +308,7 @@ export function strikeLayer(id) {
     'circle-stroke-color': '#1a1205', 'circle-stroke-width': ['match', ['get', 'c'], 0, 0.9, 0.4], 'circle-opacity': ['match', ['get', 'c'], 4, 0.75, 0.95] } };
 }
 export { loadStrikes, frameOf, STRIKE_CLASSES, RADAR_STEP, OPERATIONAL };
-function removeStrikes() { const map = X.map; strikePopup?.remove(); if (map.getLayer('strikes')) map.removeLayer('strikes'); if (map.getSource('strikes')) map.removeSource('strikes'); }
+function removeStrikes() { const map = X.map; strikePopup?.remove(); if (map.getLayer('strikes')) map.removeLayer('strikes'); if (map.getSource('strikes')) map.removeSource('strikes'); if (map.getLayer('sim-strikes')) map.removeLayer('sim-strikes'); if (map.getSource('sim-strikes')) map.removeSource('sim-strikes'); }
 let strikePopup = null;
 function strikeClick(e) {
   if (e.originalEvent?.target?.closest?.('.nc-sv, .mapboxgl-marker')) return;
@@ -368,13 +373,13 @@ function renderObsHead() {
   const atNow = isLiveRun && O.t >= O.tNow;
   $('obsLive').classList.toggle('hidden', !atNow);
   const msg = $('obsInfo').dataset.msg;
-  $('obsInfo').textContent = msg || (fc ? (fc.lead <= 20 ? 'Moved picture, not observed' : fc.lead <= 40 ? 'Moved picture: may be 10 km out' : 'Moved picture: may be 15 km out') : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
+  $('obsInfo').textContent = msg || (fc ? `${fc.lead <= 20 ? 'Forecast, not observed' : fc.lead <= 40 ? 'Forecast: may be 10 km out' : 'Forecast: may be 15 km out'}${O.strikes && O.simCount ? ' · lightning simulated' : ''}` : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
 }
 function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m || ''; renderObsHead(); } }
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
   const satOn = !!(X.S.nowcast && X.nowcast?.get?.('flash'));
-  k.innerHTML = (O.strikes ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
+  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b><span><i class="fc-stripe"></i>Possible new shower, from satellite (about 4 in 10 form)</span>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks. A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
     + (satOn ? `<div class="okey"><b>Satellite</b><span><i style="background:#c04df0"></i>Cloud flashes (last 15 min, © EUMETSAT)</span></div>` : '')
     + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
@@ -394,7 +399,7 @@ function syncObs(opts = {}) {
   O.runId = mk;
   const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || !!X.S.nowcast || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
   const fb = $('obsFc'), hadFc = O.fcBase; if (fb) { fb.classList.toggle('hidden', !(X.S.nowcast && O.radar)); fb.setAttribute('aria-pressed', !!O.fc); $('obsMode').classList.toggle('hidden', !!X.S.nowcast); }
-  O.fcBase = flow ? flow.t * 1000 : null;
+  O.fcBase = flow ? flow.t * 1000 : null; if (hadFc !== O.fcBase) renderObsKeys();
   const obsNowBtn = $('obsNow');
   if (obsNowBtn) {
     const isArch = !flow && Date.now() - O.tNow > 20 * 60000;
@@ -417,7 +422,7 @@ async function setTime(ms, force, opts = {}) {
   Snd?.setTime(O.t);
   const sl = $('obsSlider'); sl.value = Math.round((O.t - O.t0) / RADAR_STEP); sl.style.setProperty('--pct', sl.max > 0 ? sl.value / sl.max * 100 + '%' : '100%');
   renderObsHead();
-  if (O.strikes && O.fcBase) drawStrikes();   // a forecast picture has no strikes to wait for
+  if (O.strikes && O.fcBase) { O.strikeKey = ''; drawStrikes(); }   // a forecast picture has no strikes to wait for
   else if (O.strikes) {
     const run = O.run;
     const period = obsRange(run);
@@ -1084,7 +1089,7 @@ export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = nul
 export function onStyle() {
   O.frameKey = ''; MAIN_RADAR.key = ''; lineSaved = null;
   if (!O.forecast) setLayer('forecast', false);
-  if (O.strikes && O.strikeData) drawStrikes();
+  if (O.strikes && (O.strikeData || O.fcBase)) drawStrikes();
   if (O.radar) drawRadar();
   if (O.outlines) setOutlines(true);
   if (diffOn) showDiff(true);

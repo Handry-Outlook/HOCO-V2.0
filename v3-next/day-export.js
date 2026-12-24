@@ -1,7 +1,7 @@
 // The full map's Export window, run straight on the Archive / Forecasts day page: same dialog, same charts,
 // posters, GIFs, videos and KML (export.js), but fed from the day page's own data instead of loading the whole
 // HOCO map in the background (which was slow, heavy on phones, and could pick up the latest forecast instead).
-import { initExport } from './export.js?v=33';
+import { initExport } from './export.js?v=34';
 import { paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL, loadStrikes, strikeFeatures, strikeLayer,
   STRIKE_CLASSES, riskOutlineLayer } from './extras.js?v=87';
 import { fetchSeverityGeo, runMaxSeverity } from './severity.js?v=9';
