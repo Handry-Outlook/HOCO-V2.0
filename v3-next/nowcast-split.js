@@ -29,7 +29,7 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
     if (!on) return; const w = innerWidth, h = innerHeight, A = X.map.getContainer(), B = $('mapB'), [top, end] = clear(), H = Math.max(200, end - top), side = Math.min(w / 2, H) >= Math.min(w, H / 2), big = side && w >= 860;
     let a, b; if (side) { const y = big ? 0 : top, q = big ? h : H; a = [0, y, w / 2, q]; b = [w / 2, y, w / 2, q]; } else { a = [0, top, w, H / 2]; b = [0, top + H / 2, w, H / 2]; }
     const put = (e, r) => Object.assign(e.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px', right: 'auto', bottom: 'auto' }), key = [...a, ...b].map(Math.round).join(); if (layout.key === key) return; layout.key = key;
-    put(B, a); put(A, b); document.body.classList.toggle('split-side', side); const ty = big ? (document.querySelector('.topbar')?.getBoundingClientRect().bottom || 70) + 10 : 8;
+    put(B, a); put(A, b); document.body.classList.toggle('split-side', side); document.body.classList.toggle('split-big', big); B.style.setProperty('--lift', (big ? h - end : 8) + 'px'); const ty = big ? (document.querySelector('.topbar')?.getBoundingClientRect().bottom || 70) + 10 : 8;
     Object.assign($('splitTagA').style, { left: a[0] + a[2] / 2 + 'px', top: a[1] + ty + 'px' }); Object.assign($('splitTagB').style, { left: b[0] + b[2] / 2 + 'px', top: b[1] + ty + 'px' }); Object.assign($('splitNone').style, { left: a[0] + a[2] / 2 + 'px', top: a[1] + a[3] / 2 + 'px' });
     map?.resize(); X.map.resize(); if (map) follow(X.map, map);
   }
@@ -41,7 +41,7 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
       const s = map.getSource('strikes-b'); if (s) s.setData(g); else { map.addSource('strikes-b', { type: 'geojson', data: g }); map.addLayer(strikeLayer('strikes-b'), label()); } })();
     await Promise.all([strikes.catch(() => {}), future ? null : paintRadar(map, radar, t, playing).catch(() => {})]);
   }
-  function exit() { if (!on) return; on = false; document.body.classList.remove('nc-split', 'split-side'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
+  function exit() { if (!on) return; on = false; document.body.classList.remove('nc-split', 'split-side', 'split-big'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
   function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; box?.classList.remove('hidden'); if (!map) build(); else { if (style !== X.styleUrl()) restyle(); layout(); follow(X.map, map); layers(); radar.key = ''; } X.map.jumpTo({ center: view, zoom: zoom - .5 }); }
   const restyle = () => { if (!map) return; style = X.styleUrl(); ready = false; map.setStyle(style, { diff: false }); };
   addEventListener('resize', () => { if (on) { layout(); sync(); } });
