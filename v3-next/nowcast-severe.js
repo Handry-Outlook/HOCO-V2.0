@@ -1,6 +1,6 @@
 // HOCO Nowcast: severe flags for storms that already exist. Radar finds and follows the cells, lightning shows a storm ramping up,
 // and a sounding (fetched only beside strong active storms) says whether the air supports the hazard. A flag needs at least two of them to agree.
-import * as N from './nowcast-core.js?v=74';
+import * as N from './nowcast-core.js?v=75';
 const clip = (x, a, b) => x < a ? a : x > b ? b : x, hyp = Math.hypot;
 
 // Storm cells: strong echo (45 dBZ+) joined up, split at separate cores. Each with its peak, size, centre and shape.
@@ -89,8 +89,8 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     if (cachedAir(p[0], p[1], T) !== undefined) continue;
     const k = airKey(p[0], p[1], T);
     const saved = await idbGet(k);
-    if (saved && saved.val) { air.set(k, saved.val); continue; }
-    const [la, lo] = k.split('|'), b = await dayOf(la, lo, T); if (b) { const v = parseSounding(cut(b, T)); if (v) air.set(k, v); }
+    if (saved?.val && 'rh7' in saved.val) { air.set(k, saved.val); continue; }
+    const [la, lo] = k.split('|'), b = await dayOf(la, lo, T); if (b) { const v = parseSounding(cut(b, T)); if (v) air.set(k, v); } if (!air.has(k) && saved?.val) air.set(k, saved.val);   // saved before humidity was kept: still good, and no new request
   }
   const misses = [], waitInflight = [];
   for (const p of pts) {
@@ -275,7 +275,7 @@ export function parseSounding(h) {
     cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
     capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h, shearMax3h,
-    initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, initNow, initPeak, initScore, maintNow, maintPeak,
+    initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, rh7: g('relative_humidity_700hPa') ?? null, initNow, initPeak, initScore, maintNow, maintPeak,
   };
 }
 

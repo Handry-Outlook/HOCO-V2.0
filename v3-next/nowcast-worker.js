@@ -1,12 +1,12 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=74';
+import * as N from './nowcast-core.js?v=75';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=74';
-import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=74';
-import * as SH from './nowcast-showers.js?v=74';
-import * as CL from './nowcast-clouds.js?v=74';
-import { zaps } from './radar-nowcast.js?v=8';
-import * as CF from './nowcast-field.js?v=74';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=75';
+import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=75';
+import * as SH from './nowcast-showers.js?v=75';
+import * as CL from './nowcast-clouds.js?v=75';
+import { zaps, room } from './radar-nowcast.js?v=9';
+import * as CF from './nowcast-field.js?v=75';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -184,12 +184,12 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
-  let env = null, init = null, thin = false;   // thin: some soundings had not arrived in time
+  let env = null, airNear = [], init = null, thin = false;   // thin: some soundings had not arrived in time
   if (hot.points.length) {
     say(q.id, 'Checking sounding…', slot);
     const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: hot.points.length, timeoutMs: 4000 });
     if (dead()) return;
-    const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air); thin = samples.length < hot.points.length;
+    const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air); thin = samples.length < hot.points.length; airNear = samples;
     env = samples.length ? N.soundingField(GW, samples, hot.sigmaKm) : null;
     if (samples.length) {
       const quiet = samples.filter(s => s.kind === 'quiet'), stormSamples = samples.filter(s => s.kind === 'storm'), use = quiet.length ? quiet : samples;
@@ -277,7 +277,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   msg.alive = CF.card(GW, alive);
   msg.building = day > 0 ? CL.building(GW, cloudy) : [];
-  let steadyMot = null, allNew = []; if (S.z0) { steadyMot = N.steady(GW, S.mot, S.z0); allNew = CL.along(GW, newRain, steadyMot, S.z0); allNew = allNew.concat(CL.seeds(GW, [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), S.z0, steadyMot, allNew, li, HH.filter((_, i) => i % 4 === 0), T, trig)); }
+  let steadyMot = null, allNew = []; if (S.z0) { steadyMot = N.steady(GW, S.mot, S.z0); allNew = CL.along(GW, newRain, steadyMot, S.z0); allNew = allNew.concat(CL.seeds(GW, [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])), S.z0, steadyMot, allNew, li, HH.filter((_, i) => i % 4 === 0), T, trig)); allNew = room(GW, allNew, S.z0, steadyMot, airNear); }
   msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), sim: CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T).concat(zaps(allNew)) } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
   postMessage(msg); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
