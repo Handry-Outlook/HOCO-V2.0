@@ -10,18 +10,32 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
     X.map.getContainer().after(box); layout(); style = X.styleUrl();
     map = new mapboxgl.Map({ container: 'mapB', style, center: X.map.getCenter(), zoom: X.map.getZoom(), attributionControl: false, dragRotate: false, pitchWithRotate: false, fadeDuration: 0 });
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left'); map.touchZoomRotate.disableRotation();
-    radar = newRadarState('radar-b'); radar.add = (co, m, st) => addCanvasRadar(co, m, st, m.getLayer('strikes-b') ? 'strikes-b' : m.getLayer('hoco-line') ? 'hoco-line' : label(), X.radarOpacity ? X.radarOpacity() : .85);
-    map.on('style.load', () => { ready = true; radar.key = ''; layers(); sync(); });
+    radar = newRadarState('radar-b'); radar.add = (co, m, st) => addCanvasRadar(co, m, st, m.getLayer('hoco-line') ? 'hoco-line' : label(), X.radarOpacity ? X.radarOpacity() : .85); X.map.on('styledata', later); X.map.on('data', (e) => { if (e.dataType === 'source' && !e.tile) later(); });
+    map.on('style.load', () => { ready = true; radar.key = ''; base = new Set(map.getStyle().layers.map(l => l.id)); have.clear(); seen.clear(); mirror(); labels(); sync(); });
     map.on('move', () => follow(map, X.map)); map.on('moveend', () => { if (on) sync(); }); X.map.on('move', () => { if (on) follow(X.map, map); });
   }
   const follow = (a, b) => { if (moving || !on) return; moving = true; try { b.jumpTo({ center: a.getCenter(), zoom: a.getZoom() }); } finally { moving = false; } };
-  function layers() {
-    const g = X.S.geo || none(), before = label(), src = map.getSource('hoco'); if (src) { src.setData(g); map.setPaintProperty('hoco-fill', 'fill-opacity', X.fillOp(X.S.geo)); }
-    else { const f = ['==', ['get', 'feature_type'], 'polygon']; map.addSource('hoco', { type: 'geojson', data: g }); map.addLayer({ id: 'hoco-fill', type: 'fill', source: 'hoco', filter: f, paint: { 'fill-color': X.fillColor(), 'fill-opacity': X.fillOp(X.S.geo) } }, before);
-      map.addLayer({ id: 'hoco-line', type: 'line', source: 'hoco', filter: f, paint: { 'line-color': X.mapIsDark() ? 'rgba(8,16,28,0.7)' : 'rgba(16,34,56,0.55)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, .4, 8, 1.1], 'line-opacity': .8 } }, before);
-      map.addSource('hoco-ref', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' }); map.addLayer({ id: 'hoco-coast', type: 'line', source: 'hoco-ref', 'source-layer': 'water', layout: { 'line-join': 'round' }, paint: { 'line-color': X.outlineColor(), 'line-width': ['interpolate', ['linear'], ['zoom'], 3, .5, 6, .9, 9, 1.4] } }, before); }
-    for (const id of ['hoco-fill', 'hoco-line']) map.setLayoutProperty(id, 'visibility', O.forecast ? 'visible' : 'none');
+  // Everything else on the main map (satellite, risk areas and their outlines, coasts, region boxes, severe tracks, flashes) is copied over as it is, in the same order, so that every switch works for both
+  // halves. Only the radar and the lightning are this half's own, in the places theirs have on the main map.
+  const OWN = { radar: 'radar-b', strikes: 'strikes-b' }, SKIP = new Set(['sim-strikes']); let base = new Set(), wait = 0; const have = new Map(), seen = new Map();
+  const later = () => { if (on && ready && !wait) wait = setTimeout(() => { wait = 0; mirror(); }, 60); };
+  function mirror() {
+    if (!on || !ready) return; let S; try { S = X.map.getStyle(); } catch { return; } if (!S?.layers?.length) return; const want = new Set(), order = []; let next;
+    for (const l of [...S.layers].reverse()) {
+      if (base.has(l.id)) { next = l.id; continue; } if (SKIP.has(l.id)) continue; const own = OWN[l.id]; if (own) { if (map.getLayer(own)) { order.push([own, next]); next = own; } continue; }
+      const src = S.sources[l.source]; if (!src || src.type === 'canvas') continue; want.add(l.id); const { data, ...rest } = src, k = JSON.stringify(rest), old = seen.get(l.source);
+      if (old && old.k !== k) { for (const [id, h] of have) if (h.src === l.source) { if (map.getLayer(id)) map.removeLayer(id); have.delete(id); } if (map.getSource(l.source)) map.removeSource(l.source); seen.delete(l.source); }
+      if (!map.getSource(l.source)) { map.addSource(l.source, { ...src }); seen.set(l.source, { k, data }); } else if (src.type === 'geojson' && seen.get(l.source).data !== data) { map.getSource(l.source).setData(data); seen.get(l.source).data = data; }
+      const pl = JSON.stringify([l.paint, l.layout, l.filter]), h = have.get(l.id);
+      if (!h || !map.getLayer(l.id)) map.addLayer(l, next && map.getLayer(next) ? next : undefined);
+      else { if (h.pl !== pl) { for (const [n, v] of Object.entries(l.paint || {})) map.setPaintProperty(l.id, n, v); for (const [n, v] of Object.entries(l.layout || {})) map.setLayoutProperty(l.id, n, v); if (l.filter) map.setFilter(l.id, l.filter); } order.push([l.id, next]); }
+      have.set(l.id, { pl, src: l.source }); next = l.id; }
+    for (const [id, h] of [...have]) if (!want.has(id)) { if (map.getLayer(id)) map.removeLayer(id); have.delete(id); if (![...have.values()].some(o => o.src === h.src)) { if (map.getSource(h.src)) map.removeSource(h.src); seen.delete(h.src); } }
+    const L = map.getStyle().layers.map(l => l.id); for (const [id, nx] of order) { const at = L.indexOf(id); if (nx && L[at + 1] !== nx && L.includes(nx)) { map.moveLayer(id, nx); L.splice(at, 1); L.splice(L.indexOf(nx), 0, id); } }
   }
+  // the severe labels (hail, gusts, flooding, rotation), in the same places on both halves
+  let marks = [];
+  function labels() { marks.forEach(m => m.remove()); marks = []; if (!on || !map) return; for (const m of X.nowcast?.state?.marks || []) { const el = m.getElement().cloneNode(true); el.removeAttribute('style'); el.className = m.getElement().className.replace(/mapboxgl-\S+/g, '').trim(); el.style.zIndex = m.getElement().style.zIndex; const k = new mapboxgl.Marker({ element: el }).setLngLat(m.getLngLat()).addTo(map); let pop = null; el.addEventListener('click', (e) => { e.stopPropagation(); if (pop?.isOpen()) return pop.remove(); pop = new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(m.ncHtml || '').setLngLat(k.getLngLat()).addTo(map); }); marks.push(k); } }
   // the part of the screen no bar covers, from top to bottom
   function clear() { const h = innerHeight, edge = (id) => { const e = $(id); if (!e || e.classList.contains('hidden')) return h; const r = e.getBoundingClientRect(); return r.height ? r.top : h; }, r = document.querySelector('.topbar')?.getBoundingClientRect(); return [r && r.top < 30 && r.bottom < 200 ? r.bottom : 0, Math.min(edge('obsBar'), edge('dock')) - 4]; }
   // the same size for both halves, or they would not show the same place
@@ -39,11 +53,11 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
     X.nowcast?.follow?.(Math.round(lead / 5)); $('splitNone').classList.toggle('hidden', !future); if (!ready) return; if (map.getLayer('radar-b')) map.setLayoutProperty('radar-b', 'visibility', future ? 'none' : 'visible');
     const strikes = (async () => { let g = none(); if (O.strikes && !future) { const a = flow.t * 1000 - LOOK, b = Math.min(flow.t * 1000 + 180 * 60000, Math.floor(Date.now() / 300000) * 300000), k = a + '|' + b; if (pool?.k !== k) pool = { k, p: loadStrikes(a, b).catch(() => []) }; const L = await pool.p; if (my !== tok || !on) return; g = strikeFeatures(L.filter(p => p.t >= t - LOOK && p.t < t), t, t - LOOK); }
       const s = map.getSource('strikes-b'); if (s) s.setData(g); else { map.addSource('strikes-b', { type: 'geojson', data: g }); map.addLayer(strikeLayer('strikes-b'), label()); } })();
-    await Promise.all([strikes.catch(() => {}), future ? null : paintRadar(map, radar, t, playing).catch(() => {})]);
+    await Promise.all([strikes.catch(() => {}), future ? null : paintRadar(map, radar, t, playing).catch(() => {})]); if (map.getLayer('radar-b') && X.radarOpacity) map.setPaintProperty('radar-b', 'raster-opacity', X.radarOpacity()); later();
   }
-  function exit() { if (!on) return; on = false; document.body.classList.remove('nc-split', 'split-side', 'split-big'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
-  function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; box?.classList.remove('hidden'); if (!map) build(); else { if (style !== X.styleUrl()) restyle(); layout(); follow(X.map, map); layers(); radar.key = ''; } X.map.jumpTo({ center: view, zoom: zoom - .5 }); }
+  function exit() { if (!on) return; on = false; document.body.classList.remove('nc-split', 'split-side', 'split-big'); layout.key = ''; const A = X.map.getContainer(); A.removeAttribute('style'); if (box) box.classList.add('hidden'); labels(); X.map.resize(); $('obsSplit')?.setAttribute('aria-pressed', 'false'); O.fc = hadFc; onExit(); }
+  function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; box?.classList.remove('hidden'); if (!map) build(); else { if (style !== X.styleUrl()) restyle(); layout(); follow(X.map, map); mirror(); labels(); radar.key = ''; } X.map.jumpTo({ center: view, zoom: zoom - .5 }); }
   const restyle = () => { if (!map) return; style = X.styleUrl(); ready = false; map.setStyle(style, { diff: false }); };
   addEventListener('resize', () => { if (on) { layout(); sync(); } });
-  return { enter, exit, sync, layout, active: () => on, geo: () => { if (on && ready) layers(); }, restyle: () => { if (on && style !== X.styleUrl()) restyle(); } };
+  return { enter, exit, sync, layout, active: () => on, geo: later, labels, restyle: () => { if (on && style !== X.styleUrl()) restyle(); } };
 }

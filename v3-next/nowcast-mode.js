@@ -519,7 +519,7 @@ export function createNowcast(X) {
       const pop = new mapboxgl.Popup({ maxWidth: '290px', offset: 16, className: 'strikepop' }).setHTML(hazardHtml(f, ks));
       st.pops.push(pop);
       const lngLat = hazardLngLat(f);
-      const mk = new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
+      const mk = new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(map); mk.ncHtml = hazardHtml(f, ks);
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         const wasOpen = pop.isOpen();
@@ -530,7 +530,7 @@ export function createNowcast(X) {
       st.marks.push(mk);
       L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
     }
-    map.getSource('nc-trk').setData(FC(L));
+    map.getSource('nc-trk').setData(FC(L)); X.extras().onMarks?.();
     if (quick) return;
     map.getSource('nc-watch')?.setData(FC([]));
     map.getSource('nc-flash').setData(FC(st.flash ? (st.r.flash || []).map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) : []));
