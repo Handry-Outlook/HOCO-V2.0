@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=38';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=39';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -36,7 +36,7 @@ export function createNowcast(X) {
     live: true, day: null, t: 0, step: 0, dur: 60, speed: 1, histOpen: false,
     base: null, run: null, baseId: 'auto', baseChoices: [], baseKey: '',
     id: 0, r: null, timer: null, play: null, playTok: 0, tick: null, marks: [], pops: [], hazCycle: {},
-    severe: true, flash: false, loading: false, geo: new Map(), geoDur: 60, fresh: false,
+    severe: true, watch: true, flash: false, loading: false, geo: new Map(), geoDur: 60, fresh: false,
   };
   let worker = null, shapes = null, gen = 0, last = null, lastPlaying = false, waiters = new Map();
   const now = () => Date.now() / 1000, today = () => ukLocal(Date.now()).slice(0, 10);
@@ -61,7 +61,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=38', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=39', { type: 'module' });
     worker.onerror = () => { st.loading = false; $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -76,6 +76,7 @@ export function createNowcast(X) {
         info();
         return extrasDraw();
       }
+      if ('watch' in m) { if (st.r) { st.r.watch = m.watch; st.r.watchAt = m.watchAt; } info(); return extrasDraw(); }
       if ('severe' in m) {
         if (st.r) {
           st.r.severe = m.severe;
@@ -374,6 +375,7 @@ export function createNowcast(X) {
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there, most of all where Hourcast also expects storms${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
+    if (r.watch?.length) L.push(`<b>Storms may start:</b> satellite shows cumulus building in very unstable air near ${[...new Set(r.watch.slice(0, 3).map(a => X.nearestPlace(a.la, a.lo)))].map(esc).join(', ')}, with nothing on radar yet. About 1 in 4 of these areas get lightning within 3 hours.`);
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
     if (st.dur === 60) {
       const H = r.hitHour?.[i], P = r.hourly?.[i];
@@ -446,6 +448,9 @@ export function createNowcast(X) {
       const under = map.getLayer('strikes') ? 'strikes' : undefined;
       map.addSource('nc-trk', { type: 'geojson', data: FC() });
       map.addSource('nc-flash', { type: 'geojson', data: FC() });
+      map.addSource('nc-watch', { type: 'geojson', data: FC() });
+      map.addLayer({ id: 'nc-watch-fill', type: 'fill', source: 'nc-watch', paint: { 'fill-color': '#0a84ff', 'fill-opacity': 0.08 } }, under);
+      map.addLayer({ id: 'nc-watch', type: 'line', source: 'nc-watch', paint: { 'line-color': '#0a6fe0', 'line-width': 2, 'line-dasharray': [2.2, 1.6] } }, under);
       map.addLayer({ id: 'nc-flash', type: 'circle', source: 'nc-flash', paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 5, 2.2, 10, 70], 'circle-color': '#c04df0', 'circle-blur': 0.8, 'circle-opacity': 0.35 } }, under);
       map.addLayer({ id: 'nc-trk', type: 'line', source: 'nc-trk', paint: { 'line-color': X.dark() ? '#fff' : '#1a2a44', 'line-width': 1.8, 'line-dasharray': [2, 1.6] } }, under);
     } else if (map.getLayer('nc-trk')) {
@@ -507,7 +512,15 @@ export function createNowcast(X) {
       L.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[f.la, f.lo], ...f.ahead].map(q => [q[1], q[0]]) } });
     }
     map.getSource('nc-trk').setData(FC(L));
+    const wt = st.watch ? st.r.watch || [] : [];
+    for (const a of wt) {
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'nc-watch-tag'; el.textContent = 'Watch'; el.setAttribute('aria-label', `Storms may start near ${X.nearestPlace(a.la, a.lo)}`);
+      const pop = new mapboxgl.Popup({ maxWidth: '270px', offset: 14, className: 'strikepop' }).setHTML(`<b>Storms may start here</b><br>Nothing on radar yet, but satellite shows cumulus building in very unstable air${a.ice ? ', with some tops starting to freeze' : ''}, and Hourcast has up to ${a.hc}% nearby in the next 3 hours.<br><small>A heads-up, not a forecast: about 1 in 4 of these areas get lightning within 3 hours.</small>`);
+      st.pops.push(pop); const mk = new mapboxgl.Marker({ element: el }).setLngLat([a.lo, a.la]).addTo(map);
+      el.addEventListener('click', (e) => { e.stopPropagation(); const was = pop.isOpen(); closeAllPopups(); if (!was) pop.setLngLat(mk.getLngLat()).addTo(map); $('probe')?.classList.add('hidden'); }); st.marks.push(mk);
+    }
     if (quick) return;
+    map.getSource('nc-watch').setData(FC(wt.map(a => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: a.poly } }))));
     map.getSource('nc-flash').setData(FC(st.flash ? (st.r.flash || []).map(p => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })) : []));
 
     const box = $('sumHazards'), c = {};
@@ -646,7 +659,7 @@ export function createNowcast(X) {
       st.marks.forEach(m => m.remove()); st.marks = [];
       st.pops.forEach(p => p.remove()); st.pops = [];
       const map = X.map();
-      for (const i of ['nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
+      for (const i of ['nc-watch-fill', 'nc-watch', 'nc-trk', 'nc-flash']) { if (map?.getLayer(i)) map.removeLayer(i); if (map?.getSource(i)) map.removeSource(i); }
       $('sumHazards').classList.add('hidden'); $('timingStatus').textContent = ''; $('summary').classList.remove('has-timed-map');
       document.body.classList.remove('nowcast-hist-open');
       $('nowHint')?.classList.add('hidden');

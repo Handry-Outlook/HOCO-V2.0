@@ -263,6 +263,13 @@ export function ceiling(F, z) { const o = Float32Array.from(z); for (let k = 0; 
 export function newStorms(D, S, E, P, H, J, set = 'all') { const M = J?.[set]; if (!E || !M) return P; const { G } = D, at = NODES.map(s => { const i = s / 15; if (!P[i] || !H[i]) return null; const F = newInputs(D, S, E, s, H[i]), w = Float32Array.from(F.near, (_, k) => newWeight(F, k)); return { s, z: ceiling(F, newTrees(G, F, M, J, w)), w }; });
   return P.map((p, i) => { if (!p) return p; const s = 15 * i, b = at.find(a => a && a.s >= s), a = at.filter(q => q && q.s <= s).at(-1); if (!a || !b) return p; const t = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0; return Float32Array.from(p, (x, k) => { const w = a.w[k] * (1 - t) + b.w[k] * t; if (w <= 0) return x; const q = clip(x, 1e-4, 0.9999), z = Math.log(q / (1 - q)); return sg(z + w * (a.z[k] * (1 - t) + b.z[k] * t - z)); }); }); }
 
+// ---- places to watch: nothing on radar yet, but towering cumulus in very unstable air where Hourcast expects storms within 3 hours. A heads-up, not a
+// chance: in 242 past starts about 1 in 4 of these areas had lightning in the next 3 hours, 2 to 3 times as often as like places without cumulus.
+export function watchMask(D, S, E, H, cu, li) { const { G } = D; if (!cu || !li || !E) return null; const F = newInputs(D, S, E, 0, H[0]), h = new Float32Array(G.n), m = new Uint8Array(G.n); for (const g of H) if (g) for (let k = 0; k < G.n; k++) if (g[k] > h[k]) h[k] = g[k];
+  const top = Float32Array.from(cu.cuTow); for (const t of [10, 35, 60]) { const q = carry(G, cu.cuTow, S.mot, t); for (let k = 0; k < G.n; k++) if (q[k] > top[k]) top[k] = q[k]; } const ice = carry(G, cu.cuIceUp, S.mot, 35);
+  for (let k = 0; k < G.n; k++) { if ((G.pad && !G.isIn(k)) || !(cu.sun[k] > 0.3) || E.near[k] >= 0.3 || F.gpath[k] >= 0.05 || F.z30[k] >= 0.05 || top[k] <= 0.25) continue; const x = li[k]; if ((h[k] >= 0.1 && x < -4) || (h[k] >= 0.2 && x < -2.5) || (h[k] >= 0.1 && x < -2 && ice[k] > 0.1)) m[k] = 1; }
+  return { m, h, ice }; }
+
 // ---- lightning feed gaps. No strikes at all for 15 minutes or more, just after a busy spell, with strong storms still on radar, is a
 // missing feed and not dying storms. Returns the gap in 5-minute bins (0: none).
 export function feedGap(D, b0, europe = null) {

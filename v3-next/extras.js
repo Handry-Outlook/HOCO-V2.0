@@ -553,6 +553,7 @@ function renderLayersPop() {
       <label><span>Radar strength</span><input type="range" id="lyROp" aria-label="Radar strength" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
     </div>
     ${X.S.nowcast ? `<label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
+    <label class="item layer"><span><b>Storms may start here</b><small>Building cumulus before radar shows anything. A heads-up, not a forecast</small></span><input type="checkbox" class="switch" id="lyNowWatch" ${X.nowcast.get('watch') ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Satellite flashes</b><small>Lightning seen from space, last 15 minutes. © EUMETSAT</small></span><input type="checkbox" class="switch" id="lyNowFlash" ${X.nowcast.get('flash') ? 'checked' : ''}></label>` : `<label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>`}
     <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
@@ -561,7 +562,7 @@ function renderLayersPop() {
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
-  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
+  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowWatch', 'watch'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
   if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
   syncForecastLayers();

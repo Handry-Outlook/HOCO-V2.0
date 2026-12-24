@@ -1328,3 +1328,6 @@ body.nowcast-on .nowinfo{display:block;font-size:12.5px;line-height:1.45;color:v
   .now-speed{display:none}
   .nowrow .daytab{height:34px;padding:0 10px}.nowlabel{min-width:46px}
 }
+
+.nc-watch-tag{font:700 11px/1 var(--font,inherit);color:#fff;background:#0a6fe0;border:1.5px solid #fff;border-radius:999px;padding:5px 9px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.nc-watch-tag:focus-visible{outline:2px solid #0a84ff;outline-offset:2px}
