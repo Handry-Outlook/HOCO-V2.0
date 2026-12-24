@@ -1,11 +1,11 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=63';
+import * as N from './nowcast-core.js?v=64';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=63';
-import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=63';
-import * as SH from './nowcast-showers.js?v=63';
-import * as CL from './nowcast-clouds.js?v=63';
-import * as CF from './nowcast-field.js?v=63';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=64';
+import { flashes, stability, cumulus, terrain } from './nowcast-sat.js?v=64';
+import * as SH from './nowcast-showers.js?v=64';
+import * as CL from './nowcast-clouds.js?v=64';
+import * as CF from './nowcast-field.js?v=64';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -243,7 +243,7 @@ onmessage = async ({ data: q }) => { const slot = q.slot || 'a', id = jobs[slot]
   // new storms, from radar, Hourcast, satellite instability and building cumulus
   let shown = null, cloudy = [], newRain = [], alive = null, litNear = null; if (shSoon) { const g = await shSoon; if (dead()) return; if (g?.z[0]) { const tidy = g.z.map((z, i) => z && (N.echo(D, (T - (lag + 10 * i) * 60) * 1000) || SH.tidy(GW, z))); shown = SH.find(GW, { T: (T / 60 - lag) * 60, z: tidy, ir: g.ir, li, H: [30, 90, 150].map(m => N.hcAt(D, T + m * 60, T)), P: P.filter(p => p.t <= T), L: g.L, hill: land?.hill }); const J = W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all'; for (const c of shown) c.p = SH.chances(W.showers, J, c);
     // clouds that are growing before radar shows a shower
-    if (g.tops?.[0]) { cloudy = CL.find(GW, { T: (T / 60 - lag) * 60, ir: g.tops, z0: tidy[0], z20: tidy[2], li, H: [30, 90, 150].map(m => N.hcAt(D, T + m * 60, T)), P: P.filter(p => p.t <= T), L: g.L, hill: land?.hill, coast: land?.coast }); for (const c of cloudy) c.p = CL.chances(W.clouds, J, c); CL.byDay(GW, cloudy, g.sun, W.daylight, J, W.rain); CL.loaded(cloudy); newRain = CL.sprouts(GW, cloudy.filter(c => GW.isIn(c.k)), W.rain, J);
+    if (g.tops?.[0]) { cloudy = CL.find(GW, { T: (T / 60 - lag) * 60, ir: g.tops, z0: tidy[0], z20: tidy[2], li, H: [30, 90, 150].map(m => N.hcAt(D, T + m * 60, T)), P: P.filter(p => p.t <= T), L: g.L, hill: land?.hill, coast: land?.coast }); for (const c of cloudy) c.p = CL.chances(W.clouds, J, c); CL.byDay(GW, cloudy, g.sun, W.daylight, J, W.rain); CL.loaded(cloudy); newRain = SH.daytime((T / 3600) % 24) > 0.5 ? CL.sprouts(GW, cloudy.filter(c => GW.isIn(c.k)), W.rain, J) : [];   // learned from daytime clouds only
       if (g.sun) { litNear = CF.lit(GW, D, S); alive = CF.field(GW, { day: g.sun, top: g.tops[0], top20: g.tops[2], li, z0: tidy[0], z20: tidy[2], H: [30, 90, 150].map(m => N.hcAt(D, T + m * 60, T)), P, S: cloudy, T: (T / 60 - lag) * 60, hill: land?.hill, coast: land?.coast }, W.field, J); } } } }
   const day = SH.daytime((T / 3600) % 24), withShowers = (p, i) => { const o = shown ? SH.blend(GW, p, shown, 15 * i, day) : p; const b = q.bold ? CL.keep(CL.spread(GW, CL.rise(GW, o, cloudy, 15 * i, day), [...cloudy, ...(shown || [])], HH[i], 15 * i, day), HH[i], 15 * i) : o; return CF.mix(GW, o, alive, 15 * i, litNear, q.bold, b); };
   const withNew = (cu) => { const E = N.newSigns(D, S, E5, li, cu, land), hourly = N.newStorms(D, S, E, first, HH, W.fresh, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all').map(withShowers).map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
