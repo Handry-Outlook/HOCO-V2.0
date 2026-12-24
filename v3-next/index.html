@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=49">
+<link rel="stylesheet" href="styles.css?v=50">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -134,7 +134,7 @@
     <input type="range" id="nowSlider" aria-label="Forecast time" min="0" max="24" step="1" value="0">
     <button class="btn sm now-speed" id="nowSpeed" type="button" title="Playback speed">1×</button>
     <select id="nowDur" class="now-dur" aria-label="Forecast duration per frame" title="Forecast duration per frame">
-      <option value="15">15 min</option>
+      <option value="15">1 hour, every 15 min</option>
       <option value="30">30 min</option>
       <option value="60" selected>1 hour</option>
       <option value="120">2 hours</option>
@@ -221,7 +221,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=51";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=52";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -351,12 +351,8 @@ function regionMatches(regionId, run) { const rr = String(run?.region || 'UK').t
   if (rr === 'GB') return manualRegion(regionId);
   if (regionId === 'England' && (rr === 'UK' || rr.startsWith('England'))) return true; if (regionId === 'Scotland' && rr.startsWith('Scotland')) return true; return false; }
 const riskOf = (p = {}) => { const v = parseFloat(p.risk ?? p.risk_pct ?? p.prob ?? p.probability ?? p.percent ?? p.percentage); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; };
-// Short Nowcast windows have their own scale: 1% in 15 minutes covers about as much ground as 5% in an hour, 7% as much as 30%. Matched on four past storm days, so a colour means the same
-// "how notable is this" for every window. The percentages shown stay the true ones.
-const NC_SCALE = { 15: [1, 2, 3, 4, 7, 10, 15, 20, 30, 40, 55], 30: [2, 4, 6, 9, 14, 20, 28, 37, 46, 60, 75] };
-const curBands = () => { const m = S.nowcast && NC_SCALE[S.ncDur]; return m ? BANDS.map((b, i) => ({ min: m[i], fill: b.fill })) : BANDS; };
-const bandFor = (risk) => { let b = null; for (const x of curBands()) if (risk >= x.min) b = x; return b; };
-const bandLabel = (b) => { const L = curBands(); if (!b) return `Below ${L[0].min}%`; const i = L.findIndex(x => x.min === b.min), n = L[i + 1]; return n ? `${b.min}–${n.min}%` : `${b.min}%+`; };
+const bandFor = (risk) => { let b = null; for (const x of BANDS) if (risk >= x.min) b = x; return b; };
+const bandLabel = (b) => { if (!b) return 'Below 5%'; const i = BANDS.indexOf(b), n = BANDS[i + 1]; return n ? `${b.min}–${n.min}%` : `${b.min}%+`; };
 function bandInk(hex) {
   const n = parseInt(String(hex || '').replace('#', ''), 16);
   if (!Number.isFinite(n)) return '#1a1205';
@@ -460,9 +456,9 @@ function renderLegend() {
   const timed = !!S.timing && !S.nowcast;
   const lowHex = SETTINGS.palette === 'colourblind' ? '#f2f7fc' : '#cdeee1';
   bar.innerHTML = (timed ? `<i class="low-swatch" style="background:${lowHex}" title="1–5%"></i>` : '') +
-    curBands().map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join('');
+    BANDS.map(b => `<i style="background:${b.fill}" title="${bandLabel(b)}"></i>`).join('');
   const ticks = bar.parentElement?.querySelector('.ticks');
-  if (ticks) ticks.innerHTML = (timed ? ['1', '5', '15', '30', '50', '70', '90%'] : curBands().filter((_, i) => !(i % 2)).map((b, i, a) => b.min + (i === a.length - 1 ? '%' : ''))).map(t => `<span>${t}</span>`).join('');
+  if (ticks) ticks.innerHTML = (timed ? ['1', '5', '15', '30', '50', '70', '90%'] : ['5', '15', '30', '50', '70', '90%']).map(t => `<span>${t}</span>`).join('');
 }
 function applyTheme(first) {
   const t = effTheme(); document.documentElement.dataset.theme = t; $('themeBtn').innerHTML = t === 'dark' ? SUN : MOON;
@@ -811,9 +807,9 @@ async function renderManualSummary(run, runs, i) {
   S.peaks[run.id] = cat ? cat.pct : 0;
 }
 function renderSummaryPeak(geo) {
-  const pk = peakOf(geo), low = curBands()[0].min;
-  $('sumPeak').textContent = pk.risk >= 1 ? `${Math.round(pk.risk)}%` : `<${low}%`;
-  $('sumWhere').textContent = pk.risk >= low && pk.lat != null ? `near ${nearestPlace(pk.lat, pk.lon)}` : 'No notable risk';
+  const pk = peakOf(geo);
+  $('sumPeak').textContent = pk.risk >= 1 ? `${Math.round(pk.risk)}%` : '<5%';
+  $('sumWhere').textContent = pk.risk >= 5 && pk.lat != null ? `near ${nearestPlace(pk.lat, pk.lon)}` : 'No notable risk';
   return pk.risk;
 }
 const timing = createStormTiming({ db, userId: () => auth.currentUser?.uid,
@@ -918,7 +914,7 @@ syncPeriodControls();
 $('timingMode').onclick = () => { closeNowcast(); setTiming(true); };
 // ---------- Nowcast (beta): the next 3 hours from live radar and lightning, on this same map (nowcast-mode.js) ----------
 const nowcast = createNowcast({
-  S, $, BANDS, curBands, renderLegend, bandLabel, setGeo, syncVerify, setNotice, renderSummaryPeak, measureDock, nearestPlace,
+  S, $, BANDS, bandLabel, setGeo, syncVerify, setNotice, renderSummaryPeak, measureDock, nearestPlace,
   map: () => map, extras: () => Extras, dark: () => mapIsDark(),
   setting: (k) => SETTINGS[k], toast,
   async listHourcasts(region, dayKey) {
@@ -1026,7 +1022,7 @@ async function openNowcast(at = {}) {
 // Leaving it: the product chosen next opens on the same day, and Hourcast on the same hour.
 function closeNowcast() {
   if (!S.nowcast) return;
-  const at = nowcast.at(), day = at.live || at.day === dateKey(new Date()) ? null : at.day; nowcast.close(); S.nowcast = false; renderLegend(); document.body.classList.remove('nowcast-on'); $('dock').classList.remove('proc');
+  const at = nowcast.at(), day = at.live || at.day === dateKey(new Date()) ? null : at.day; nowcast.close(); S.nowcast = false; document.body.classList.remove('nowcast-on'); $('dock').classList.remove('proc');
   setNotice(null); setGeo({ type: 'FeatureCollection', features: [] }); initialWindow = nowWindow = at.live ? null : new Date(Math.floor(at.t / 3600) * 3600000).toISOString();
   const u = new URL(location.href); for (const k of ['view', 't', 'run', 'window']) u.searchParams.delete(k); history.replaceState(null, '', u);
   syncPeriodControls(); if ((S.archive?.date || null) !== day) setArchive(day);
@@ -1826,7 +1822,7 @@ onAuthStateChanged(auth, async (user) => {
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
 import('./extras.js?v=100').then((m) => {
-  m.initExtras({ curBands, MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
+  m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
     riskAtGeo, runsFor, addDays, nearestPlace, colorExpr, mapStyle: () => SETTINGS.mapStyle, setMapStyle: (k) => { const s = { ...SETTINGS, mapStyle: k, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } applySettings(s, { mapStyle: k }); },

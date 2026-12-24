@@ -46,7 +46,7 @@ export function createNowcast(X) {
   const lastSlot = () => Math.min(slots() - 1, Math.floor((now() - 300 - dayStart()) / STEP));
   const maxStep = () => Math.max(0, Math.round((180 - st.dur) / 5));
   const durPhrase = () => DUR_PHRASE[st.dur] || 'this hour';
-  const bands = () => { S.ncDur = st.dur; const L = X.curBands(); return L.map((b, i) => ({ min: b.min, max: L[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b), paint: st.dur < 60 })); };
+  const bands = () => X.BANDS.map((b, i) => ({ min: b.min, max: X.BANDS[i + 1]?.min ?? 100, fill: b.fill, label: X.bandLabel(b) }));
   const activeGrids = () => st.r ? durationGrids(st.r.hourly, st.r.slots15, st.dur).grids : [];
 
   function syncHistToggle() {
@@ -133,7 +133,7 @@ export function createNowcast(X) {
     const u = new URL(location.href); u.search = '';
     u.searchParams.set('view', 'nowcast');
     u.searchParams.set('region', S.region);
-    if (st.dur !== 60) u.searchParams.set('dur', String(st.dur));
+    if (st.dur !== 60 || st.hop) u.searchParams.set('dur', st.hop ? '15' : String(st.dur));
     if (!st.live) {
       u.searchParams.set('t', ukLocal(st.t * 1000));
       if (st.run) u.searchParams.set('run', st.run);
@@ -209,7 +209,7 @@ export function createNowcast(X) {
     $('dateBtn').classList.toggle('arch', !st.live);
 
     const h = $('nowSlider');
-    h.max = mx;
+    h.max = mx; h.step = st.hop ? 3 : 1;
     h.value = st.step;
     h.disabled = mx === 0;
     h.style.setProperty('--pct', mx > 0 ? st.step / mx * 100 + '%' : '100%');
@@ -217,7 +217,7 @@ export function createNowcast(X) {
     $('nowNext').disabled = st.step >= mx || mx === 0;
     $('nowPlay').disabled = mx === 0;
     const durSel = $('nowDur');
-    if (durSel && +durSel.value !== st.dur) durSel.value = String(st.dur);
+    { const v = st.hop ? '15' : String(st.dur); if (durSel && durSel.value !== v) durSel.value = v; }
     const spBtn = $('nowSpeed');
     if (spBtn) spBtn.textContent = `${st.speed}×`;
 
@@ -231,11 +231,12 @@ export function createNowcast(X) {
 
   const setStep = (n, still) => { st.step = Math.max(0, Math.min(maxStep(), n)); dock(); draw(still); };
   function setDuration(durMin) {
-    const d = DURATIONS.includes(+durMin) ? +durMin : 60;
-    if (d === st.dur) return;
+    const hop = +durMin === 15, d = hop ? 60 : DURATIONS.includes(+durMin) ? +durMin : 60, same = d === st.dur;
+    if (same && hop === !!st.hop) return;
     stop();
-    st.dur = d;
-    st.step = Math.min(st.step, maxStep());
+    st.dur = d; st.hop = hop;   // "every 15 min": the chance for the next hour, moved on 15 minutes at a time
+    st.step = Math.min(hop ? Math.round(st.step / 3) * 3 : st.step, maxStep());
+    if (same) { address(); dock(); draw(); return; }
     address();
     dock();
     if (st.r) shape();
@@ -272,7 +273,7 @@ export function createNowcast(X) {
     const btn = $('nowPlay');
     btn.setAttribute('aria-pressed', 'true');
     btn.setAttribute('aria-label', 'Pause playback');
-    const by = smooth ? 1 : 3, mx = maxStep();
+    const by = smooth && !st.hop ? 1 : 3, mx = maxStep();
     const tok = ++st.playTok;
     prefetchAhead(st.step, by, mx);
     const tick = async () => {
@@ -304,7 +305,7 @@ export function createNowcast(X) {
   // ---- the map and the card
   function ensureShapes() {
     if (shapes) return;
-    shapes = new Worker('nowcast-geo.js?v=5', { type: 'module' });
+    shapes = new Worker('nowcast-geo.js?v=6', { type: 'module' });
     shapes.onmessage = ({ data: m }) => {
       if (m.gen !== gen || !S.nowcast) return;
       if (st.fresh) { st.geo = new Map(); st.geoDur = m.dur || st.dur; st.fresh = false; }
@@ -333,7 +334,7 @@ export function createNowcast(X) {
     const r = st.r, g = st.geo?.get(st.step);
     if (!r || !g || st.fresh || !S.nowcast) return;
     const a = from(), b = a + st.dur * 60;
-    S.current = null; S.ncDur = st.dur; if (st.legendDur !== st.dur) { st.legendDur = st.dur; X.renderLegend(); } X.setGeo(g);
+    S.current = null; X.setGeo(g);
     $('summary').classList.remove('hidden');
     $('summary').classList.add('has-timed-map');
     X.renderSummaryPeak(g);
@@ -371,7 +372,7 @@ export function createNowcast(X) {
     L.push(`<b>At ${fmt(r.T)}:</b> ${n.toLocaleString('en-GB')} strike${n === 1 ? '' : 's'} in the last 15 minutes${r.speed > 4 ? `, ${n ? 'storms' : 'showers'} moving ${dir} at about ${Math.round(r.speed / 5) * 5} km/h` : ''}.${biasNote}`);
     if (r.meta?.feedGap) L.push(`<b>Lightning feed problem:</b> no strikes have come in for about ${r.meta.feedGap} minutes, but radar still shows strong storms. The last storms seen are carried along their track, so treat this one with care.`);
     if (r.meta?.late) L.push(`<b>Running late:</b> the newest lightning data is ${r.meta.late} minutes old.`);
-    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook. The colours have their own scale here: 1% in 15 minutes is about as notable as 5% in an hour.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
+    L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
     if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there, most of all where Hourcast also expects storms${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
@@ -627,7 +628,7 @@ export function createNowcast(X) {
   }
 
   // ---- wire controls
-  $('nowSlider').oninput = (e) => { stop(); setStep(smooth ? +e.target.value : Math.round(e.target.value / 3) * 3); };
+  $('nowSlider').oninput = (e) => { stop(); setStep(smooth && !st.hop ? +e.target.value : Math.round(e.target.value / 3) * 3); };
   $('nowPlay').onclick = play;
   $('nowPrev').onclick = () => step(-1);
   $('nowNext').onclick = () => step(1);
@@ -663,7 +664,7 @@ export function createNowcast(X) {
   return {
     open({ t = null, run = null, base = null, dur = null } = {}) {
       S.nowcast = true; last = null; lastPlaying = false; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
-      st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
+      if (dur) st.hop = +dur === 15; st.dur = st.hop ? 60 : DURATIONS.includes(+dur) ? +dur : st.dur || 60;
       st.base = base; st.run = run; st.baseId = base?.id || 'auto';
       st.live = !t; st.histOpen = !st.live;
       st.t = t ? Math.min(Math.round(fromUK(t) / 300) * 300, Math.floor(now() / 300) * 300 - 300) : 0;

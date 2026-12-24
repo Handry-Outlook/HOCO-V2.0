@@ -1276,7 +1276,7 @@ body.nowcast-on #nowPeriods{display:flex;align-items:center;gap:8px;min-width:0;
 #nowPeriods input{flex:1;min-width:36px}#nowPeriods label{font-size:11px;font-weight:700;white-space:nowrap;color:var(--muted)}
 #nowPreview{font-size:12px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}
 .now-speed{height:28px!important;padding:0 7px!important;font-size:11.5px!important;font-weight:700;flex:none;font-variant-numeric:tabular-nums}
-.now-dur{height:28px;padding:0 6px;border-radius:8px;border:1px solid var(--border);background:var(--chip);color:var(--text);font-size:11.5px;font-weight:650;flex:none;cursor:pointer}
+.now-dur{max-width:150px;height:28px;padding:0 6px;border-radius:8px;border:1px solid var(--border);background:var(--chip);color:var(--text);font-size:11.5px;font-weight:650;flex:none;cursor:pointer}
 .nowrow .slider{flex:1;min-width:0}.nowrow .daytab{flex:none;padding:0 12px;height:36px}
 .nowrow .btn.icon{width:30px;height:30px;min-width:0;padding:0;border:none;background:transparent;flex:none}
 .nowlabel strong{font-variant-numeric:tabular-nums}

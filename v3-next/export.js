@@ -964,7 +964,7 @@ export function initExport(deps) {
     const labelStr = manual ? 'Category:' : isSpread ? 'Spread (pp):' : 'Risk (%):';
     ctx.font = F(14.5, 700);
     const lblW = Math.ceil(ctx.measureText(labelStr).width) + Math.round(14 * u);
-    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : lowBand ? [{ min: 1, fill: '#cdeee1' }, ...X.BANDS] : (X.curBands?.() || X.BANDS);
+    const bands = manual ? [1, 2, 3, 4, 5, 0] : isSpread ? (X.SPREAD_BANDS || []) : lowBand ? [{ min: 1, fill: '#cdeee1' }, ...X.BANDS] : X.BANDS;
     const endLabel = isSpread ? '30+' : '100%';
     ctx.font = F(12.5, 600);
     const endCapW = Math.ceil(ctx.measureText(endLabel).width / 2) + Math.round(6 * u);
