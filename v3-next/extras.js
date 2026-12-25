@@ -3,8 +3,8 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=18';
-import { createEnsemble } from './nowcast-ensemble.js?v=16';
-import { createSplit } from './nowcast-split.js?v=13';
+import { createEnsemble } from './nowcast-ensemble.js?v=17';
+import { createSplit } from './nowcast-split.js?v=14';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null, Ens = null;
