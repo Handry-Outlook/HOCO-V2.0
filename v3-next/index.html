@@ -714,7 +714,7 @@ function showProbe(props, point, box = null) {   // box: where the map is that w
     if (parts.length) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span>${parts.map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${Math.min(100, v)}%"></i></span><b>${v}%</b></div>`).join('')}</div>`;
   }
   if (!S.timing && !S.nowcast && S.role === 'developer' && !props.src && !geoHasSrc()) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span><small>This run has no model details saved. They are only in runs made from Tue 17 Nov, 16:05 onwards.</small></div>`;
-  const amt = S.nowcast && point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]), a = Extras?.amountAt?.(ll.lat, ll.lng); return a ? `<small><b>${a.n < .5 ? 'Hardly any' : a.n < 10 ? a.n.toFixed(1) : Math.round(a.n)}</b> strikes in 100 km² ${a.real ? 'observed' : 'expected'}</small>` : ''; })() : '';
+  const amt = S.nowcast && point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]), a = Extras?.amountAt?.(ll.lat, ll.lng); return a ? `<small><b>${a.n < .5 ? 'Hardly any' : a.n < 10 ? a.n.toFixed(1) : Math.round(a.n)}</b> strikes in 100 km² ${a.real ? 'observed' : 'forecast'}</small>` : ''; })() : '';
   const why = S.nowcast && point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nowcast.why(ll.lat, ll.lng); })() : '';
   probe.innerHTML = props.spread && spreadActive() ? spreadProbe(props.spread, near) :
     `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${amt}${sevHtml}${pips}<small>Near ${near} · ${S.nowcast ? `${nowcast.durPhrase()}, ${$('nowPreview').textContent}` : S.timing ? 'selected window' : 'whole period'}</small>${why ? `<small>${why}</small>` : ''}${contrib}`;
@@ -1839,7 +1839,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=163').then((m) => {
+import('./extras.js?v=164').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     tiltable, probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
