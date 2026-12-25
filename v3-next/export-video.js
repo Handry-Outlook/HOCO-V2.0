@@ -1,5 +1,5 @@
 // MP4 from finished pictures, with exact timing: every picture is encoded as soon as it is drawn, so a slow phone gives the same video as a fast laptop. Before, the screen was recorded while the pictures
-// were still being drawn: one Nowcast took 76 seconds, played unevenly and was blurry. Returns null where the browser cannot do it (then export.js records as before).
+// were still being drawn, so a slow computer gave a slow, uneven and blurry video. Returns null where the browser cannot do it (then export.js records as before).
 const FPS = 30;
 export async function mp4Writer(width, height) {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined' || width % 2 || height % 2) return null;
