@@ -2,6 +2,8 @@
 // official Handry Outlook branding, domain bounding boxes, lat/lon graticule, static PNG radar
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
+import { mp4Writer } from './export-video.js?v=1';
+import { nowcastKml } from './export-kml.js?v=1';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import {
   drawSeverityOnCanvas,
@@ -44,7 +46,7 @@ const EX = {
   severity: true,
   animRadar: true,
   animStrikes: true,
-  ncWhat: null, ncRadar: null, ncSim: null, ncSev: true, ncReal: false,   // Nowcast pictures: chance, density or both, and what is drawn on top
+  ncWhat: null, ncRadar: null, ncSim: null, ncSev: true, ncReal: false, ncTimes: 'all',   // Nowcast pictures: chance, density or both, and what is drawn on top
 };
 
 const UTC_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -1640,7 +1642,10 @@ export function initExport(deps) {
       const endMs = run.runEnd?.toMillis?.() ?? (startMs + 10800000);
       const stepBy = format === 'video' ? 1 : 3;
       const maxStep = Math.max(0, Math.round((180 - dur) / 5));
-      if (maxStep === 0) return { available: false, reason: 'Switch frame duration below 3 hours to animate the next 3 hours.' };
+      if (maxStep === 0) {   // one map for all 3 hours: only the radar and the simulated lightning can move over it
+        const n = ncPick(); if (!nc?.flow() || !(n.radar || n.sim)) return { available: false, reason: 'One map covers all 3 hours, so nothing would move. Turn on Radar Nowcast, or pick a shorter window.' };
+        return { available: true, isNowcast: true, fixed: true, startMs, endMs, stepMs: stepBy * 300000, stepBy, frames: Array.from({ length: 36 / stepBy + 1 }, (_, i) => startMs + i * stepBy * 300000) };
+      }
       const frames = [];
       for (let s = 0; s <= maxStep; s += stepBy) frames.push(startMs + s * 300000);
       if (frames.at(-1) !== startMs + maxStep * 300000) frames.push(startMs + maxStep * 300000);
@@ -1922,7 +1927,7 @@ export function initExport(deps) {
     const info = opts.regionInfo || findAvailableRegionRuns(run);
     const [data, logoImg] = await Promise.all([loadExportData(run, info, extent, includeSeverity), loadBrandLogo()]);
     const { items, mergedGeo, spreadGeo, mergedSevGeo, sevGeos } = data;
-    const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy, still ? [nowStep] : null) : null;
+    const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy, still ? [nowStep] : win.fixed ? [0] : null) : null;
     let dens = null; if (N) { await loadNcIcons(); if (N.what !== 'chance') { onProgress?.({ phase: 'Working out the lightning density…', index: 0, total: win.frames.length, t: win.startMs }); dens = new Map((await nc.densities(ncFrames.map((f) => f.step), run.frameDurMin || 60)).map((d) => [d.step, d])); } N.kinds = [...new Set(ncFrames.flatMap((f) => f.marks.flatMap((m) => m.ks)))]; }
     const ncArgs = N ? { ncWhat: N.what, ncRows: (both ? 2 : 1) + (N.radar || N.sim || N.real || (N.sev && N.kinds.length) ? 1 : 0), ncNote: N.radar ? 'Radar is a forecast' : '', ncValid: still ? '' : `Nowcast  ${fmtUtc(new Date(runMs))} to ${fmtUtcHm(new Date(runMs + 10800000))}, windows of ${run.frameDurMin || 60} minutes` } : {};
     const hazards4 = !win.isNowcast && wantHazards4 && sevGeos.length > 0;
@@ -1994,8 +1999,8 @@ export function initExport(deps) {
       const obsRadarMs = nf
         ? (nf.a < nowMs - RADAR_STEP ? frameOf(Math.min(nf.b, nowMs - RADAR_STEP)) : null)
         : t;
-      const flow = N && nc.flow(), lead = flow ? Math.round((nf.a / 1000 - flow.t) / 60) : 0;
-      if (N?.radar && flow) { radarBuf.width = frameW; radarBuf.height = frameH; await renderRadarCanvas(radarBuf, nw, se, frameW, frameH, lead > 0 ? nf.a : flow.t * 1000, Math.round(proj.approxZoom), null, null, lead > 0 ? { flow, base: flow.t * 1000, lead: Math.min(nc.last, lead) } : null); }
+      const rainMs = win.fixed ? t : nf?.a, flow = N && nc.flow(), lead = flow ? Math.round((rainMs / 1000 - flow.t) / 60) : 0;
+      if (N?.radar && flow) { radarBuf.width = frameW; radarBuf.height = frameH; await renderRadarCanvas(radarBuf, nw, se, frameW, frameH, lead > 0 ? rainMs : flow.t * 1000, Math.round(proj.approxZoom), null, null, lead > 0 ? { flow, base: flow.t * 1000, lead: Math.min(nc.last, lead) } : null); }
       const hasRadarNow = animRadar && renderRadarCanvas && obsRadarMs != null;
       if (hasRadarNow) {
         const rdCtx = radarBuf.getContext('2d');
@@ -2056,7 +2061,7 @@ export function initExport(deps) {
       };
 
       const stampText = nf
-        ? `${fmtLocal(new Date(nf.a))}–${fmtLocal(new Date(nf.b))} (+${nf.offsetMin}m)`
+        ? `${fmtLocal(new Date(nf.a))}–${fmtLocal(new Date(nf.b))} ${win.fixed ? `· radar ${fmtLocal(d)}` : `(+${nf.offsetMin}m)`}`
         : `${fmtUtcShort(d)} · ${fmtLocal(d)} loc`;
 
       const commonArgs = {
@@ -2094,6 +2099,20 @@ export function initExport(deps) {
     };
 
     if (still) { await drawSingleFrame(win.frames[0], 0, 1); return frameCanvas; }
+    const HOLD = N ? .25 : .17, END = 1.4;   // seconds each picture stays, and the last one
+    const mp4 = format === 'video' ? await mp4Writer(W, H).catch(() => null) : null;
+    if (mp4) {
+      try {
+        for (let i = 0; i < win.frames.length; i++) {
+          const infoFrame = await drawSingleFrame(win.frames[i], i, win.frames.length), end = i === win.frames.length - 1;
+          if (capturedSampleFrames && (i === 0 || end)) capturedSampleFrames.push({ index: i, t: win.frames[i], strikeCount: infoFrame.strikeCount, dataUrl: frameCanvas.toDataURL('image/png') });
+          await mp4.add(frameCanvas, end ? END : HOLD);
+          onProgress?.({ phase: 'Making the video…', index: i + 1, total: win.frames.length, t: win.frames[i] });
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        return { blob: await mp4.finish(), ext: 'mp4', frames: win.frames.length, sampleFrames: capturedSampleFrames };
+      } catch (e) { mp4.stop(); if (e?.name === 'AbortError') throw e; console.warn('[export] video encoder failed, recording instead', e); }
+    }
     if (format === 'video') {
       const mime = pickVideoMime();
       if (mime === null || typeof frameCanvas.captureStream !== 'function') {
@@ -2196,6 +2215,32 @@ export function initExport(deps) {
     const regTitle = items.length > 1 ? `All Regions (${items.map((i) => i.region.name).join(', ')})` : items[0].region.name;
     const validDesc = run.windowValidity || (st && en ? `${X.dayName(st)} ${fmtLocal(st)} – ${X.dayName(en)} ${fmtLocal(en)}` : '');
     return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${run.type === 'nowcast' ? 'HOCO Nowcast' : run.type === 'timing' ? 'Hourcast' : isOutlook(run) ? 'Manual HOCO' : 'HOCO'} ${xe(isOutlook(run) ? 'Great Britain' : regTitle)} ${st ? X.dayDate(st) : ''}</name><description>${isOutlook(run) ? `Forecaster thunderstorm outlook (v${run.manual?.version || 1}): Low, Slight, Enhanced, Moderate, High; black outline = severe weather possible.` : 'Chance of lightning within 20 km.'} Valid ${xe(validDesc)}. Handry Outlook HOCO.</description>${styles}${body}${sevFolder}${hazardFolders}${bboxFolder}</Document></kml>`;
+  }
+
+  // The Nowcast as KML or KMZ (export-kml.js): this window, or all 3 hours with a time slider
+  async function buildNowcastKml(run, info, { extent = 'region', bbox = true, times = EX.ncTimes, signal, onProgress } = {}) {
+    const n = ncPick(), all = times !== 'one', T0 = run.runStart.toMillis(), dur = run.frameDurMin || 60, stop = () => { if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError'); };
+    const frames = await X.nowcast.exportFrames(3, all ? null : [run.step || 0]); stop(); if (!frames.length) throw new Error('The Nowcast is still loading');
+    onProgress?.({ phase: 'Preparing the maps…', index: 0, total: 1 });
+    const dens = n.what === 'chance' ? null : new Map((await nc.densities(frames.map((f) => f.step), dur)).map((d) => [d.step, d])), flow = nc?.flow(), a = frames[0].a, b = frames.at(-1).b, reg = canonicalRegion(run), B = extent === 'current' && X.map ? X.map.getBounds() : null;
+    const box = B ? [B.getWest(), B.getNorth(), B.getEast(), B.getSouth()] : [reg.west, reg.north, reg.east, reg.south], radar = []; stop();
+    if (n.radar && flow) {
+      const nw = { lng: box[0], lat: box[1] }, se = { lng: box[2], lat: box[3] }, W = 1400, H = Math.round(W * (lat2norm(se.lat) - lat2norm(nw.lat)) / (lon2norm(se.lng) - lon2norm(nw.lng))), HF = Math.round(W * (box[1] - box[3]) / (box[2] - box[0]) * 1.6), zoom = Math.round(createMercatorProjector(nw, se, W, H).approxZoom), times = [];
+      for (let t = a; t <= (all ? T0 + 180 * 60000 : a); t += 900000) times.push(t);
+      for (const [i, t] of times.entries()) {
+        const lead = Math.round((t / 1000 - flow.t) / 60), src = document.createElement('canvas'), flat = document.createElement('canvas'); src.width = W; src.height = H; flat.width = W; flat.height = HF;
+        await renderRadarCanvas(src, nw, se, W, H, lead > 0 ? t : flow.t * 1000, zoom, null, null, lead > 0 ? { flow, base: flow.t * 1000, lead: Math.min(nc.last, lead) } : null); stop();
+        // map programs lay a picture out evenly in degrees, so every row is moved to its own latitude
+        const g = flat.getContext('2d'), y0 = lat2norm(nw.lat), ky = H / (lat2norm(se.lat) - y0); g.imageSmoothingEnabled = false; for (let y = 0; y < HF; y++) { const s = Math.floor((lat2norm(box[1] - (y + .5) / HF * (box[1] - box[3])) - y0) * ky); g.drawImage(src, 0, Math.max(0, Math.min(H - 1, s)), W, 1, 0, y, W, 1); }
+        radar.push({ name: `radar-${String(i).padStart(2, '0')}.png`, ms: t, box: box.map((v) => +v.toFixed(5)), blob: await new Promise((ok, no) => flat.toBlob((q) => q ? ok(q) : no(new Error('PNG encode failed')), 'image/png')) }); src.width = flat.width = 1;
+        onProgress?.({ phase: 'Drawing the radar…', index: i + 1, total: times.length }); await new Promise((r) => setTimeout(r, 0));
+      } }
+    const inBox = (la, lo) => la <= box[1] && la >= box[3] && lo >= box[0] && lo <= box[2], sim = [], until = all ? T0 + 180 * 60000 : b;
+    if (n.sim && flow) for (let i = 0; i < flow.sim.length; i += 3) { const ms = (flow.t + flow.sim[i + 2] * 60) * 1000; if (ms >= a && ms <= until && inBox(flow.sim[i], flow.sim[i + 1])) sim.push(flow.sim[i], flow.sim[i + 1], ms); }
+    const strikes = n.real && a < Date.now() ? (await loadStrikes(a, Math.min(until, Date.now())).catch(() => [])).filter((p) => p.t >= a && p.t <= until && inBox(p.lat, p.lon)) : []; stop();
+    const bands = X.BANDS, bandOf = ({ properties: p }) => { const v = X.riskOf(p), i = p.low_band ? -1 : bands.findIndex((q) => q === X.bandFor(v)); return { v, fill: p.fill || bands[i]?.fill || '#cdeee1', name: i < 0 ? 'Below 5%' : bands[i + 1] ? `${bands[i].min} to ${bands[i + 1].min}%` : `${bands[i].min}% or more` }; };
+    return nowcastKml({ title: `HOCO Nowcast, ${reg.name}, ${X.dayDate(new Date(a))} ${fmtLocal(new Date(a))} to ${fmtLocal(new Date(until))}`, about: `Experimental forecast by Handry Outlook, started from ${fmtLocal(new Date(T0))} on ${X.dayDate(new Date(T0))}. Lightning windows of ${dur} minutes.${all ? ' Use the time slider to play the 3 hours.' : ''} Not an official warning.`,
+      what: n.what, frames: n.sev ? frames : frames.map((f) => ({ ...f, marks: [] })), dens, key: nc?.key(), bandOf, radar, sim, strikes, names: NC_NAME, colours: NC_COL, all, step: 900000, box: bbox ? [reg.west, reg.north, reg.east, reg.south] : null, look: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, Math.round((box[1] - box[3]) * 111200 * 1.5)] });
   }
 
   async function download(blob, name) {
@@ -2344,7 +2389,7 @@ export function initExport(deps) {
         ? Object.entries(ANIM_SIZES[EX.file]).map(([k, [w, h]]) => [k, w, h, EXPORTS[k][2]])
         : Object.entries(EXPORTS).map(([k, [w, h, l]]) => [k, w, h, l]);
 
-      const isPoster = EX.file === 'poster';
+      const isPoster = EX.file === 'poster', now = run.type === 'nowcast', ncKml = now && EX.file === 'kml', ncKmz = ncKml && ncPick().radar;
       const fileBtns = [
         ...(manualRun ? [['poster', 'Poster', false]] : []),
         ['png', manualRun ? 'Chart' : 'PNG image', false],
@@ -2378,10 +2423,15 @@ export function initExport(deps) {
           ? 'Export GIF'
           : EX.file === 'video'
             ? 'Export Video'
-            : 'Download KML';
+            : ncKmz ? 'Download KMZ' : 'Download KML';
 
       const goDisabled = (isAnim && !animWin.available);
 
+      const formatBox = `<div class="setgrp"><span class="kicker">Format</span>
+          <div class="seg wide filegrid" role="group" aria-label="Format">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+          ${isAnim ? `<small class="muted" id="exAnimNote">${animWin.available ? now ? `The next 3 hours, ${animWin.frames.length} pictures ${Math.round(animWin.stepMs / 60000)} minutes apart` : `${animWin.frames.length} frames (${Math.round(animWin.stepMs / 60000)} min steps) · ${fmtUtcShort(new Date(animWin.startMs))} → ${fmtUtcShort(new Date(animWin.endMs))}` : esc(animWin.reason)}</small>` : ''}
+          ${ncKml ? `<div class="seg wide stack" role="group" aria-label="Time">${[['all', 'Next 3 hours', 'Plays in Google Earth'], ['one', 'This window', `${fmtLocal(st)}–${fmtLocal(en)}`]].map(([k, l, sub]) => `<button data-nctimes="${k}" aria-pressed="${EX.ncTimes === k}"><span>${l}</span><small>${sub}</small></button>`).join('')}</div><small class="muted">${ncKmz ? 'With radar the file is a KMZ, a KML with its pictures inside.' : 'For Google Earth, Google My Maps and other map programs.'}</small>` : ''}
+        </div>`;
       d.innerHTML = `<section class="dialog exdlg" role="dialog" aria-modal="true" aria-label="Export chart">
         <div class="rowbetween"><h2>Export chart</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
         <div class="expreview">
@@ -2400,7 +2450,7 @@ export function initExport(deps) {
           <button class="btn" id="exShare">Share</button>
           <button class="btn primary" id="exGo">Download poster</button>
         </div>` : ''}
-        ${!confirmRadar && !isPoster ? `
+        ${!confirmRadar && !isPoster ? `${now ? formatBox : ''}
         <div class="setgrp"><span class="kicker">Map area</span>
           <div class="seg wide stack" role="group" aria-label="Map area">
             ${areaOpts.map(([k, l, sub, off]) => `<button data-extent="${k}" aria-pressed="${EX.extent === k}" ${off ? 'disabled' : ''}><span>${l}</span><small>${esc(sub)}</small></button>`).join('')}
@@ -2416,15 +2466,12 @@ export function initExport(deps) {
         <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small>${activeLayout === 'hazards4' ? 'Per-hazard Level 1–3 contours &amp; legend' : 'Hatched Level 1–3 contours &amp; legend'}</small></span><input type="checkbox" class="switch" id="exSeverity" ${EX.severity ? 'checked' : ''}></label>` : ''}
         ${run.type === 'nowcast' ? (() => { const n = ncPick(), was = X.startOf(run) && X.endOf(run) && +X.endOf(run) <= Date.now(), sw = (id, k, t, sub, off) => `<label class="item layer"><span><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-nc="${k}" ${n[id] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}></label>`, fl = !!nc?.flow(); return `<div class="setgrp"><span class="kicker">What to show</span><div class="seg wide stack" role="group" aria-label="What to show">${[['chance', 'Lightning chance', 'Within 20 km'], ['density', 'Lightning density', 'Strikes in 100 km²'], ['both', 'Both', 'Two maps']].map(([k, l, sub]) => `<button data-ncwhat="${k}" aria-pressed="${n.what === k}"><span>${l}</span><small>${sub}</small></button>`).join('')}</div></div>
           ${sw('radar', 'ncRadar', 'Radar Nowcast', 'The rain moved along to the start of the window', !fl)}${sw('sim', 'ncSim', 'Simulated lightning', 'Violet rings, not real strikes', !fl)}${sw('sev', 'ncSev', 'Severe storm labels', 'Hail, flooding, gusts and rotation, first 45 minutes')}${sw('real', 'ncReal', 'Real strikes', was ? 'What really happened in this window' : 'Only for times that have passed', !was && !isAnim)}
-          ${isAnim ? `<div class="note slim" style="margin:2px 0"><span>Animates the <b>next 3 hours</b> (${run.frameDurMin || 60} min per frame) in ${EX.file === 'video' ? '5' : '15'} minute steps.</span></div>` : ''}`; })() : !isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : `
+`; })() : !isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : `
           <label class="item layer"><span><b>Animate rain radar</b><small>Observed radar frames through the HOCO period</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
           <label class="item layer"><span><b>Accumulate lightning strikes</b><small>Strikes persist and decay in colour as storms evolve</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
         `}
         ${isMedia ? `<label class="item layer"><span><b>Show colour key</b><small>${manualRun ? 'Category key' : 'Probability scale'} &amp; legend below the map</small></span><input type="checkbox" class="switch" id="exKey" ${EX.key ? 'checked' : ''}></label>` : ''}
-        <div class="setgrp"><span class="kicker">Format</span>
-          <div class="seg wide filegrid" role="group">${fileBtns.map(([k, l, off]) => `<button data-file="${k}" aria-pressed="${EX.file === k}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-          ${isAnim ? `<small class="muted" id="exAnimNote">${animWin.available ? `${animWin.frames.length} frames (${Math.round(animWin.stepMs / 60000)} min steps) · ${fmtUtcShort(new Date(animWin.startMs))} → ${fmtUtcShort(new Date(animWin.endMs))}${animWin.isNowcast ? ' · 3-hour forecast' : ''}` : esc(animWin.reason)}</small>` : ''}
-        </div>
+        ${now ? '' : formatBox}
         ${isMedia ? `<div class="setgrp"><span class="kicker">Size</span>
           <div class="seg wide stack" role="group">${sizePresets.map(([k, w, h, l]) => `<button data-size="${k}" aria-pressed="${EX.size === k}"><span>${l}</span><small>${w}×${h}</small></button>`).join('')}</div>
         </div>` : ''}
@@ -2445,7 +2492,7 @@ export function initExport(deps) {
         const go = $('exGo'), sh = $('exShare'), prog = $('exProg'), fill = $('exProgFill'), ptxt = $('exProgTxt');
         if (go) { go.disabled = on || goDisabled; go.textContent = on ? 'Rendering…' : goLabel; }
         if (sh) sh.disabled = on || goDisabled;
-        if (prog) prog.classList.toggle('hidden', !(on && isAnim));
+        if (prog) prog.classList.toggle('hidden', !(on && (isAnim || ncKml)));
         if (ptxt) ptxt.textContent = txt;
         if (fill) fill.style.width = `${Math.round(frac * 100)}%`;
       };
@@ -2455,13 +2502,16 @@ export function initExport(deps) {
         abortCtrl = new AbortController();
         const { signal } = abortCtrl;
         setBusy(true, isAnim ? 'Preparing animation…' : 'Rendering…', 0);
-        if (!isAnim) X.toast(EX.extent === 'current' ? 'Preparing…' : 'Rendering chart…');
+        if (!isAnim && !ncKml) X.toast(EX.extent === 'current' ? 'Preparing…' : 'Rendering chart…');
         try {
           let blob, ext = EX.file;
           if (EX.file === 'poster') {
             const c = await outlookPoster(run, EX.posterStrikes);
             blob = await new Promise((resolve, reject) => c.toBlob((b) => b ? resolve(b) : reject(new Error('PNG encode failed')), 'image/png'));
             ext = 'png';
+          } else if (ncKml) {
+            const res = await buildNowcastKml(run, info, { extent: EX.extent, bbox: EX.bbox, signal, onProgress({ phase, index, total }) { if (alive()) setBusy(true, `${phase} ${index}/${total}`, total ? index / total : 0); } });
+            blob = res.blob; ext = res.ext;
           } else if (EX.file === 'kml') {
             const xml = await buildKml(run, info, EX.extent, EX.bbox, hasSev ? EX.severity : false);
             blob = new Blob([xml], { type: 'application/vnd.google-earth.kml+xml' });
@@ -2493,8 +2543,8 @@ export function initExport(deps) {
 
           const outExt = ext;
           const hzTag = activeLayout === 'hazards4' && showSev && EX.severity && EX.file !== 'kml' ? '-4panel-hazards' : '';
-          const ncTag = run.type === 'nowcast' && EX.file !== 'kml' ? { chance: '-chance', density: '-density', both: '-chance-density' }[ncPick().what] : '';
-          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? (EX.posterStrikes ? '-poster-lightning' : '-poster') : `${ncTag}-${EX.size}${hzTag}`;
+          const ncTag = run.type === 'nowcast' ? { chance: '-chance', density: '-density', both: '-chance-density' }[ncPick().what] : '';
+          const suffix = ncKml ? `${ncTag}${EX.ncTimes === 'one' ? '' : '-3hours'}` : EX.file === 'kml' ? '' : EX.file === 'poster' ? (EX.posterStrikes ? '-poster-lightning' : '-poster') : `${ncTag}-${EX.size}${hzTag}`;
           const filename = `${fileBase(run, EX.extent, info.entries)}${suffix}.${outExt}`;
 
           if (action === 'share') {
@@ -2507,7 +2557,7 @@ export function initExport(deps) {
             return;
           }
           await download(blob, filename);
-          X.toast(EX.file === 'kml' ? 'KML saved' : EX.file === 'poster' ? 'Poster saved' : isAnim ? 'Animation saved' : 'Chart saved');
+          X.toast(EX.file === 'kml' ? `${ext.toUpperCase()} saved` : EX.file === 'poster' ? 'Poster saved' : isAnim ? 'Animation saved' : 'Chart saved');
         } catch (err) {
           if (err?.name === 'AbortError') X.toast('Export cancelled');
           else { console.error('[export]', err); X.toast(err?.message || 'Could not prepare export'); }
@@ -2549,7 +2599,8 @@ export function initExport(deps) {
         b.onclick = () => { if (busy) return; EX.layout = b.dataset.layout; if (EX.layout === 'hazards4') EX.severity = true; draw(); };
       });
       d.querySelectorAll('[data-ncwhat]').forEach((b) => { b.onclick = () => { if (busy) return; EX.ncWhat = b.dataset.ncwhat; draw(); }; });
-      d.querySelectorAll('[data-nc]').forEach((c) => { c.onchange = () => { EX[c.dataset.nc] = c.checked; }; });
+      d.querySelectorAll('[data-nc]').forEach((c) => { c.onchange = () => { EX[c.dataset.nc] = c.checked; if (!busy && (EX.file === 'kml' || (isAnim && (run.frameDurMin || 60) >= 180))) draw(); }; });
+      d.querySelectorAll('[data-nctimes]').forEach((b) => { b.onclick = () => { if (busy) return; EX.ncTimes = b.dataset.nctimes; draw(); }; });
       $('exStrikes') && ($('exStrikes').onchange = (e) => setLayer('strikes', e.target.checked));
       $('exAnimRadar') && ($('exAnimRadar').onchange = (e) => { EX.animRadar = e.target.checked; });
       $('exAnimStrikes') && ($('exAnimStrikes').onchange = (e) => { EX.animStrikes = e.target.checked; });
@@ -2600,5 +2651,5 @@ export function initExport(deps) {
     draw();
   }
 
-  return { openExport, renderExport, renderAnimation, animationWindow, findAvailableRegionRuns, buildKml };
+  return { openExport, renderExport, renderAnimation, animationWindow, findAvailableRegionRuns, buildKml, buildNowcastKml };
 }
