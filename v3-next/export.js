@@ -1126,7 +1126,7 @@ export function initExport(deps) {
     ctx.textBaseline = 'alphabetic';
   }
 
-  function computeLayout({ W, H, run, extent, items, includeStrikes, includeRadar, includeSeverity = false, hazards4 = false, sevLevels = [], withKey, withBbox, withGraticule, radarTime, strikeCount, obsStamp, ncWhat = null, ncNote = '', ncRows = 0 }) {
+  function computeLayout({ W, H, run, extent, items, includeStrikes, includeRadar, includeSeverity = false, hazards4 = false, sevLevels = [], withKey, withBbox, withGraticule, radarTime, strikeCount, obsStamp, ncWhat = null, ncNote = '', ncRows = 0, ncValid = '' }) {
     const u = Math.min(W, H) / 1080;
     const F = (sz, wt = 700) => `${wt} ${Math.max(10, Math.round(sz * u))}px Inter, system-ui, sans-serif`;
     const isStory = W < H;
@@ -1163,13 +1163,13 @@ export function initExport(deps) {
       ? 'MANUAL HOURCAST HOCO'
       : (X.runLabel ? X.runLabel(run) : (X.TYPE_LABEL?.[run.type] || 'HOCO'));
     const dayPrefix = run.type === 'nowcast'
-      ? `Nowcast (${run.frameDurMin || 60}m frame)`
+      ? 'Nowcast'
       : run.type === 'timing'
       ? (run.ownerId ? 'Manual Hourcast HOCO' : `Day ${X.S.day} Hourcast`)
       : X.S.custom
         ? typeTag
         : `Day ${X.S.day}`;
-    const validStr = (run.type === 'timing' || run.type === 'nowcast') && run.windowValidity
+    const validStr = ncValid ? ncValid : (run.type === 'timing' || run.type === 'nowcast') && run.windowValidity
       ? `${dayPrefix}  Valid: ${run.windowValidity}`
       : `${dayPrefix}  Valid: ${st && en ? `${fmtUtc(st)} – ${fmtUtc(en)}` : '–'}`;
     const initStr = `${manualRun ? 'Issued' : 'Init'}: ${cr ? fmtUtc(cr) : '–'}  ${typeTag}${X.S.archive && run.type !== 'nowcast' ? '  ARCHIVE' : ''}`;
@@ -1179,9 +1179,8 @@ export function initExport(deps) {
       .join('  ·  ');
 
     // Never mention external radar/strike data providers on exported media
-    const microParts = [manualRun ? `Top category: ${mCat ? mCat.title : '–'}${mSev ? ' · severe weather possible (black outline)' : ''}` : `Peak: ${peakParts}`];
+    const microParts = [manualRun ? `Top category: ${mCat ? mCat.title : '–'}${mSev ? ' · severe weather possible (black outline)' : ''}` : `Peak${ncWhat ? ' chance' : ''}: ${peakParts}`];
     if (run.type === 'nowcast' && run.src) microParts.push(`Base: ${run.src}`);
-    if (run.type === 'nowcast' && run.severe?.length) microParts.push(`Severe flags: ${run.severe.length}`);
     if (!spreadActive && includeSeverity && sevLevels.length) {
       const maxSev = Math.max(...sevLevels);
       const hzLabels = formatHazards([...new Set(items.flatMap((it) => runHazards(it.run)))], maxSev);
@@ -1925,7 +1924,7 @@ export function initExport(deps) {
     const { items, mergedGeo, spreadGeo, mergedSevGeo, sevGeos } = data;
     const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy, still ? [nowStep] : null) : null;
     let dens = null; if (N) { await loadNcIcons(); if (N.what !== 'chance') { onProgress?.({ phase: 'Working out the lightning density…', index: 0, total: win.frames.length, t: win.startMs }); dens = new Map((await nc.densities(ncFrames.map((f) => f.step), run.frameDurMin || 60)).map((d) => [d.step, d])); } N.kinds = [...new Set(ncFrames.flatMap((f) => f.marks.flatMap((m) => m.ks)))]; }
-    const ncArgs = N ? { ncWhat: N.what, ncRows: (both ? 2 : 1) + (N.radar || N.sim || N.real || (N.sev && N.kinds.length) ? 1 : 0), ncNote: N.radar ? 'Radar is a forecast' : '' } : {};
+    const ncArgs = N ? { ncWhat: N.what, ncRows: (both ? 2 : 1) + (N.radar || N.sim || N.real || (N.sev && N.kinds.length) ? 1 : 0), ncNote: N.radar ? 'Radar is a forecast' : '', ncValid: still ? '' : `Nowcast  ${fmtUtc(new Date(runMs))} to ${fmtUtcHm(new Date(runMs + 10800000))}, windows of ${run.frameDurMin || 60} minutes` } : {};
     const hazards4 = !win.isNowcast && wantHazards4 && sevGeos.length > 0;
     const panelSevGeos = hazards4 ? HAZARD_PANELS.map((p) => mergeHazardSevGeos(sevGeos, p.key)) : null;
     const sevLevels = includeSeverity

@@ -1390,7 +1390,7 @@ body.nowcast-on #ncBar{display:flex;align-items:center;gap:10px;flex:1 1 100%;mi
 body.nowcast-on:not(.nowcast-hist-open) #dateBtn{display:none}body.nowcast-on.nowcast-hist-open #dock .nowrow{display:flex;order:1;flex:1 1 300px;border:0;padding:0 0 0 2px}body.nowcast-on.nowcast-hist-open #dateBtn{order:2;flex:none;height:36px}
 #ncPop{width:300px}#ncPop .kicker{padding:6px 8px 2px}#ncPop button.item{height:auto;min-height:40px;padding:6px 12px}#ncPop button.item span{display:block}#ncPop button.item b{display:block;font-size:13.5px}#ncPop button.item small{display:block;font-size:12px;font-weight:500;color:var(--muted)}.ncp-speed{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;font-size:13.5px;font-weight:600}.ncp-key:empty{display:none}.ncp-key{padding:6px 12px;border-top:1px solid var(--border);margin-top:4px}
 /* the card opens small: chance, colours, that is all */
-body.nowcast-on .summary:not(.open) .viewbar{display:none}body.nowcast-on .summary.nc-arch #sumKicker{color:#4a1fa8}[data-theme="dark"] body.nowcast-on .summary.nc-arch #sumKicker{color:#d9c9ff}body.nowcast-on .summary:not(.open){width:250px}
+body.nowcast-on .summary:not(.open) .viewbar{display:none}body.nowcast-on .summary.nc-arch #sumKicker{color:#4a1fa8}[data-theme="dark"] body.nowcast-on .summary.nc-arch #sumKicker{color:#d9c9ff}body.nowcast-on .summary:not(.open){width:264px}body.nowcast-on .sum-txt .kicker{letter-spacing:.04em}
 #ncKey{display:none}body.nc-light #ncKey:not([hidden]){display:block;font-size:11.5px;line-height:1.35}#ncKey b{font-size:11.5px}#ncKey .tag-key{justify-content:space-between;gap:2px;font-size:10.5px}#ncKey .tag-key i{margin-left:0;width:9px}#ncKey small{display:block;color:var(--muted);margin-top:3px;font-size:11.5px}
 /* only the map */
 #cleanBtn .i-min{display:none}#cleanBtn[aria-pressed=true] .i-max{display:none}#cleanBtn[aria-pressed=true] .i-min{display:block}#moreCtrl{display:none}body.embed #cleanBtn,body.lite #cleanBtn,body.nc-ens #cleanBtn{display:none}
@@ -1412,3 +1412,4 @@ body:not(.ens-small) .ens-grid{gap:8px}.ens-stamp{transition:outline-color .12s}
 }
 @media (max-width:640px){.ncb-set{gap:4px!important}.ncb-set .now-kind{order:0}.ncb-set .now-kind button{padding:0 9px!important;font-size:12px!important}.ncb-set .now-dur{flex:0 1 72px;min-width:0;font-size:12px!important}#ncReal{padding:0 7px!important;font-size:12px!important}.ncb-set .btn.sm:has(.ncb-ic),.ncb-set .btn.icon.sm{width:36px!important;flex:none}}
 @media (max-width:359px){#ncReal{display:none!important}}
+@media (max-width:640px){.summary:not(.open) #ncKey small{display:none}}
