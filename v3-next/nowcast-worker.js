@@ -1,12 +1,12 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=85';
+import * as N from './nowcast-core.js?v=86';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=85';
-import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=85';
-import * as SH from './nowcast-showers.js?v=85';
-import * as CL from './nowcast-clouds.js?v=85';
-import { zaps, room, bend } from './radar-nowcast.js?v=17';
-import * as CF from './nowcast-field.js?v=85';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=86';
+import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=86';
+import * as SH from './nowcast-showers.js?v=86';
+import * as CL from './nowcast-clouds.js?v=86';
+import { zaps, room, bend } from './radar-nowcast.js?v=18';
+import * as CF from './nowcast-field.js?v=86';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
