@@ -2039,7 +2039,7 @@ export function initExport(deps) {
             if (what === 'density') drawRiskOutlines(ctx, dens.get(nf.step).geo, proj.project, ox, oy, sevScale, isDark);
             if (N.sim && flow && lead > 0) ncSim(ctx, nc.strikesAt(flow.sim, Math.min(nc.last, lead)).features, proj.project, ox, oy, sevScale);
             if (frameStrikes?.length) drawAccumulatingStrikes(ctx, frameStrikes, frameEndMs, Math.max(180000, (nf.b - nf.a) / 5), proj.project, ox, oy, sevScale);
-            if (N.sev) ncMarks(ctx, nf.marks, proj.project, ox, oy, sevScale);
+            if (N.sev && !(win.fixed && t - win.startMs > 2700000)) ncMarks(ctx, nf.marks, proj.project, ox, oy, sevScale);
             if (both) ncPill(ctx, what === 'chance' ? 'Lightning chance' : 'Lightning density', ox + 12 * layout.u, oy + 12 * layout.u, layout.u, layout.F); ctx.restore();
           };
           if (!both) return panel(N.what, mx, my); ctx.fillStyle = '#0f172a'; ctx.fillRect(mx, my, mw, mh); panel('chance', mx, my); return side ? panel('density', mx + mw - frameW, my) : panel('density', mx, my + mh - frameH);
