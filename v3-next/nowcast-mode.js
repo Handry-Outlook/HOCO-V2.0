@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=81';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=82';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -81,11 +81,12 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=81', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=82', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
       if (m.base) return;
+      if ('ens' in m) { X.extras().onEns?.(m.ens); return; }   // the 19 other versions, asked for by the ensemble view
       if ('prog' in m) { if (st.drawn !== st.id) prep(m.prog, stepText(Math.max(st.prog || 0, m.prog))); return; }
       if (m.ready) return commit();
       if (m.step) { if (!st.r) status(m.step); return; }
@@ -118,7 +119,7 @@ export function createNowcast(X) {
       fine: false, severe: true,
       base: st.base || resolved?.hcBase || null,
       dayFallback: resolved?.dayFallback || null,
-      run: st.run, bold: st.bold,
+      run: st.run,
     });
   }
   function status(text, bad) { $('timingStatus').textContent = text || ''; $('nowPeriods').classList.toggle('loading', !!text && !bad); X.measureDock(); }
@@ -341,7 +342,7 @@ export function createNowcast(X) {
     $('summary').classList.remove('hidden');
     $('summary').classList.add('has-timed-map');
     X.renderSummaryPeak(g);
-    $('sumKicker').textContent = (st.bold ? '' : 'Cautious ') + (r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`);
+    $('sumKicker').textContent = (r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`);
     $('sumTitle').textContent = `Lightning in the next ${DUR_LABEL[st.dur]}, ${S.region}`;
     $('sumValid').textContent = `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)} ${tzName(a)}`;
     $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`;
@@ -381,7 +382,7 @@ export function createNowcast(X) {
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
     { const W1 = (r.watch || []).filter(a => a.tier !== 2), W2 = (r.watch || []).filter(a => a.tier === 2), near = (q) => [...new Set(q.slice(0, 3).map(a => X.nearestPlace(a.la, a.lo)))].map(esc).join(', ');
       const GR = r.growing || []; if (GR.length) L.push(`<b>Growing showers:</b> ${GR.length === 1 ? 'one shower' : GR.length + ' showers'} without lightning ${GR.length === 1 ? 'looks' : 'look'} able to become ${GR.length === 1 ? 'a storm' : 'storms'}, near ${near(GR)}. About 6 in 10 like this get lightning within 3 hours.`);
-      const BC = r.building || []; if (BC.length) L.push(`<b>Building clouds:</b> satellite shows ${BC.length === 1 ? 'a cloud' : BC.length + ' clouds'} growing fast near ${near(BC)}, with little on radar yet. More than 1 in 3 like this get lightning within 3 hours, ${st.bold ? `so the map is raised along ${BC.length === 1 ? 'its path' : 'their paths'}` : 'so it is worth watching'}.`);
+      const BC = r.building || []; if (BC.length) L.push(`<b>Building clouds:</b> satellite shows ${BC.length === 1 ? 'a cloud' : BC.length + ' clouds'} growing fast near ${near(BC)}, with little on radar yet. More than 1 in 3 like this get lightning within 3 hours, so the map is raised along ${BC.length === 1 ? 'its path' : 'their paths'}.`);
       if (r.agree?.length) L.push(`<b>Several signs agree</b> near ${near(r.agree.map(q => ({ la: q[0], lo: q[1] })))}: a growing shower, cloud building close by and Hourcast. On past days nearly half of places like this had lightning in the second hour, and as many in the third, so the chance is raised a little there.`);
       if (W1.length) L.push(`<b>Storms may start:</b> no storm on radar yet near ${near(W1)}, but the signs line up: unstable air, cloud building and Hourcast in favour${W1.some(a => a.near) ? ', with storms already in the wider area' : ''}. On past days about 6 in 10 of these areas got lightning within 3 hours.`); }
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
@@ -495,12 +496,11 @@ export function createNowcast(X) {
   // Severe markers: display ALL co-occurring hazard symbols inside each marker, avoid global `.spin` animation collision,
   // open popups directly (instead of Marker.setPopup) so e.stopPropagation() prevents Mapbox double-popups without breaking clicks,
   // and make LHS hazard chips clickable buttons that pan to and open the hazard details.
-  try { st.bold = localStorage.getItem('hocoNowcastBold') !== '0'; } catch { st.bold = true; }   // the bolder version is the usual one; the switch turns it off
   // Why the chance is raised at a place, for the card you get by pointing at the map: clouds and showers with no lightning yet whose path passes within 30 km, and lively fields of cumulus.
   // There are no symbols for these any more: they raise the map itself.
   function why(la, lo) {
     const r = st.r, out = []; if (!r) return ''; const kx = 111.2 * Math.cos(la * Math.PI / 180), u0 = st.step / 12, u1 = u0 + Math.min(1, st.dur / 60), far = (g) => { let d = 999; for (let u = u0; u <= u1 + .01; u += .25) d = Math.min(d, Math.hypot((la - g.la) * 111.2 + (g.vy || 0) * u, (lo - g.lo) * kx - (g.vx || 0) * u)); return d; }, first = (L, km) => (L || []).map(g => [far(g), g]).filter(q => q[0] < km).sort((a, b) => a[0] - b[0])[0]?.[1];
-    const g = first(r.growing, 30), c = st.bold ? first(r.building, 30) : null, cu = (() => { const F = r.alive; if (!F || !r.box) return 0; const [W, no, E, so] = r.box, my = (a) => Math.asinh(Math.tan(a * Math.PI / 180)), x = Math.floor((lo - W) / (E - W) * F.nc), y = Math.floor((my(no) - my(la)) / (my(no) - my(so)) * F.nr), i = Math.min(1, Math.floor(u0)), t = Math.min(1, u0 - i), k = y * F.nc + x; return x < 0 || y < 0 || x >= F.nc || y >= F.nr ? 0 : F.p[i][k] * (1 - t) + F.p[i + 1][k] * t; })(), air = (q) => q.li !== null && q.li <= -2 ? `, in ${q.li <= -5 ? 'very ' : ''}unstable air` : '';
+    const g = first(r.growing, 30), c = first(r.building, 30), cu = (() => { const F = r.alive; if (!F || !r.box) return 0; const [W, no, E, so] = r.box, my = (a) => Math.asinh(Math.tan(a * Math.PI / 180)), x = Math.floor((lo - W) / (E - W) * F.nc), y = Math.floor((my(no) - my(la)) / (my(no) - my(so)) * F.nr), i = Math.min(1, Math.floor(u0)), t = Math.min(1, u0 - i), k = y * F.nc + x; return x < 0 || y < 0 || x >= F.nc || y >= F.nr ? 0 : F.p[i][k] * (1 - t) + F.p[i + 1][k] * t; })(), air = (q) => q.li !== null && q.li <= -2 ? `, in ${q.li <= -5 ? 'very ' : ''}unstable air` : '';
     if (g) out.push(`a shower growing on radar${g.z30 >= 12 && g.z - g.z30 >= 5 ? ` (${g.z30} to ${g.z} dBZ in 30 min)` : ''}${air(g)}`);
     if (c) out.push(`a cloud building on satellite${c.was - c.top >= 3 ? `, top cooled from ${c.was} to ${c.top}°C in 20 min` : `, top about ${c.top}°C`}${g ? '' : air(c)}`);
     if (!g && !c && cu >= 12) out.push('a lively field of cumulus on satellite');
@@ -697,7 +697,8 @@ export function createNowcast(X) {
     restyle() { if (S.nowcast) extrasDraw(); },
     recolour() { if (st.r) shape(); },
     extras() { last = null; lastPlaying = false; if (st.r) obs(); },
-    set(k, on) { st[k] = on; if (k === 'bold') { try { localStorage.setItem('hocoNowcastBold', on ? '1' : '0'); } catch {} return load(); } extrasDraw(); },
+    set(k, on) { st[k] = on; extrasDraw(); },
+    askEns() { if (st.r && worker) worker.postMessage({ ens: true, id: st.drawn, slot: 'a', n: 19 }); },
     get: (k) => st[k],
     follow(n) { if (!st.r || st.loading || st.play) return; n = Math.max(0, Math.min(maxStep(), n)); if (n !== st.step) { st.step = n; dock(); draw(true); } },   // split view: the risk areas go along with the radar time
     why,

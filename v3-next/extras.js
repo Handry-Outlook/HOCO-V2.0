@@ -2,11 +2,12 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=14';
+import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=15';
+import { createEnsemble } from './nowcast-ensemble.js?v=1';
 import { createSplit } from './nowcast-split.js?v=9';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
-let X, Exp = null, Split = null;
+let X, Exp = null, Split = null, Ens = null;
 const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, '0');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -84,7 +85,7 @@ async function loadTile(frameMs, z, x, y) {
 const lon2x = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
 // ---- Radar Nowcast: with the switch on, the radar bar covers the newest radar picture and the hour after it
-const flowNow = () => X.S.nowcast && O.radar && O.fc ? X.nowcast?.flow?.() || null : null;
+const mainFlow = () => X.S.nowcast && O.radar && O.fc ? X.nowcast?.flow?.() || null : null, flowNow = () => { const f = mainFlow(); return f && Ens?.active() ? Ens.pick(f) : f; };   // the version picked in the ensemble view, else the main one
 function forecastAt(t) { const flow = flowNow(); if (!flow) return null; const base = flow.t * 1000, lead = Math.round((t - base) / 60000); return lead > 0 && lead <= FC_LAST ? { flow, base, lead } : null; }
 const radarCanvas = document.createElement('canvas');
 const MAIN_RADAR = { canvas: radarCanvas, key: '', tok: 0, id: 'radar' };
@@ -179,7 +180,7 @@ export async function paintRadar(map, st, t, playing, info) {
   const Wd = Math.round(W * dpr), Hd = Math.round(H * dpr);
   const [nw, se] = corners(map, W, H);
   // native data zoom: one level sharper than the screen needs, capped at the provider's z7
-  const fc = st === MAIN_RADAR ? forecastAt(t) : null, win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5, fc ? 2 : 1), frame = frameOf(t), key = `${fc ? 'fc' + fc.flow.t + '|' : ''}${paletteRev}|${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
+  const fc = st === MAIN_RADAR ? forecastAt(t) : null, win = radarTileWindow(nw, se, map.getZoom() + Math.log2(dpr) + 0.5, fc ? 2 : 1), frame = frameOf(t), key = `${fc ? 'fc' + fc.flow.t + '#' + (fc.flow.id || 0) + '|' : ''}${paletteRev}|${frame}|${win.z}|${Wd}x${Hd}|${nw.lng.toFixed(4)},${nw.lat.toFixed(4)},${se.lng.toFixed(4)},${se.lat.toFixed(4)}`;
   if (key === st.key) return;
   const tok = ++st.tok; info?.('Loading radar…');
   const got = await renderRadarCanvas(st.canvas, nw, se, Wd, Hd, t, win.z, () => tok === st.tok, win, fc);
@@ -365,7 +366,7 @@ function buildObsBar() {
         <div class="obs-track"><input type="range" id="obsSlider" min="0" max="0" value="0" step="1"><span class="obs-future" id="obsFuture"><em>not happened yet</em></span></div>
         <div class="obs-ticks" id="obsTicks"></div>
       </div>
-      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
+      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><button class="btn sm hidden" id="obsEns" aria-pressed="false" title="20 versions of the Radar Nowcast side by side">20 versions</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
     </div>
     <div class="obs-keys hidden" id="obsKeys"></div>`;
   $('obsKeyBtn').onclick = () => { O.keyOpen = !O.keyOpen; $('obsKeys').classList.toggle('hidden', !O.keyOpen); $('obsKeyBtn').setAttribute('aria-expanded', O.keyOpen); X.measureDock(); };
@@ -396,6 +397,7 @@ function syncObs(opts = {}) {
   const on = O.radar || O.strikes, bar = $('obsBar');
   document.body.classList.toggle('obs-on', on);
   if (Split?.active() && !flowNow() && !(X.S.nowcast && O.radar && O.fc)) Split.exit();
+  if (Ens?.active() && !(X.S.nowcast && O.radar && O.fc)) Ens.exit();
   if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); satSync(); X.measureDock(); return Promise.resolve(); }
   bar.classList.remove('hidden'); renderObsKeys();
   const flow = flowNow(), r = flow ? { s: flow.t * 1000, e: (flow.t + FC_LAST * 60) * 1000, now: (flow.t + FC_LAST * 60) * 1000 } : obsRange(O.run), at0 = flow && X.startOf(O.run)?.getTime();
@@ -406,7 +408,7 @@ function syncObs(opts = {}) {
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
   const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || !!X.S.nowcast || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
-  const fb = $('obsFc'), hadFc = O.fcBase; if (fb) { fb.classList.toggle('hidden', !(X.S.nowcast && O.radar)); $('obsSplit').classList.toggle('hidden', !(X.S.nowcast && O.radar)); fb.setAttribute('aria-pressed', !!O.fc); $('obsMode').classList.toggle('hidden', !!X.S.nowcast); }
+  const fb = $('obsFc'), hadFc = O.fcBase; if (fb) { fb.classList.toggle('hidden', !(X.S.nowcast && O.radar)); for (const i of ['obsSplit', 'obsEns']) $(i).classList.toggle('hidden', !(X.S.nowcast && O.radar)); fb.setAttribute('aria-pressed', !!O.fc); $('obsMode').classList.toggle('hidden', !!X.S.nowcast); }
   O.fcBase = flow ? flow.t * 1000 : null; if (hadFc !== O.fcBase) renderObsKeys();
   const obsNowBtn = $('obsNow');
   if (obsNowBtn) {
@@ -478,7 +480,7 @@ async function setTime(ms, force, opts = {}) {
     drawStrikes();
   }
   followHoco(); if (!opts.playing && !O.playing) satSync();
-  if (O.radar) await Promise.all([drawRadar(!!opts.playing), Split?.sync(!!opts.playing || O.playing)]);
+  if (O.radar) await Promise.all([drawRadar(!!opts.playing), Split?.sync(!!opts.playing || O.playing), Ens?.sync(!!opts.playing || O.playing)]);
 }
 // In 'last24' the map shows the newest forecast that had been issued by the time on the slider.
 let hocoTok = 0;
@@ -582,8 +584,7 @@ function renderLayersPop() {
       <label><span>Forecast opacity</span><input type="range" id="lyOp" aria-label="Forecast opacity" min="0.4" max="1.4" step="0.05" value="${op}" style="--pct:${(op - 0.4) * 100}%"><output id="lyOpOut">${Math.round(op * 70)}%</output></label>
       <label><span>Radar strength</span><input type="range" id="lyROp" aria-label="Radar strength" min="0.3" max="1" step="0.05" value="${rop}" style="--pct:${(rop - 0.3) / 0.7 * 100}%"><output id="lyROut">${Math.round(rop * 100)}%</output></label>
     </div>
-    ${X.S.nowcast ? `<label class="item layer"><span><b>Bolder Nowcast</b><small>Raises the chance where clouds and showers are building, shares the risk with neighbouring areas and stays closer to Hourcast. Catches more storms, with more false alarms</small></span><input type="checkbox" class="switch" id="lyNowBold" ${X.nowcast.get('bold') ? 'checked' : ''}></label>
-    <label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
+    ${X.S.nowcast ? `<label class="item layer"><span><b>Severe flags</b><small>Storms that may bring hail, flooding or gusts</small></span><input type="checkbox" class="switch" id="lyNowSev" ${X.nowcast.get('severe') ? 'checked' : ''}></label>
     <label class="item layer"><span><b>Satellite flashes</b><small>Lightning seen from space, last 15 minutes. © EUMETSAT</small></span><input type="checkbox" class="switch" id="lyNowFlash" ${X.nowcast.get('flash') ? 'checked' : ''}></label>` : `<label class="item layer"><span><b>Model spread</b><small id="lySpreadNote"></small></span><input type="checkbox" class="switch" id="lySpread" aria-describedby="lySpreadNote"></label>
     <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small id="lySevNote"></small></span><input type="checkbox" class="switch" id="lySeverity" aria-describedby="lySevNote"></label>`}
     <div class="item layer" style="cursor:default"><span><b>Soundings</b><small>Right-click anywhere on the map (long-press on a phone) for the sounding at that spot</small></span></div>
@@ -594,7 +595,7 @@ function renderLayersPop() {
     <span class="kicker" style="padding:10px 6px 6px;display:block">Map style</span>
     <div class="stylegrid">${STYLES.map(([k, l, d]) => `<button class="stylebtn" data-style="${k}" aria-pressed="${cur === k}" title="${d}"><i>${styleThumb(k)}</i><span>${l}</span></button>`).join('')}</div>`;
   pop.querySelectorAll('[data-layer]').forEach(i => i.onchange = () => setLayer(i.dataset.layer, i.checked));
-  for (const [id, k] of [['lyNowBold', 'bold'], ['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
+  for (const [id, k] of [['lyNowSev', 'severe'], ['lyNowFlash', 'flash']]) if ($(id)) $(id).onchange = (e) => { X.nowcast.set(k, e.target.checked); if (k === 'flash') renderObsKeys(); };
   wireSat();
   if ($('lySpread')) $('lySpread').onchange = (e) => X.setSpread(e.target.checked);
   if ($('lySeverity')) $('lySeverity').onchange = (e) => X.setSeverity?.(e.target.checked);
@@ -1035,8 +1036,10 @@ export function initExtras(ctx) {
   $('obsNow').onclick = () => { stop(); if (O.tNow != null) setTime(O.tNow, true); else { O.strikeData = null; syncObs(); } };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   Split = createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, loadStrikes, strikeFeatures, strikeLayer, flowNow, hm, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
-  $('obsSplit').onclick = () => { stop(); if (Split.active()) return Split.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
-  $('obsFc').onclick = () => { if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
+  Ens = createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawSim(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
+  $('obsEns').onclick = () => { stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The 20 versions appear once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
+  $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
+  $('obsFc').onclick = () => { if (Ens.active()) return Ens.exit(); if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
   watchLive();
   X.map.on('moveend', () => { if (O.radar) drawRadar(); });
@@ -1100,9 +1103,10 @@ export function onShownOutlook(run) {
 }
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again
+export const onEns = (e) => Ens?.got(e);
 export const onProjection = () => { MAIN_RADAR.key = ''; Split?.projection(); if (O.radar) drawRadar(); }, onGeo = () => Split?.geo(), onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
 export function onStyle() {
-  Split?.restyle();
+  Split?.restyle(); Ens?.style();
   O.frameKey = ''; MAIN_RADAR.key = ''; lineSaved = null;
   if (!O.forecast) setLayer('forecast', false);
   if (O.strikes && (O.strikeData || O.fcBase)) drawStrikes();

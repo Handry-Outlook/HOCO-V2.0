@@ -4,7 +4,7 @@
 // Learned from 217,000 cases on 64 days away from storms already running; "held" never saw the 7 demo storm days and is used when they are replayed. By day only, when the pictures are there.
 // Checked on 78 past starts it had not seen, in places where the map had less than 15% and no storm was near (so: new storms): it ranks them better than the boost along single clouds' paths did,
 // in all three hours, with less error, so where this reading exists it is used instead of that boost, not on top of it.
-import * as N from './nowcast-core.js?v=81';
+import * as N from './nowcast-core.js?v=82';
 export const SIGNS = ['h', 'vMean', 'vLump', 'vLumpMax', 'vMax', 'vMean50', 'vLump50', 'dLump', 'dMean', 'ice', 'bright', 'lumpUp50', 'liMean', 'liMin', 'liOld', 'liMiss', 'hc', 'hcMax40', 'hc3', 'nGrow', 'c20Max', 'topMax', 'irMean', 'irSd', 'irUp', 'irHigh', 'rad', 'radWet', 'radUp', 'act50', 'act150', 'dist', 'hour', 'hill', 'coast', 'lumpXun', 'brightXun', 'g40', 'g80', 'g150', 'gNear', 'gUp', 'gZ', 'cells80', 'gLive', 'gHc'];
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, lg = (p) => { p = clip(p, 1e-4, .995); return Math.log(p / (1 - p)); };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f(r * G.NC + c); s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return b <= a || y <= x ? 0 : s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]; }; };
@@ -33,6 +33,8 @@ export function field(G, ctx, J, set) { if (!J || !ctx.day || !ctx.top || !ctx.z
 // forecast from the storms themselves is better. The normal map moves a third of the way; the bolder one half the way and up by 0.6 to 0.8, less and less above 25%.
 export const UP = [0.6, 0.8, 0.7];
 export function mix(G, p, F, s, lit, bold, alt = p) { if (!p || !F) return alt; const i = Math.min(1, Math.floor(s / 60)), t = Math.min(1, s / 60 - i), a = F[i], b = F[i + 1], w = bold ? .5 : .35, up = bold ? UP[i] * (1 - t) + UP[i + 1] * t : 0; return Float32Array.from(p, (x, k) => { const v = Math.min(a.w[k], b.w[k]) * (1 - (lit ? lit[k] : 0)); if (!(v > 0)) return alt[k]; const l = lg(x), u = bold ? clip((.6 - x) / .35, 0, 1) : 1, f = a.z[k] * (1 - t) + b.z[k] * t, n = l + u * (w * (f - l) + up + (bold ? .35 * clip((sg(f) - .1) / .15, 0, 1) : 0)); return sg(v * n + (1 - v) * lg(alt[k])); }); }
+// between two maps, in odds: w = 0 gives a, 1 gives b
+export const between = (a, b, w) => !a || !b ? a || b : Float32Array.from(a, (x, k) => sg((1 - w) * lg(x) + w * lg(b[k])));
 // The last step for every hourly map: smoothed over about 12 km (in odds), because the pieces above leave ragged edges, notches and holes. On the 7 storm days kept out (24 starts) the smooth map picked
 // the right places slightly more often in all three hours. (0.2% is the floor for the smoothing and is taken off again.) In the first hour it is then too careful where storms look likely (37, 52 and 70% shown, 47, 63 and 85% seen), so those are raised.
 export function finish(G, p, s) { if (!p) return p; const q = G.blur(Float32Array.from(p, x => lg(Math.max(.002, x)) + 6.3), 12), add = .4 * clip(1 - s / 60, 0, 1) + .1; return Float32Array.from(q, v => { const x = Math.max(0, sg(v - 6.3) - .002) * 1.002; return x < .25 ? x : sg(v - 6.3 + add * clip((x - .25) / .15, 0, 1)); }); }
