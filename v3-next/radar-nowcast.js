@@ -17,8 +17,8 @@ const at = (f, nc, nr, x, y) => { x = clip(x, 0, nc - 1.001); y = clip(y, 0, nr 
 const CORE = .3, AGE = (lead) => lead <= 60 ? .4 * lead / 60 : lead <= 120 ? .4 + .32 * (lead - 60) / 60 : .72 + .28 * Math.min(1, (lead - 120) / 60);
 export const MIX = .5 / CORE;   // share of the surroundings in a pixel, per unit of b
 export const wane = (v, b) => b > 0 && v > 117.5 ? v - Math.min(.6, b) * (v - 117.5) : v;   // v in the tiles' own units (117.5 = 35 dBZ)
-// Is this picture just one of the 20 versions? It is their middle: the others move, fade and start storms around it. 28 starts on the 7 storm days kept out, against the real radar after 1, 1.5, 2 and 3 hours:
-//   strong rain (40 dBZ) within about 20 km (fractions skill)   this picture .70 .52 .37 .20   any other version .55 .37 .23 .10   average of 20 .19 .03 .00 .00 (strong rain is averaged away)
+// Is this picture just one of the 20 versions? It is their middle: the others move, fade and start storms around it. 21 starts on the 7 storm days kept out, against the real radar after 1, 1.5, 2 and 3 hours:
+//   strong rain (40 dBZ) within about 20 km (fractions skill)   this picture .70 .52 .37 .20   any other version .55 .37 .23 .10   average of 20 below .2, later 0 (strong rain is averaged away)
 //   average given back its strengths .56 .44 .32 .12, large scale from the 20 and detail from here .65 .52 .41 .22, the same sharpness
 // What helped most was simpler: it had lost too much strength (40 dBZ area .79 .65 .49 .32 of the real one). KEEP: dBZ given back after the first hour, less in big systems that are fading (Handry wants to see those fade).
 const KEEP = (lead) => lead <= 60 ? 0 : lead <= 90 ? 2.5 * (lead - 60) / 30 : lead <= 120 ? 2.5 + .5 * (lead - 90) / 30 : 3 + 2 * (lead - 120) / 60;
