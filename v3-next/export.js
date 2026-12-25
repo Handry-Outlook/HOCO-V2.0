@@ -3,7 +3,7 @@
 // timestamp confirmation, accumulating decaying lightning GIF/Video export, and multi-region KML.
 import { createGifEncoder } from './gif-encoder.js?v=2';
 import { mp4Writer } from './export-video.js?v=1';
-import { nowcastKml } from './export-kml.js?v=1';
+import { nowcastKml } from './export-kml.js?v=2';
 import { renderPoster, POSTER_SCALE } from './forecaster-poster.js?v=13';
 import {
   drawSeverityOnCanvas,
@@ -634,7 +634,7 @@ export function initExport(deps) {
       }
 
       await mapSettled(m);
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 1000); });   // a hidden tab draws no frames: never wait for one forever
       await Promise.race([new Promise((r) => { m.once('render', r); m.triggerRepaint(); }), new Promise((r) => setTimeout(r, 350))]);
 
       const nw = m.unproject([0, 0]);
@@ -2231,7 +2231,7 @@ export function initExport(deps) {
         const lead = Math.round((t / 1000 - flow.t) / 60), src = document.createElement('canvas'), flat = document.createElement('canvas'); src.width = W; src.height = H; flat.width = W; flat.height = HF;
         await renderRadarCanvas(src, nw, se, W, H, lead > 0 ? t : flow.t * 1000, zoom, null, null, lead > 0 ? { flow, base: flow.t * 1000, lead: Math.min(nc.last, lead) } : null); stop();
         // map programs lay a picture out evenly in degrees, so every row is moved to its own latitude
-        const g = flat.getContext('2d'), y0 = lat2norm(nw.lat), ky = H / (lat2norm(se.lat) - y0); g.imageSmoothingEnabled = false; for (let y = 0; y < HF; y++) { const s = Math.floor((lat2norm(box[1] - (y + .5) / HF * (box[1] - box[3])) - y0) * ky); g.drawImage(src, 0, Math.max(0, Math.min(H - 1, s)), W, 1, 0, y, W, 1); }
+        const g = flat.getContext('2d'), y0 = lat2norm(nw.lat), ky = H / (lat2norm(se.lat) - y0), from = src.getContext('2d').getImageData(0, 0, W, H).data, to = g.createImageData(W, HF); for (let y = 0; y < HF; y++) { const s = Math.max(0, Math.min(H - 1, Math.floor((lat2norm(box[1] - (y + .5) / HF * (box[1] - box[3])) - y0) * ky))) * W * 4; to.data.set(from.subarray(s, s + W * 4), y * W * 4); } g.putImageData(to, 0, 0);
         radar.push({ name: `radar-${String(i).padStart(2, '0')}.png`, ms: t, box: box.map((v) => +v.toFixed(5)), blob: await new Promise((ok, no) => flat.toBlob((q) => q ? ok(q) : no(new Error('PNG encode failed')), 'image/png')) }); src.width = flat.width = 1;
         onProgress?.({ phase: 'Drawing the radar…', index: i + 1, total: times.length }); await new Promise((r) => setTimeout(r, 0));
       } }
