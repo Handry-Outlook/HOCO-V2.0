@@ -3,7 +3,7 @@
 import { initExport } from './export.js?v=36';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=19';
-import { createEnsemble } from './nowcast-ensemble.js?v=24';
+import { createEnsemble } from './nowcast-ensemble.js?v=25';
 import { createSplit } from './nowcast-split.js?v=23';
 import { createBar } from './nowcast-bar.js?v=4';
 let Bar = null;
