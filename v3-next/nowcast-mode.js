@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=86';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=87';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=86', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=87', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -630,6 +630,7 @@ export function createNowcast(X) {
   $('nowEarlier').onclick = () => nudge(-1);
   $('nowLater').onclick = () => nudge(1);
   $('nowLive').onclick = () => { if (!st.live) live(); };
+  $('nowKind') && ($('nowKind').onclick = (e) => { const k = e.target.closest('button')?.dataset.kind; if (!k) return; if (k === 'amount' && !st.r?.flow) return X.toast?.('The lightning amount appears once the Nowcast has loaded.'); X.extras()?.onKind?.(k); });
   $('nowDur') && ($('nowDur').onchange = (e) => setDuration(+e.target.value));
   $('nowSpeed') && ($('nowSpeed').onclick = cycleSpeed);
   $('nowHistBtn') && ($('nowHistBtn').onclick = () => { st.histOpen = !st.histOpen; syncHistToggle(); X.measureDock(); });

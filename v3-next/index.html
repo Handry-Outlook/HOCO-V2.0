@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=69">
+<link rel="stylesheet" href="styles.css?v=70">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -132,6 +132,7 @@
     <button class="btn icon sm" id="nowNext" aria-label="5 minutes later" title="Later (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <input type="range" id="nowSlider" aria-label="Forecast time" min="0" max="24" step="1" value="0">
     <button class="btn sm now-speed" id="nowSpeed" type="button" title="Playback speed">1×</button>
+    <div class="ens-seg now-kind" id="nowKind" role="group" aria-label="What the map shows"><span>Lightning</span><button type="button" data-kind="chance" aria-pressed="true" title="Lightning chance: how likely lightning is within 20 km">Chance</button><button type="button" data-kind="amount" aria-pressed="false" title="Lightning amount: how many strikes to expect">Amount</button></div>
     <select id="nowDur" class="now-dur" aria-label="Forecast duration per frame" title="Forecast duration per frame">
       <option value="15">15 min</option>
       <option value="30">30 min</option>
@@ -224,7 +225,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=87";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=88";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -711,9 +712,10 @@ function showProbe(props, point, box = null) {   // box: where the map is that w
     if (parts.length) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span>${parts.map(([n, v]) => `<div><span>${n}</span><span class="bar"><i style="width:${Math.min(100, v)}%"></i></span><b>${v}%</b></div>`).join('')}</div>`;
   }
   if (!S.timing && !S.nowcast && S.role === 'developer' && !props.src && !geoHasSrc()) contrib = `<div class="contrib"><span class="kicker">Main contributors · developers only</span><small>This run has no model details saved. They are only in runs made from Tue 17 Nov, 16:05 onwards.</small></div>`;
+  const amt = S.nowcast && point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]), a = Extras?.amountAt?.(ll.lat, ll.lng); return a ? `<small><b>${a.n < .5 ? 'Hardly any' : a.n < 10 ? a.n.toFixed(1) : Math.round(a.n)}</b> strikes in 100 km² ${a.real ? 'observed' : 'expected'}</small>` : ''; })() : '';
   const why = S.nowcast && point && map.unproject ? (() => { const ll = map.unproject([point.x, point.y]); return nowcast.why(ll.lat, ll.lng); })() : '';
   probe.innerHTML = props.spread && spreadActive() ? spreadProbe(props.spread, near) :
-    `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${sevHtml}${pips}<small>Near ${near} · ${S.nowcast ? `${nowcast.durPhrase()}, ${$('nowPreview').textContent}` : S.timing ? 'selected window' : 'whole period'}</small>${why ? `<small>${why}</small>` : ''}${contrib}`;
+    `<div class="top"><span class="sw" style="background:${b ? b.fill : 'transparent'};border:1px solid var(--border)"></span><b>${risk < 1 ? '<1' : Math.round(risk)}%</b><small>chance of lightning<br>within 20 km · ${bandLabel(b)}</small></div>${amt}${sevHtml}${pips}<small>Near ${near} · ${S.nowcast ? `${nowcast.durPhrase()}, ${$('nowPreview').textContent}` : S.timing ? 'selected window' : 'whole period'}</small>${why ? `<small>${why}</small>` : ''}${contrib}`;
   probe.classList.remove('hidden');
   if (innerWidth > 640) { const w = probe.offsetWidth || 250, h = probe.offsetHeight || 160; let x = box.left + point.x + 18, y = box.top + point.y + 18; if (x + w > innerWidth - 10) x = box.left + point.x - w - 18; if (y + h > innerHeight - 10) y = box.top + point.y - h - 18; probe.style.left = Math.max(10, x) + 'px'; probe.style.top = Math.max(10, y) + 'px'; }
 }
@@ -1829,7 +1831,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=141').then((m) => {
+import('./extras.js?v=142').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     tiltable, probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
