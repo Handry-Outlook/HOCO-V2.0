@@ -1,9 +1,9 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=42';
+import { initExport } from './export.js?v=43';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
-import { mesh, sprout, meld, wane, tune, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=21';
-import { createEnsemble } from './nowcast-ensemble.js?v=31';
+import { mesh, sprout, meld, wane, tune, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=22';
+import { createEnsemble } from './nowcast-ensemble.js?v=32';
 import { createSplit } from './nowcast-split.js?v=26';
 import { createBar } from './nowcast-bar.js?v=5';
 let Bar = null;

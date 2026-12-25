@@ -5,9 +5,9 @@ import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-seve
 import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=88';
 import * as SH from './nowcast-showers.js?v=88';
 import * as CL from './nowcast-clouds.js?v=88';
-import { zaps, room, bend } from './radar-nowcast.js?v=21';
+import { zaps, room, bend } from './radar-nowcast.js?v=22';
 import * as TU from './nowcast-tune.js?v=2';
-import * as MV from './nowcast-main.js?v=90';
+import * as MV from './nowcast-main.js?v=91';
 import * as CF from './nowcast-field.js?v=88';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -168,7 +168,7 @@ const LE = N.SLOTS, set = (T, region) => { const g = region === 'England' && W.h
 const pick = (T, region) => { const k = set(T, region), q = W.radar; return [N.fillWeights(q.sets[k]), q.hour[k]]; };
 // The ensemble: 19 more versions of the Radar Nowcast, made when the page asks for them. Everything slow is shared; each version picks its own clouds and places for new storms, and is a bit faster or slower,
 // turned left or right, stronger or weaker, and its big systems fade sooner or later. How much: from the errors on past days (SPREAD).
-const ENS = {}, TONE = (s) => s <= 60 ? .9 - .4 * s / 60 : .5 - .2 * Math.min(1, (s - 60) / 60), SPREAD = { speed: .2, turn: 14, dz: 2.5, fade: .5, go: .7, late: 18, e: 3.5, lone: .6 };   // rain areas after 1 and 2 hours on past days: half of them more than 13 and 27% too fast or slow, 9 and 17 degrees off; their size off by a third and a half (about 2.5 dBZ an hour)
+const ENS = {}, TONE = (s) => s <= 60 ? .9 - .4 * s / 60 : .5 - .2 * Math.min(1, (s - 60) / 60), SPREAD = { speed: .2, turn: 14, dz: 2.5, fade: .5, go: 1, late: 22, e: 4.5, lone: .9 };   // rain areas after 1 and 2 hours on past days: half of them more than 13 and 27% too fast or slow, 9 and 17 degrees off; their size off by a third and a half (about 2.5 dBZ an hour)
 // Seven of them also go by rules from before today's changes (Handry, 25 December: a bit more difference, use the versions from before the improvements). Each of these was a little worse on past days on
 // average, but on a single day any of them can be the right one.
 const OLDER = { 3: ['storms may crowd', { crowd: 1 }], 5: ['new storms outside the risk areas too', { risk: 1 }], 8: ['no check of the sounding or the cloud shield', { air: 1 }], 11: ['big storms do not fade', { keep: 1 }], 14: ['rain turned to the right', { turn: 1 }], 16: ['unstable air alone is enough', { trigger: 1, risk: 1 }], 18: ['storms may crowd and do not fade', { crowd: 1, keep: 1 }] };
