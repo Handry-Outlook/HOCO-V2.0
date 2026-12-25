@@ -49,7 +49,8 @@ export function createBar({ X, O, ens, split, stop }) {
   let raf = 0; const sync = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
   const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
   function draw() {
-    if (!X.S.nowcast) return; const s = src(), t = $('ncTime'), r = X.nowcast?.state?.r, rd = radar(), pv = $('nowPreview')?.textContent || '', st = X.nowcast?.state, ei = ens().realInfo(), v = view();
+    if (!X.S.nowcast) return; if (radar() && O.t != null && X.nowcast?.state?.r) X.nowcast.follow(Math.max(0, Math.round((O.t - X.nowcast.state.r.T * 1000) / 300000)));   // one time for the radar and the risk areas
+    const s = src(), t = $('ncTime'), r = X.nowcast?.state?.r, rd = radar(), pv = $('nowPreview')?.textContent || '', st = X.nowcast?.state, ei = ens().realInfo(), v = view();
     put(t, 'max', s.max); put(t, 'value', s.value); t.disabled = s.disabled || !r; t.style.setProperty('--pct', s.max > 0 ? s.value / s.max * 100 + '%' : '0%'); $('ncPlay').disabled = !r || (!rd && $('nowPlay').disabled);
     const playing = rd ? !!O.playing : $('nowPlay').getAttribute('aria-pressed') === 'true'; if (bar.dataset.p !== String(playing)) { bar.dataset.p = playing; $('ncPlay').innerHTML = playing ? ICON.pause : ICON.play; $('ncPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
     const lead = rd ? Math.round((O.t - O.fcBase) / 60000) : st?.step * 5 || 0, hm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), when = rd ? hm(O.t) : pv.split('–')[0] || '–';

@@ -1413,3 +1413,4 @@ body:not(.ens-small) .ens-grid{gap:8px}.ens-stamp{transition:outline-color .12s}
 @media (max-width:640px){.ncb-set{gap:4px!important}.ncb-set .now-kind{order:0}.ncb-set .now-kind button{padding:0 9px!important;font-size:12px!important}.ncb-set .now-dur{flex:0 1 72px;min-width:0;font-size:12px!important}#ncReal{padding:0 7px!important;font-size:12px!important}.ncb-set .btn.sm:has(.ncb-ic),.ncb-set .btn.icon.sm{width:36px!important;flex:none}}
 @media (max-width:359px){#ncReal{display:none!important}}
 @media (max-width:640px){.summary:not(.open) #ncKey small{display:none}}
+@media (max-width:640px){#ncBar:not([data-v=one]):not([data-v=ens]) #ncViews{width:auto!important;padding:0 10px!important}#ncBar:not([data-v=one]):not([data-v=ens]) #ncViews .ncb-tx{display:inline}}
