@@ -3,8 +3,8 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=18';
-import { createEnsemble } from './nowcast-ensemble.js?v=10';
-import { createSplit } from './nowcast-split.js?v=9';
+import { createEnsemble } from './nowcast-ensemble.js?v=11';
+import { createSplit } from './nowcast-split.js?v=10';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null, Ens = null;
@@ -85,8 +85,9 @@ async function loadTile(frameMs, z, x, y) {
 const lon2x = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
 // ---- Radar Nowcast: with the switch on, the radar bar covers the newest radar picture and the hour after it
-const mainFlow = () => X.S.nowcast && O.radar && O.fc ? X.nowcast?.flow?.() || null : null, flowNow = () => { const f = mainFlow(); return f && Ens?.active() ? Ens.pick(f) : f; };   // the version picked in the ensemble view, else the main one
-function forecastAt(t) { const flow = flowNow(); if (!flow) return null; const base = flow.t * 1000, lead = Math.round((t - base) / 60000); return lead > 0 && lead <= FC_LAST ? { flow, base, lead } : null; }
+const mainFlow = () => X.S.nowcast && O.radar && O.fc ? X.nowcast?.flow?.() || null : null, flowNow = () => { const f = mainFlow(); return f && Ens?.any() ? Ens.pick(f) : f; };   // the version picked in the ensemble view, else the main one
+const past = (t) => t <= Date.now() - 4 * 60000;   // O.real: show what really happened in place of the forecast, where that is known
+function forecastAt(t) { const flow = flowNow(); if (!flow || (O.real && past(t))) return null; const base = flow.t * 1000, lead = Math.round((t - base) / 60000); return lead > 0 && lead <= FC_LAST ? { flow, base, lead } : null; }
 const radarCanvas = document.createElement('canvas');
 const MAIN_RADAR = { canvas: radarCanvas, key: '', tok: 0, id: 'radar' };
 let radarBusy = false, radarAgain = false, radarFast = false, radarWaiters = [];
@@ -297,9 +298,13 @@ export function strikeFeatures(list, t, s) {
     feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { c, t: p.t } }); }
   return { type: 'FeatureCollection', features: feats };
 }
+let realKey = null, realPool = [], strikePool = null;
+// the real strikes from 10 minutes before a Nowcast start to 3 hours after it (or now), loaded once per start
+function realOf(flow) { const a = flow.t * 1000 - 6e5, b = Math.min(flow.t * 1000 + 108e5, Math.floor(Date.now() / 3e5) * 3e5), k = a + '|' + b; if (strikePool?.k !== k) { strikePool = { k, p: loadStrikes(a, b) }; strikePool.p.catch(() => { strikePool = null; }); } return strikePool.p; }
 function drawStrikes() {
   const map = X.map; if (!O.strikes || O.t == null || (!O.strikeData && !O.fcBase)) return;
-  const g = O.fcBase ? { type: 'FeatureCollection', features: [] } : strikeGeo(); drawSim();   // real strikes never sit on a forecast picture
+  if (O.fcBase && O.real && past(O.t) && realKey !== O.fcBase) { const f = flowNow(); if (f) realOf(f).then(L => { realPool = L; realKey = f.t * 1000; if (O.real) drawStrikes(); }).catch(() => {}); }
+  const g = O.fcBase ? O.real && past(O.t) && realKey === O.fcBase ? strikeFeatures(realPool.filter(p => p.t >= O.t - 6e5 && p.t < O.t), O.t, O.t - 6e5) : { type: 'FeatureCollection', features: [] } : strikeGeo(); drawSim();   // real strikes never sit on a forecast picture
   if (map.getSource('strikes')) map.getSource('strikes').setData(g);
   else {
     map.addSource('strikes', { type: 'geojson', data: g });
@@ -368,7 +373,7 @@ function buildObsBar() {
         <div class="obs-track"><input type="range" id="obsSlider" min="0" max="0" value="0" step="1"><span class="obs-future" id="obsFuture"><em>not happened yet</em></span></div>
         <div class="obs-ticks" id="obsTicks"></div>
       </div>
-      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><button class="btn sm hidden" id="obsEns" aria-pressed="false" title="20 versions of the Radar Nowcast side by side">20 versions</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
+      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><button class="btn sm hidden" id="obsLight" aria-pressed="false" title="Lightning map: how much lightning to expect in each 15 minutes, the average of 20 versions of the Radar Nowcast">Lightning map</button><button class="btn sm hidden" id="obsEns" aria-pressed="false" title="20 versions of the Radar Nowcast side by side">20 versions</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
     </div>
     <div class="obs-keys hidden" id="obsKeys"></div>`;
   $('obsKeyBtn').onclick = () => { O.keyOpen = !O.keyOpen; $('obsKeys').classList.toggle('hidden', !O.keyOpen); $('obsKeyBtn').setAttribute('aria-expanded', O.keyOpen); X.measureDock(); };
@@ -376,20 +381,20 @@ function buildObsBar() {
 function renderObsHead() {
   const t = $('obsTitle'); if (!t || O.t == null) return;
   const name = O.radar ? 'Rain radar' : 'Lightning strikes';
-  const shortName = O.radar ? 'Radar' : 'Strikes';
-  const fc = O.radar ? forecastAt(O.t) : null; $('obsBar').classList.toggle('fc', !!fc); if (O.radar && flowNow()) t.innerHTML = fc ? `<span class="o-lg">Radar Nowcast · </span><span class="o-sh">Forecast · </span>${hm(O.t)} <span class="fc-tag">+${fc.lead < 60 ? fc.lead + ' min' : Math.floor(fc.lead / 60) + 'h' + (fc.lead % 60 ? ' ' + fc.lead % 60 : '')}</span>` : `<span class="o-lg">Newest radar · </span><span class="o-sh">Radar · </span>${hm(O.t)}`;
+  const shortName = O.radar ? 'Radar' : 'Strikes', real = O.real && O.radar && flowNow() && past(O.t);
+  const fc = O.radar ? forecastAt(O.t) : null; $('obsBar').classList.toggle('fc', !!fc); if (real) t.innerHTML = `Observed · ${hm(O.t)}`; else if (O.radar && flowNow()) t.innerHTML = fc ? `<span class="o-lg">Radar Nowcast · </span><span class="o-sh">Forecast · </span>${hm(O.t)} <span class="fc-tag">+${fc.lead < 60 ? fc.lead + ' min' : Math.floor(fc.lead / 60) + 'h' + (fc.lead % 60 ? ' ' + fc.lead % 60 : '')}</span>` : `<span class="o-lg">Newest radar · </span><span class="o-sh">Radar · </span>${hm(O.t)}`;
   else t.innerHTML = `<span class="o-lg">${name} · </span><span class="o-sh">${shortName} · </span>${hm(O.t)}`;
   const isLiveRun = O.tNow != null && !O.fcBase && Date.now() - O.tNow < 20 * 60000;
   const atNow = isLiveRun && O.t >= O.tNow;
   $('obsLive').classList.toggle('hidden', !atNow);
   const msg = $('obsInfo').dataset.msg;
-  $('obsInfo').textContent = msg || (fc ? `${fc.lead <= 20 ? 'Forecast, not observed' : fc.lead <= 40 ? 'Forecast: may be 10 km out' : fc.lead <= 60 ? 'Forecast: may be 20 km out' : fc.lead <= 120 ? 'Rough guide: may be 30 km out' : 'Rough guide: may be 40 km out'}${O.strikes && O.simCount ? ' · lightning simulated' : ''}` : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
+  $('obsInfo').textContent = msg || (real ? `What really happened${O.strikes ? ` · ${O.strikeCount ?? 0} strikes in 10 min` : ''}` : fc ? `${fc.lead <= 20 ? 'Forecast, not observed' : fc.lead <= 40 ? 'Forecast: may be 10 km out' : fc.lead <= 60 ? 'Forecast: may be 20 km out' : fc.lead <= 120 ? 'Rough guide: may be 30 km out' : 'Rough guide: may be 40 km out'}${O.strikes && O.simCount ? ' · lightning simulated' : ''}` : O.strikes ? `${O.strikeCount ?? 0} strike${O.strikeCount === 1 ? '' : 's'} so far${isLiveRun && O.strikeAt ? ` · updated ${hm(O.strikeAt)}` : ''}` : '');
 }
 function setObsInfo(m) { const el = $('obsInfo'); if (el) { el.dataset.msg = m || ''; renderObsHead(); } }
 function renderObsKeys() {
   const k = $('obsKeys'); if (!k) return;
   const satOn = !!(X.S.nowcast && X.nowcast?.get?.('flash'));
-  const fcOn = !!flowNow(); k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks, with likely new showers from satellite grown in (about 3 in 10 form). A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
+  const fcOn = !!flowNow() && !O.real; k.innerHTML = (fcOn ? `<div class="okey"><b>Radar Nowcast</b>${O.strikes ? '<span><i class="fc-ring"></i>Simulated lightning, not real strikes</span>' : ''}<small>The radar picture moved along the storm tracks, with likely new showers from satellite grown in (about 3 in 10 form). A guess, not an observation</small></div>` : '') + (O.strikes && !fcOn ? `<div class="okey"><b>Strikes</b>${STRIKE_CLASSES.map(c => `<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('')}<small>Met Office and UKWX · colour shows time within the selected period</small></div>` : '')
     + (satOn ? `<div class="okey"><b>Satellite</b><span><i style="background:#c04df0"></i>Cloud flashes (last 15 min, © EUMETSAT)</span></div>` : '')
     + (O.radar ? `<div class="okey rain"><b>Rain rate</b><span class="rainwrap"><span class="rainbar"></span><span class="rticks"><span>0.1</span><span>1</span><span>5</span><span>20</span><span>100 mm/h</span></span></span>
       <label class="okey-pal"><span>Colours</span><select id="radarPalette" aria-label="Radar colour scheme">${Object.entries(RADAR_PALETTES).map(([id, p]) => `<option value="${id}"${id === radarPalette ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '');
@@ -399,7 +404,7 @@ function syncObs(opts = {}) {
   const on = O.radar || O.strikes, bar = $('obsBar');
   document.body.classList.toggle('obs-on', on);
   if (Split?.active() && !flowNow() && !(X.S.nowcast && O.radar && O.fc)) Split.exit();
-  if (Ens?.active() && !(X.S.nowcast && O.radar && O.fc)) Ens.exit();
+  if (Ens?.any() && !(X.S.nowcast && O.radar && O.fc)) Ens.exit(); if (!(X.S.nowcast && O.radar && O.fc)) { O.real = false; Ens?.bar(); }
   if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); satSync(); X.measureDock(); return Promise.resolve(); }
   bar.classList.remove('hidden'); renderObsKeys();
   const flow = flowNow(), r = flow ? { s: flow.t * 1000, e: (flow.t + FC_LAST * 60) * 1000, now: (flow.t + FC_LAST * 60) * 1000 } : obsRange(O.run), at0 = flow && X.startOf(O.run)?.getTime();
@@ -410,7 +415,7 @@ function syncObs(opts = {}) {
   const mode = effMode(), mk = mode + '|' + (mode === 'run' ? O.run.id : (X.S.archive?.date || 'live')), fresh = O.runId !== mk, atEnd = O.t == null || O.t >= O.tNow;
   O.runId = mk;
   const mb = $('obsMode'); if (mb) { mb.setAttribute('aria-pressed', mode === 'run'); mb.disabled = !!X.S.custom || X.S.timing || !!X.S.nowcast || isOutlook(); } O.t0 = r.s; O.t1 = Math.max(r.e, r.s); O.tNow = Math.max(r.s, r.now);
-  const fb = $('obsFc'), hadFc = O.fcBase; if (fb) { fb.classList.toggle('hidden', !(X.S.nowcast && O.radar)); for (const i of ['obsSplit', 'obsEns']) $(i).classList.toggle('hidden', !(X.S.nowcast && O.radar)); fb.setAttribute('aria-pressed', !!O.fc); $('obsMode').classList.toggle('hidden', !!X.S.nowcast); }
+  const fb = $('obsFc'), hadFc = O.fcBase; if (fb) { fb.classList.toggle('hidden', !(X.S.nowcast && O.radar)); for (const i of ['obsSplit', 'obsLight', 'obsEns']) $(i).classList.toggle('hidden', !(X.S.nowcast && O.radar)); fb.setAttribute('aria-pressed', !!O.fc); $('obsMode').classList.toggle('hidden', !!X.S.nowcast); }
   O.fcBase = flow ? flow.t * 1000 : null; if (hadFc !== O.fcBase) renderObsKeys();
   const obsNowBtn = $('obsNow');
   if (obsNowBtn) {
@@ -1037,11 +1042,12 @@ export function initExtras(ctx) {
   $('obsPlay').onclick = () => { if (O.playing) return stop(); O.playing = true; Snd?.follow(); $('obsPlay').innerHTML = PAUSE; $('obsPlay').setAttribute('aria-label', 'Pause'); if (O.t >= O.tNow) O.t = O.t0 - RADAR_STEP; step(); };
   $('obsNow').onclick = () => { stop(); if (O.tNow != null) setTime(O.tNow, true); else { O.strikeData = null; syncObs(); } };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
-  Split = createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, loadStrikes, strikeFeatures, strikeLayer, flowNow, hm, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
-  X.syncForecast = syncForecastLayers; Ens = createEnsemble({ X, O, renderRadarCanvas, rawTiles, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawSim(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
+  Split = createSplit({ X, O, other: (...a) => Ens?.other(...a), paintRadar, newRadarState, addCanvasRadar, loadStrikes, strikeFeatures, strikeLayer, flowNow, hm, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
+  X.syncForecast = syncForecastLayers; Ens = createEnsemble({ X, O, renderRadarCanvas, rawTiles, strikesOf: realOf, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawStrikes(); drawSim(); renderObsKeys(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
   $('obsEns').onclick = () => { stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The 20 versions appear once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); if (O.t - O.t0 < 5 * 60000) setTime(O.t0 + 60 * 60000); };   // an hour ahead: at the start all versions are the same
-  $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
-  $('obsFc').onclick = () => { if (Ens.active()) return Ens.exit(); if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
+  $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); O.real = false; if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
+  $('obsLight').onclick = () => { stop(); if (Ens.lite()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The lightning map appears once the Nowcast has loaded.'); Ens.light(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); if (O.t - O.t0 < 15 * 60000) setTime(O.t0 + 30 * 60000); };
+  $('obsFc').onclick = () => { if (Ens.any()) return Ens.exit(); if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
   watchLive();
   X.map.on('moveend', () => { if (O.radar) drawRadar(); });
