@@ -13,7 +13,7 @@ try { kind = SAT[localStorage.getItem('hocoSatLayer')] ? localStorage.getItem('h
 export const satKind = () => kind;
 const light = (ms) => { const d = new Date(ms), n = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / DAY, dec = -0.4092 * Math.cos(2 * Math.PI * (n + 10) / 365), la = 0.93; return Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(((ms % DAY) / 36e5 - 12.1) * Math.PI / 12) > 0.1; };
 const drop = () => { const m = X.map; if (m.getLayer('sat')) m.removeLayer('sat'); if (m.getSource('sat')) m.removeSource('sat'); shown = ''; };
-const below = () => { const L = X.map.getStyle().layers; return (L.find(l => /^(hoco|nc-|radar|strikes)/.test(l.id)) || L.find(l => l.type === 'symbol' && l.layout?.['text-field']))?.id; };
+const below = () => { const L = X.map.getStyle().layers; return (L.find(l => /^(hoco|nc-|ens-field|radar|strikes)/.test(l.id)) || L.find(l => l.type === 'symbol' && l.layout?.['text-field']))?.id; };
 function key(at) { const k = $('satKey'); if (!k) return; const s = SAT[kind]; k.hidden = !s; if (!s) { k.innerHTML = ''; return; }
   const hm = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   k.innerHTML = `<b>${s.name} · ${hm}</b>${bad ? '<small>No picture for this time</small>' : s.day && !light(at) ? '<small>Too dark for this picture. Try Cloud tops</small>' : s.key}<small class="sat-by">© EUMETSAT</small>`; }

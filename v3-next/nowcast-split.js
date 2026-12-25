@@ -20,7 +20,7 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
   const follow = (a, b) => { if (moving || !on) return; moving = true; try { b.jumpTo({ center: a.getCenter(), zoom: a.getZoom(), pitch: a.getPitch(), bearing: a.getBearing() }); } finally { moving = false; } };
   // Everything else on the main map (satellite, risk areas and their outlines, coasts, region boxes, severe tracks, flashes) is copied over as it is, in the same order, so that every switch works for both
   // halves. Only the radar and the lightning are this half's own, in the places theirs have on the main map.
-  const OWN = { radar: 'radar-b', strikes: 'strikes-b' }, SKIP = new Set(['sim-strikes']); let base = new Set(), wait = 0; const have = new Map(), seen = new Map();
+  const OWN = { radar: 'radar-b', strikes: 'strikes-b', 'ens-field': 'ens-field-b' }, SKIP = new Set(['sim-strikes']); let base = new Set(), wait = 0; const have = new Map(), seen = new Map();
   const later = () => { if (on && ready && !wait) wait = setTimeout(() => { wait = 0; mirror(); }, 60); };
   function mirror() {
     if (!on || !ready) return; let S; try { S = X.map.getStyle(); } catch { return; } if (!S?.layers?.length) return; const want = new Set(), order = []; let next;
