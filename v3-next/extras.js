@@ -3,7 +3,7 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=15';
-import { createEnsemble } from './nowcast-ensemble.js?v=4';
+import { createEnsemble } from './nowcast-ensemble.js?v=5';
 import { createSplit } from './nowcast-split.js?v=9';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -1104,7 +1104,7 @@ export function onShownOutlook(run) {
 export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = null; changeState = null; if (diffOn) showDiff(false); renderChangeBox(); document.querySelectorAll('[data-plain]').forEach(e => e.classList.add('hidden')); syncObs(); }
 // the basemap style was swapped: our layers must be added again
 export const onEns = (e) => Ens?.got(e);
-export const onProjection = () => { MAIN_RADAR.key = ''; Split?.projection(); if (O.radar) drawRadar(); }, onGeo = () => Split?.geo(), onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
+export const onProjection = () => { MAIN_RADAR.key = ''; Split?.projection(); if (O.radar) drawRadar(); }, onGeo = () => { Split?.geo(); Ens?.geo(); }, onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
 export function onStyle() {
   Split?.restyle(); Ens?.style();
   O.frameKey = ''; MAIN_RADAR.key = ''; lineSaved = null;

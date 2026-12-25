@@ -1365,3 +1365,4 @@ body.ens-small:not(.ens-all) .ens-grid{overflow-x:auto;overflow-y:hidden;justify
 @media(max-width:640px){body.nowcast-on .obsbar .obs-row{flex-wrap:wrap;row-gap:4px}body.nowcast-on .obsbar .obs-mid{flex:1 1 calc(100% - 60px);min-width:0}body.nowcast-on .obsbar .obs-btns{flex:1 1 100%;overflow-x:auto;scrollbar-width:none}body.nowcast-on .obsbar .obs-btns::-webkit-scrollbar{display:none}body.nowcast-on .obsbar .obs-btns .btn{flex:1 0 auto;height:34px}}
 body.ens-small .obsbar .obs-btns{display:none!important}
 body.ens-all .ens-grid{overflow-x:hidden}
+#ensRisk b{color:var(--text)}
