@@ -3,8 +3,8 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=19';
-import { createEnsemble } from './nowcast-ensemble.js?v=20';
-import { createSplit } from './nowcast-split.js?v=22';
+import { createEnsemble } from './nowcast-ensemble.js?v=21';
+import { createSplit } from './nowcast-split.js?v=23';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null, Ens = null;
@@ -380,7 +380,7 @@ function buildObsBar() {
         <div class="obs-track"><input type="range" id="obsSlider" min="0" max="0" value="0" step="1"><span class="obs-future" id="obsFuture"><em>not happened yet</em></span></div>
         <div class="obs-ticks" id="obsTicks"></div>
       </div>
-      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><select id="splitMode" class="now-dur split-mode hidden" aria-label="What the split view compares"><option value="real">Forecast and observed</option><option value="both">Chance and amount</option><option value="quad">All four maps</option></select><button class="btn sm hidden" id="obsEns" aria-pressed="false" title="20 versions of the Radar Nowcast side by side">20 versions</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
+      <div class="obs-btns"><button class="btn sm hidden" id="obsFc" aria-pressed="false" title="Radar Nowcast: move the newest radar picture along the storm tracks for the next 3 hours">Next 3 hours</button><button class="btn sm hidden" id="obsSplit" aria-pressed="false" title="Split view: what really happened next to what the Radar Nowcast expected, at the same time">Split view</button><select id="splitMode" class="now-dur split-mode hidden" aria-label="What the split view compares"><option value="real">Forecast and observed</option><option value="both">Chance and density</option><option value="quad">All four maps</option></select><button class="btn sm hidden" id="obsEns" aria-pressed="false" title="20 versions of the Radar Nowcast side by side">20 versions</button><button class="btn sm" id="obsMode" aria-pressed="false" title="Only this forecast's period, with this forecast shown underneath">This run</button><button class="btn sm" id="obsNow">Now</button><button class="btn sm" id="obsKeyBtn" aria-expanded="false">Key</button><button class="btn icon sm" id="obsClose" aria-label="Turn off radar and strikes">✕</button></div>
     </div>
     <div class="obs-keys hidden" id="obsKeys"></div>`;
   $('obsKeyBtn').onclick = () => { O.keyOpen = !O.keyOpen; $('obsKeys').classList.toggle('hidden', !O.keyOpen); $('obsKeyBtn').setAttribute('aria-expanded', O.keyOpen); X.measureDock(); };

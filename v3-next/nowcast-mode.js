@@ -630,7 +630,7 @@ export function createNowcast(X) {
   $('nowEarlier').onclick = () => nudge(-1);
   $('nowLater').onclick = () => nudge(1);
   $('nowLive').onclick = () => { if (!st.live) live(); };
-  $('nowKind') && ($('nowKind').onclick = (e) => { const k = e.target.closest('button')?.dataset.kind; if (!k) return; if (k === 'amount' && !st.r?.flow) return X.toast?.('The lightning amount appears once the Nowcast has loaded.'); X.extras()?.onKind?.(k); });
+  $('nowKind') && ($('nowKind').onclick = (e) => { const k = e.target.closest('button')?.dataset.kind; if (!k) return; if (k === 'amount' && !st.r?.flow) return X.toast?.('The lightning density appears once the Nowcast has loaded.'); X.extras()?.onKind?.(k); });
   $('nowDur') && ($('nowDur').onchange = (e) => setDuration(+e.target.value));
   $('nowSpeed') && ($('nowSpeed').onclick = cycleSpeed);
   $('nowHistBtn') && ($('nowHistBtn').onclick = () => { st.histOpen = !st.histOpen; syncHistToggle(); X.measureDock(); });

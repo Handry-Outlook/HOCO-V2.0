@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=73">
+<link rel="stylesheet" href="styles.css?v=74">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -132,7 +132,7 @@
     <button class="btn icon sm" id="nowNext" aria-label="5 minutes later" title="Later (→)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <input type="range" id="nowSlider" aria-label="Forecast time" min="0" max="24" step="1" value="0">
     <button class="btn sm now-speed" id="nowSpeed" type="button" title="Playback speed">1×</button>
-    <div class="ens-seg now-kind" id="nowKind" role="group" aria-label="What the map shows"><span>Lightning</span><button type="button" data-kind="chance" aria-pressed="true" title="Lightning chance: how likely lightning is within 20 km">Chance</button><button type="button" data-kind="amount" aria-pressed="false" title="Lightning amount: how many strikes to expect">Amount</button></div>
+    <span class="now-kindlbl" aria-hidden="true">Lightning</span><div class="ens-seg now-kind" id="nowKind" role="group" aria-label="What the map shows"><button type="button" data-kind="chance" aria-pressed="true" title="Lightning chance: how likely lightning is within 20 km">Chance</button><button type="button" data-kind="amount" aria-pressed="false" title="Lightning density: how many strikes to expect in 100 km²">Density</button></div>
     <select id="nowDur" class="now-dur" aria-label="Forecast duration per frame" title="Forecast duration per frame">
       <option value="15">15 min</option>
       <option value="30">30 min</option>
@@ -225,7 +225,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=89";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=90";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -1831,7 +1831,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=154').then((m) => {
+import('./extras.js?v=155').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     tiltable, probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
