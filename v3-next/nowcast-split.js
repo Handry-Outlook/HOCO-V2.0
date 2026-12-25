@@ -18,13 +18,13 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
     const m = p.map = new mapboxgl.Map({ container: p.el, style: p.style, center: X.map.getCenter(), zoom: X.map.getZoom(), attributionControl: false, projection: proj(), fadeDuration: 0 });
     m.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left'); X.tiltable(proj() === 'globe', m);
     p.radar = newRadarState('radar-' + id); p.radar.add = (co, map, st) => addCanvasRadar(co, map, st, map.getLayer('hoco-line') ? 'hoco-line' : label(map), X.radarOpacity ? X.radarOpacity() : .85);
-    m.on('style.load', () => { p.ready = true; p.radar.key = ''; p.base = new Set(m.getStyle().layers.map(l => l.id)); p.have.clear(); p.seen.clear(); mirror(p); labels(); sync(); });
+    m.on('style.load', () => { p.ready = true; p.radar.key = ''; p.base = new Set(m.getStyle().layers.map(l => l.id)); p.have.clear(); p.seen.clear(); mirror(p); sync(); m.once('render', () => { p.loaded = true; fit(p); follow(X.map); labels(); }); });
     // the risk value under the pointer: the card at the pointer, a small mark with the same value at the same place on the other maps
     let raf = 0; const at = (e) => X.probeOn(e.point, m.getContainer().getBoundingClientRect()); m.on('mousemove', (e) => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; at(e); }); }); m.on('mouseout', () => X.probeOn(null)); m.on('click', (e) => { if (!e.originalEvent?.target?.closest?.('.nc-sv, .mapboxgl-marker, .mapboxgl-popup')) at(e); });
-    p.size = size(p); m.on('load', () => { p.loaded = true; fit(p); follow(X.map); labels(); }); m.on('move', () => follow(m)); m.on('moveend', () => { if (on) sync(); });
+    p.size = size(p); m.on('move', () => follow(m)); m.on('moveend', () => { if (on) sync(); });
   }
-  // a map that is still loading must not be resized: its tiles would go missing
-  const size = (p) => p.el.clientWidth + 'x' + p.el.clientHeight, fit = (p) => { const s = size(p); if (p.loaded && p.size !== s) { p.size = s; p.radar.key = ''; p.map.resize(); } }; let again = 0;
+  // sizes and storm labels wait for a map's first picture
+  const size = (p) => p.el.clientWidth + 'x' + p.el.clientHeight, fit = (p) => { const s = size(p); if (p.loaded && p.size !== s) { p.size = s; p.radar.key = ''; p.map.resize(); } };
   const follow = (a) => { if (moving || !on) return; moving = true; try { const to = { center: a.getCenter(), zoom: a.getZoom(), pitch: a.getPitch(), bearing: a.getBearing() }; for (const m of [X.map, ...live().map(p => p.map)]) if (m && m !== a) m.jumpTo(to); } finally { moving = false; } };
   // Everything else on the main map (satellite, risk areas and their outlines, coasts, region boxes, severe tracks, flashes) is copied over as it is, in the same order, so that every switch works for all
   // maps. Radar, lightning and the coloured amounts are each map's own, in the places theirs have on the main map. The risk areas show on a chance map only; under the real lightning just their lines.
@@ -55,7 +55,7 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
     const key = [mode, panes.length, a, b, c, d].join('|'); if (layout.key === key) return; layout.key = key; const n = roles().length, cells = [a, c, d], ty = quad ? 6 : big ? (document.querySelector('.topbar')?.getBoundingClientRect().bottom || 70) + 10 : 8;
     const put = (e, r) => Object.assign(e.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px', right: 'auto', bottom: 'auto' }), tag = (e, r) => Object.assign(e.style, { left: r[0] + (quad ? 6 : r[2] / 2) + 'px', top: r[1] + ty + 'px', maxWidth: r[2] - 12 + 'px' });
     panes.forEach((p, i) => { const show = i < n; for (const e of [p.el, p.tag]) e.classList.toggle('hidden', !show); if (!show) { p.none.classList.add('hidden'); p.dot.classList.add('hidden'); return; } put(p.el, cells[i]); p.el.style.setProperty('--lift', (big ? h - end : 8) + 'px'); tag(p.tag, cells[i]); Object.assign(p.none.style, { left: cells[i][0] + cells[i][2] / 2 + 'px', top: cells[i][1] + cells[i][3] / 2 + 'px' }); });
-    put(A, b); tag(mainTag, b); for (const [k, v] of [['split-side', side], ['split-big', big], ['split-quad', quad]]) document.body.classList.toggle(k, v); live().forEach(fit); X.map.resize(); follow(X.map); clearTimeout(again); again = setTimeout(() => { if (on) layout(); }, 400);
+    put(A, b); tag(mainTag, b); for (const [k, v] of [['split-side', side], ['split-big', big], ['split-quad', quad]]) document.body.classList.toggle(k, v); live().forEach(fit); X.map.resize(); follow(X.map);
   }
   const lead2 = (l) => l < 60 ? l + ' min' : Math.floor(l / 60) + 'h' + (l % 60 ? ' ' + l % 60 : '');
   async function sync(playing = false) {
@@ -81,9 +81,9 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
   const picker = () => { const e = $('splitMode'); if (e) { e.classList.toggle('hidden', !on); e.value = mode; } };
   function exit() { if (!on) return; const back = was; twin(); on = false; was = null; labels(); document.body.classList.remove('nc-split', 'split-side', 'split-big', 'split-quad'); layout.key = ''; X.map.getContainer().removeAttribute('style'); box?.classList.add('hidden'); X.map.resize(); X.map.jumpTo({ zoom: X.map.getZoom() + step }); step = .5; $('obsSplit')?.setAttribute('aria-pressed', 'false'); picker(); O.fc = hadFc; mode = 'real'; if (back) kind(back); onExit(); }
   let step = .5;
-  function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; if (!box) frame(); box.classList.remove('hidden'); picker(); if (!panes[0]) make(0); projection(); for (const p of panes) if (p.map && p.style !== X.styleUrl()) restyle(p); layout(); live().forEach(mirror); labels(); panes.forEach(p => { p.radar.key = ''; }); X.map.jumpTo({ center: view, zoom: zoom - step }); }
+  function enter() { const [top, end] = clear(), view = X.map.unproject([innerWidth / 2, (top + end) / 2]), zoom = X.map.getZoom(); hadFc = !!O.fc; on = true; O.fc = true; document.body.classList.add('nc-split'); $('obsSplit')?.setAttribute('aria-pressed', 'true'); layout.key = ''; if (!box) { frame(); for (const i of ['obsBar', 'dock']) if ($(i)) watch.observe($(i)); } box.classList.remove('hidden'); picker(); if (!panes[0]) make(0); projection(); for (const p of panes) if (p.map && p.style !== X.styleUrl()) restyle(p); layout(); live().forEach(mirror); labels(); panes.forEach(p => { p.radar.key = ''; }); X.map.jumpTo({ center: view, zoom: zoom - step }); }
   function projection() { let ch = false; for (const p of panes) if (p.map && p.map.getProjection().name !== proj()) { p.map.setProjection(proj()); X.tiltable(proj() === 'globe', p.map); p.radar.key = ''; ch = true; } if (ch && on) { follow(X.map); sync(); } }
   const restyle = (p) => { p.style = X.styleUrl(); p.ready = false; p.map.setStyle(p.style, { diff: false }); };
-  addEventListener('resize', () => { if (on) { layout(); sync(); } });
+  addEventListener('resize', () => { if (on) { layout(); sync(); } }); let bars = 0; const watch = new ResizeObserver(() => { if (on && !bars) bars = setTimeout(() => { bars = 0; layout(); }, 60); });
   return { set, mode: () => mode, amount, enter, exit, sync, layout, active: () => on, geo: later, labels, twin, projection, restyle: () => { if (on) for (const p of panes) if (p.map && p.style !== X.styleUrl()) restyle(p); } };
 }
