@@ -40,6 +40,7 @@
     const app = document.getElementById('app');
     app.src = './' + location.search + location.hash;
     addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.source === app.contentWindow && e.data?.hoco === 'clean') { document.querySelector('nav.site').style.display = e.data.on ? 'none' : ''; return; }
       if (e.origin !== location.origin || e.source !== app.contentWindow || e.data?.hoco !== 'url') return;
       const u = new URL(location.href); u.search = e.data.search || ''; u.hash = e.data.hash || '';
       if (u.href !== location.href) history.replaceState(null, '', u);

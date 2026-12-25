@@ -50,7 +50,7 @@ export function createNowcast(X) {
   const activeGrids = () => st.r ? durationGrids(st.r.hourly, st.r.slots15, st.dur).grids : [];
 
   function syncHistToggle() {
-    const showRow = !st.live || st.histOpen;
+    const showRow = !!st.histOpen;
     document.body.classList.toggle('nowcast-hist-open', showRow);
     const hb = $('nowHistBtn');
     if (hb) {
@@ -342,7 +342,7 @@ export function createNowcast(X) {
     $('summary').classList.remove('hidden');
     $('summary').classList.add('has-timed-map');
     X.renderSummaryPeak(g);
-    $('sumKicker').textContent = (r.live ? `Nowcast · live ${fmt(r.T)}` : `Nowcast · from ${fmt(r.T)}`);
+    $('sumKicker').textContent = (r.live ? `Nowcast · live ${fmt(r.T)}` : `${st.day && st.day !== today() ? fmt(r.T, { day: 'numeric', month: 'short' }) + ' · ' : ''}from ${fmt(r.T)}`);
     $('sumTitle').textContent = `Lightning in the next ${DUR_LABEL[st.dur]}, ${S.region}`;
     $('sumValid').textContent = `${fmt(a, { weekday: 'short' })} ${fmt(a)} – ${fmt(b)} ${tzName(a)}`;
     $('sumIssued').textContent = `${fmt(r.T, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(r.T)}`;
@@ -660,14 +660,14 @@ export function createNowcast(X) {
       S.nowcast = true; last = null; lastPlaying = false; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
       st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
       st.base = base; st.run = run; st.baseId = base?.id || 'auto';
-      st.live = !t; st.histOpen = !st.live;
+      st.live = !t; st.histOpen = false;
       st.t = t ? Math.min(Math.round(fromUK(t) / 300) * 300, Math.floor(now() / 300) * 300 - 300) : 0;
       st.day = t ? ukLocal(st.t * 1000).slice(0, 10) : null;
       $('summary').classList.remove('hidden'); $('empty').classList.add('hidden'); $('skel').classList.add('hidden'); $('dock').classList.remove('hidden');
       $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('sumKicker').textContent = 'Nowcast';
       $('sumSev').classList.add('hidden'); $('sumSevDesc').classList.add('hidden'); $('sumHazards').classList.add('hidden'); $('nowInfo').innerHTML = '';
       const hint = $('nowHint');
-      if (hint) { let seen = false; try { seen = localStorage.getItem('hocoNowcastHint') === '1'; } catch {} hint.classList.toggle('hidden', seen); }
+      hint?.classList.add('hidden'); $('summary').classList.remove('open'); $('sumHead').setAttribute('aria-expanded', 'false');   // the card opens small, so the map is seen
       load();
     },
     close() {

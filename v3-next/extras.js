@@ -3,8 +3,10 @@
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=19';
-import { createEnsemble } from './nowcast-ensemble.js?v=21';
+import { createEnsemble } from './nowcast-ensemble.js?v=22';
 import { createSplit } from './nowcast-split.js?v=23';
+import { createBar } from './nowcast-bar.js?v=2';
+let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null, Ens = null;
@@ -513,7 +515,7 @@ async function step() {
   if (!O.playing) return;
   let next = O.t + RADAR_STEP * (O.fcBase ? 1 : (O.tNow - O.t0) > 12 * 3600000 ? 3 : 2); if (next > O.tNow) next = O.t0;
   await setTime(next);
-  playTimer = setTimeout(step, O.t >= O.tNow ? 1200 : 350);
+  playTimer = setTimeout(step, O.t >= O.tNow ? 1200 : 350 / (O.fcBase && X.nowcast?.state?.speed || 1));
 }
 const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
 const PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
@@ -1002,7 +1004,7 @@ export function initExtras(ctx) {
   buildObsBar();
   // which moment the satellite picture shows: the radar slider when it is in use, else the start of the Nowcast, else now (or the end of a past period)
   initSat(X, () => { const now = Date.now(), r = O.run && obsRange(O.run); if ((O.radar || O.strikes) && O.t) return O.t; if (X.S.nowcast && O.run) return X.startOf(O.run)?.getTime() || now; return r && !r.future ? Math.min(now, r.now) : now; });
-  try { O.fc = localStorage.getItem('hocoRadarNowcast') === '1'; } catch (e) { /* private mode */ }
+  try { O.fc = localStorage.getItem('hocoRadarNowcast') !== '0'; } catch (e) { /* private mode */ }
   if (X.embedLayers != null) { O.radar = X.embedLayers.includes('radar'); O.strikes = X.embedLayers.includes('strikes'); }
   else { try { const l = JSON.parse(localStorage.getItem('hocoLayers') || 'null'); if (l) { O.radar = !!l.radar; O.strikes = !!l.strikes; } else if (X.strikesDefault?.()) O.strikes = true; } catch (e) { } }
   $('layersBtn').onclick = (e) => {
@@ -1054,6 +1056,7 @@ export function initExtras(ctx) {
   $('obsEns').onclick = () => { stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The 20 versions appear once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); if (O.t - O.t0 < 5 * 60000) setTime(O.t0 + 60 * 60000); };   // an hour ahead: at the start all versions are the same
   $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); O.real = false; if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
   $('splitMode').onchange = (e) => Split.set(e.target.value);
+  Bar = createBar({ X: Object.assign(X, { setLayer }), O, ens: () => Ens, split: () => Split, stop });
   $('obsFc').onclick = () => { if (Ens.active()) return Ens.exit(); if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
   $('obsClose').onclick = () => { setLayer('radar', false); setLayer('strikes', false); };
   watchLive();
@@ -1120,7 +1123,7 @@ export function onEmpty() { O.run = null; ++hocoTok; changeTok++; lastDiff = nul
 // the basemap style was swapped: our layers must be added again
 export const onEns = (e) => Ens?.got(e);
 export const onProjection = () => { MAIN_RADAR.key = ''; Split?.projection(); if (O.radar) drawRadar(); }, onGeo = () => { Split?.geo(); Ens?.geo(); }, amountAt = (la, lo) => Ens?.amountAt(la, lo) || null,
-  onKind = (k) => { if (!Ens || (k === 'amount') === Ens.lite()) return; stop(); if (Ens.active()) Ens.exit(); O.real = false; if (Split?.active() && Split.mode() !== 'real') Split.set('real'); if ((k === 'amount') !== Ens.lite()) { if (k === 'amount') Ens.light(); else Ens.exit(); } if (Split?.active()) Split.sync(); }, onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
+  onBar = () => Bar?.sync(), onKind = (k) => { if (!Ens || (k === 'amount') === Ens.lite()) return; stop(); if (Ens.active()) Ens.exit(); O.real = false; if (Split?.active() && Split.mode() !== 'real') Split.set('real'); if ((k === 'amount') !== Ens.lite()) { if (k === 'amount') Ens.light(); else Ens.exit(); } if (Split?.active()) Split.sync(); }, onMarks = () => Split?.labels(), onProbe = (...a) => Split?.twin(...a);
 export function onStyle() {
   Split?.restyle(); Ens?.style();
   O.frameKey = ''; MAIN_RADAR.key = ''; lineSaved = null;

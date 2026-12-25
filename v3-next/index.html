@@ -18,7 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.2.0/mapbox-gl.js"></script>
-<link rel="stylesheet" href="styles.css?v=74">
+<link rel="stylesheet" href="styles.css?v=75">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#283673">
@@ -100,6 +100,8 @@
   <button class="btn" data-compare aria-label="Compare maps side by side" title="Compare maps (C)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="16" rx="2"/></svg></button>
   <button class="btn" id="layersBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Map layers: radar and lightning"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
   <button class="btn" id="locateBtn" aria-label="Show my location"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <button class="btn" id="cleanBtn" aria-pressed="false" aria-label="Show only the map" title="Show only the map (M)"><svg class="i-max" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><svg class="i-min" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+  <button class="btn" id="moreCtrl" aria-expanded="false" aria-label="More map buttons"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
 </div>
 
 
@@ -225,7 +227,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=90";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=91";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -1035,6 +1037,7 @@ function closeNowcast() {
   const at = nowcast.at(), day = at.live || at.day === dateKey(new Date()) ? null : at.day; nowcast.close(); S.nowcast = false; document.body.classList.remove('nowcast-on'); $('dock').classList.remove('proc');
   setNotice(null); setGeo({ type: 'FeatureCollection', features: [] }); initialWindow = nowWindow = at.live ? null : new Date(Math.floor(at.t / 3600) * 3600000).toISOString();
   const u = new URL(location.href); for (const k of ['view', 't', 'run', 'window']) u.searchParams.delete(k); history.replaceState(null, '', u);
+  try { const o = innerWidth > 640 && localStorage.getItem('hocoSumOpen') === '1'; $('summary').classList.toggle('open', o); $('sumHead').setAttribute('aria-expanded', String(o)); } catch (e) {}
   syncPeriodControls(); if ((S.archive?.date || null) !== day) setArchive(day);
 }
 $('nowcastMode').onclick = () => openNowcast();
@@ -1658,10 +1661,15 @@ async function share() {
   else { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } }
 }
 $('shareBtn').onclick = share;
+// Only the map: every panel out of the way, in the Nowcast the time stays. On a phone the less used map buttons sit behind the three dots.
+function setClean(on) { document.body.classList.toggle('clean', on); const b = $('cleanBtn'), t = on ? 'Show the panels again' : 'Show only the map'; b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', t); b.title = t + ' (M)'; closePops(); if (parent !== window) try { parent.postMessage({ hoco: 'clean', on }, location.origin); } catch (e) {} setTimeout(() => { map.resize(); dispatchEvent(new Event('resize')); }, 60); }
+$('cleanBtn').onclick = () => setClean(!document.body.classList.contains('clean'));
+$('moreCtrl').onclick = () => { const o = $('ctrlsBox').classList.toggle('more'); $('moreCtrl').setAttribute('aria-expanded', o); };
+addEventListener('keydown', (e) => { if (e.target.closest?.('input,textarea,select,[contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'Escape' && document.body.classList.contains('clean')) setClean(false); else if (e.key.toLowerCase() === 'm' && !EMBED && !LITE) setClean(!document.body.classList.contains('clean')); });
 $('hazardSplitBtn').onclick = () => Stage4.openHazardSplit?.();
 
 // ---------- phone sheet ----------
-$('sumHead').onclick = () => { const o = !$('summary').classList.contains('open'); $('summary').classList.toggle('open', o); $('sumHead').setAttribute('aria-expanded', o); try { localStorage.setItem('hocoSumOpen', o ? '1' : '0'); } catch (e) {} };
+$('sumHead').onclick = () => { const o = !$('summary').classList.contains('open'); $('summary').classList.toggle('open', o); $('sumHead').setAttribute('aria-expanded', o); if (!S.nowcast) try { localStorage.setItem('hocoSumOpen', o ? '1' : '0'); } catch (e) {} };
 matchMedia('(max-width:640px)').addEventListener('change', (q) => { if (q.matches) { $('summary').classList.remove('open'); $('sumHead').setAttribute('aria-expanded', 'false'); } });
 try { if (innerWidth > 640 && localStorage.getItem('hocoSumOpen') === '1') { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); } } catch (e) {}
 function measureDock() { requestAnimationFrame(() => { const st = document.documentElement.style; st.setProperty('--dockh', $('dock').offsetHeight + 'px'); st.setProperty('--obsh', ($('obsBar')?.offsetHeight || 0) + 'px'); placeCtrls(); }); }
@@ -1831,7 +1839,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // ---------- extras (radar, strikes, export, search, change, cookies) ----------
-import('./extras.js?v=155').then((m) => {
+import('./extras.js?v=156').then((m) => {
   m.initExtras({ MANUAL_CATS, baseDay, runAt, showObsGeo, nowcast, openSummary: () => { $('summary').classList.add('open'); $('sumHead').setAttribute('aria-expanded', 'true'); }, map, S, BANDS, REGIONS, TYPE_LABEL: LABELS, runLabel, toast, openPop, measureDock, fetchGeo, peakOf, riskOf, bandFor, bandLabel, created, startOf, endOf, hhmm, dayName, dayDate,
     tiltable, probeOn: (point, box) => showProbe(point && probeAt(point), point, box), riskOf, bandFor, srcRuns, regionMatches, hidden, dateKey, styleUrl, fillColor, fillOp, outlineColor, mapIsDark, SPREAD_BANDS, decodeSpread, spreadMap, spreadGrid: () => spreadGrid, hourcastWindows: timing.windowsFor,
     embed: EMBED, embedLayers: EMBED ? (params.get('layers') || '') : null, radarOpacity: () => SETTINGS.radarOpacity, showChanged: () => SETTINGS.changed !== false, openEmbed: EMBED ? null : () => Stage4.openEmbed(),
