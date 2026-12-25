@@ -2,8 +2,8 @@
 // cooling is traced back up to an hour along the cloud movement, carried forward to now, and its own signs decide how likely lightning is along its path in the next 1, 2 and 3
 // hours: how cold it is, how fast it cools, its size and growth, how it stands out from the cloud around it, light radar echoes, instability, Hourcast, and other clouds growing
 // nearby. Learned from about 510,000 cloud snapshots on 64 days; the 7 demo storm days were kept out of the "held" set.
-import * as N from './nowcast-core.js?v=79';
-import { image, sunUp } from './nowcast-sat.js?v=79';
+import * as N from './nowcast-core.js?v=80';
+import { image, sunUp } from './nowcast-sat.js?v=80';
 export const SIGNS = ['p', 'c10', 'c20', 'c30', 'c40', 'c60', 'pMaxPast', 'acc', 'area', 'areaUp', 'area0', 'ring', 'ringFar', 'cover', 'rough', 'li', 'liMin', 'hc', 'hcMax', 'hour', 'dist', 'act', 'rad', 'radUp', 'wet', 'crowd', 'crowdCold', 'speed', 'hill', 'coast', 'seen', 'far30'];
 export const LAG = 20, times = (m) => [0, 10, 20, 30, 40, 60].map(a => (m - LAG - a) * 60000);   // which pictures it needs, newest first
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
@@ -108,7 +108,7 @@ export const fading = (G, z) => { const w = G.blur(Float32Array.from(z, v => v >
 // How much a place belongs to a big storm system, 0 to 1: a lot of rain of 40 dBZ or more within about 40 km, or some of it with at least 30 to 90 strikes in the last half hour. lit: [lat, lon] of those strikes
 export const systems = (G, z, lit = []) => { const s = sums(G, Float32Array.from(z, v => v >= 40 ? 1 : 0)), f = new Float32Array(G.n), o = new Float32Array(G.n); for (const [a, b] of lit) { const k = G.cell(a, b); if (k >= 0) f[k]++; } const l = sums(G, f); for (let r = 0; r < G.NR; r++) for (let c = 0; c < G.NC; c++) { const v = s(r, c, 8); o[r * G.NC + c] = Math.max(clip((v - .04) / .07, 0, 1), clip((l(r, c, 8) * 289 - 30) / 60, 0, 1) * clip((v - .01) / .02, 0, 1)); } return o; };
 // How fast such a system fades where it arrives, from Hourcast there in that hour; half as fast in very unstable air (lifted index below -5)
-export const dying = (G, h, li) => Float32Array.from(h, (v, k) => { const d = v < .03 ? 1.5 : v < .08 ? 1.5 - (v - .03) * 10 : v < .15 ? 1 - (v - .08) * 7.1 : v < .25 ? .5 - (v - .15) * 3 : .2; return d * (li && Number.isFinite(li[k]) ? 1 - .5 * clip((-li[k] - 4) / 2, 0, 1) : 1); });
+export const dying = (G, h, li) => Float32Array.from(h, (v, k) => { const d = v < .03 ? 1.5 : v < .08 ? 1.5 - (v - .03) * 10 : v < .15 ? 1 - (v - .08) * 7.1 : v < .25 ? .5 - (v - .15) * 3 : .2; return .85 * d * (li && Number.isFinite(li[k]) ? 1 - .5 * clip((-li[k] - 4) / 2, 0, 1) : 1); });
 // Simulated lightning for the Radar Nowcast: strikes placed at random where the moved radar picture has strong cores, as often as the Nowcast gives a chance there. How many in total follows
 // from how many there really were in the last 15 minutes, thinned to 150 every 5 minutes so that the map stays readable. The same start time always gives the same picture. [lat, lon, minutes ahead, ...]
 export function simulate(G, z0, mot, slots, NC2, recent, T, big = null, fade = null) { const out = []; if (!z0) return out; let sd = (T / 300) % 2147483647 || 1; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647, W = [];
