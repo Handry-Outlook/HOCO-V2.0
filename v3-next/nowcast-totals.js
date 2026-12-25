@@ -1,6 +1,6 @@
 // Rain totals for the 20 versions of the Radar Nowcast, in a worker of its own. For every version the rain is worked out every 5 minutes for 3 hours on a grid of about 3.5 km, with the same movement, growth, fading
 // and new storms as in its pictures, and added up in mm. Answers version by version: 12 sums, one for each quarter of an hour, in units of 0.02 mm.
-import { mesh, sprout, wane, tune, meld, MIX } from './radar-nowcast.js?v=20';
+import { mesh, sprout, wane, tune, meld, MIX } from './radar-nowcast.js?v=21';
 const RATE = Float32Array.from({ length: 512 }, (_, v) => { const m = (10 ** (Math.min(v * 56 / 188, 56) / 10) * .005) ** .625 * .3; return v < 14 || m < .05 ? 0 : m / 12; });   // mm in 5 minutes; hail would give far too much above 56 dBZ
 let job = 0;
 onmessage = async ({ data: q }) => { const me = ++job, { root, list, raw, rz, rx, ry, rw, rh, view, W, H, id } = q, dx = new Float32Array(W), dy = new Float32Array(W), dz = new Float32Array(W), db = new Float32Array(W), dq = new Float32Array(W), px = (view.gx1 - view.gx0) / W, py = (view.gy1 - view.gy0) / H, up = 2 ** (rz - view.z), get = (x, y) => x < 0 || y < 0 || x >= rw || y >= rh ? 0 : raw[y * rw + x];
