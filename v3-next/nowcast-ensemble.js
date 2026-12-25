@@ -168,5 +168,5 @@ export function createEnsemble({ X, O, renderRadarCanvas, rawTiles, strikesOf, m
     if (!l) { document.body.classList.remove('nc-ens', 'ens-small', 'ens-all'); X.map.getContainer().removeAttribute('style'); box?.classList.add('hidden'); for (const i of ['ens-box-c', 'ens-box']) if (X.map.getLayer(i)) X.map.removeLayer(i); if (X.map.getSource('ens-box')) X.map.removeSource('ens-box'); X.map.resize(); $('obsEns')?.setAttribute('aria-pressed', 'false'); } O.fc = hadFc; root = list = asked = null; onExit();
   }
   addEventListener('resize', () => { if (on) { geom = ''; layout(); sync(); } else bar(); });
-  return { enter, exit, sync, pick, got, layout, active: () => on && !lite, any: () => on, lite: () => on && lite, light, bar, other, geo: () => { if (on) { count(); if (show !== 'radar') field(O.t); } }, style: () => { if (on) { bigKey = ''; if (!lite) { frame(); baseKey = ''; if (view) base(); } if (list && O.t != null) field(O.t); } }, id: () => sel };
+  return { enter, exit, sync, pick, got, layout, active: () => on && !lite, any: () => on, lite: () => on && lite, light, bar, other, geo: () => { if (on) { count(); if (show !== 'radar' && list && root && O.t != null) field(O.t); } }, style: () => { if (on) { bigKey = ''; if (!lite) { frame(); baseKey = ''; if (view) base(); } if (list && O.t != null) field(O.t); } }, id: () => sel };
 }
