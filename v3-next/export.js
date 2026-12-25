@@ -44,6 +44,7 @@ const EX = {
   severity: true,
   animRadar: true,
   animStrikes: true,
+  ncWhat: null, ncRadar: null, ncSim: null, ncSev: true, ncReal: false,   // Nowcast pictures: chance, density or both, and what is drawn on top
 };
 
 const UTC_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -150,7 +151,7 @@ export function initExport(deps) {
   const {
     X, O, setLayer, paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL,
     loadStrikes, strikeFeatures, strikeLayer, STRIKE_CLASSES, riskOutlineLayer, getDiffState,
-    getSeverityGeo, severityOn, fetchSeverityGeo, runMaxSeverity,
+    getSeverityGeo, severityOn, fetchSeverityGeo, runMaxSeverity, nc,
   } = deps;
 
   const validRegions = () => (X.REGIONS || []).filter((r) => Number.isFinite(r.west));
@@ -499,7 +500,7 @@ export function initExport(deps) {
     return { geo, count: geo.features.length };
   }
 
-  async function captureMapFrame({ mapW, mapH, extent, items, mergedGeo, spreadGeo, sevGeo = null, includeSeverity = false, includeStrikes, includeRadar, radarTime }) {
+  async function captureMapFrame({ mapW, mapH, extent, items, mergedGeo, spreadGeo, sevGeo = null, includeSeverity = false, includeStrikes, includeRadar, radarTime, bare = false }) {
     const boundsRegions = items.map((i) => i.region).filter((r) => Number.isFinite(r?.west));
     const effectiveExtent = (extent === 'current' || !boundsRegions.length) ? 'current' : extent;
 
@@ -509,7 +510,8 @@ export function initExport(deps) {
         || (!includeStrikes && X.map.getLayer('strikes'))
         || sevLids.some((lid) => X.map.getLayer(lid));
       const savedVis = {};
-      if (needToggle) {
+      if (bare) for (const { id } of X.map.getStyle()?.layers || []) if (/^(radar|strikes|sim-strikes|hoco-|ens-|nc-)/.test(id) && id !== 'hoco-coast') { savedVis[id] = X.map.getLayoutProperty(id, 'visibility') ?? 'visible'; X.map.setLayoutProperty(id, 'visibility', 'none'); }
+      if (needToggle && !bare) {
         for (const lid of ['radar', 'strikes', ...sevLids]) {
           if (!X.map.getLayer(lid)) continue;
           savedVis[lid] = X.map.getLayoutProperty?.(lid, 'visibility') ?? 'visible';
@@ -1124,7 +1126,7 @@ export function initExport(deps) {
     ctx.textBaseline = 'alphabetic';
   }
 
-  function computeLayout({ W, H, run, extent, items, includeStrikes, includeRadar, includeSeverity = false, hazards4 = false, sevLevels = [], withKey, withBbox, withGraticule, radarTime, strikeCount, obsStamp }) {
+  function computeLayout({ W, H, run, extent, items, includeStrikes, includeRadar, includeSeverity = false, hazards4 = false, sevLevels = [], withKey, withBbox, withGraticule, radarTime, strikeCount, obsStamp, ncWhat = null, ncNote = '', ncRows = 0 }) {
     const u = Math.min(W, H) / 1080;
     const F = (sz, wt = 700) => `${wt} ${Math.max(10, Math.round(sz * u))}px Inter, system-ui, sans-serif`;
     const isStory = W < H;
@@ -1148,7 +1150,7 @@ export function initExport(deps) {
       : hazards4
         ? '4-Panel Severe Hazard Breakdown · Lightning within 20 km (%)'
         : run.type === 'nowcast'
-          ? 'HOCO Nowcast · Lightning within 20 km (%)'
+          ? ncTitle(ncWhat)
           : run.type === 'timing'
             ? 'Hourcast Short-Window Lightning Risk within 20 km (%)'
             : run.type === 'ai'
@@ -1188,6 +1190,7 @@ export function initExport(deps) {
     if (obsStamp) microParts.push(`Obs: ${fmtUtc(new Date(obsStamp))}`);
     else if (includeRadar && radarTime != null) microParts.push(`Radar: ${fmtUtc(new Date(radarTime))}`);
     if (includeStrikes && strikeCount != null) microParts.push(`Strikes: ${strikeCount}`);
+    if (ncNote) microParts.push(ncNote);
     const microLeft = microParts.join('  ·  ');
     const microRight = 'Map © Mapbox © OpenStreetMap';
 
@@ -1200,7 +1203,7 @@ export function initExport(deps) {
     const showObsRow = !((includeStrikes && !includeRadar && W >= 1360) || (!includeStrikes && !includeRadar));
     const showSevRow = !spreadActive && includeSeverity && sevLevels.length > 0;
     const extraLegendRow = ((showObsRow ? 1 : 0) + (showSevRow ? 1 : 0)) * Math.round(28 * u);
-    const legendH = withKey ? Math.round(52 * u + extraLegendRow) : Math.round(12 * u);
+    const legendH = withKey ? ncWhat ? Math.round((24 + 34 * ncRows) * u) : Math.round(52 * u + extraLegendRow) : Math.round(12 * u);
     const bottomPad = Math.round(10 * u);
     const mapX = leftM;
     const mapY = headerH;
@@ -1209,7 +1212,7 @@ export function initExport(deps) {
     return {
       W, H, u, F, isStory, topPad, mapX, mapY, mapW, mapH, tickBandH, legendH,
       spreadActive, multiRegion, domainTag, titleText, validStr, initStr, microLeft, microRight, metaWrapped,
-      manual: manualRun ? { severe: mSev } : null,
+      manual: manualRun ? { severe: mSev } : null, nc: null,
       lowBand: run.type === 'timing' || run.type === 'nowcast',   // Hourcast & Nowcast maps carry a light 1-5% band
     };
   }
@@ -1376,7 +1379,8 @@ export function initExport(deps) {
     g.lineJoin = 'miter';
     g.strokeRect(mapX, mapY, mapW, mapH);
 
-    if (withKey) {
+    if (withKey && layout.nc) drawNcLegend(g, layout, mapY + mapH + tickBandH);
+    else if (withKey) {
       drawLegendStrip(g, {
         W, mapX, mapW,
         stripY: mapY + mapH + tickBandH,
@@ -1861,31 +1865,67 @@ export function initExport(deps) {
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   }
 
+  // ---- pictures of the Nowcast: lightning chance, lightning density or both next to each other, with the Radar Nowcast, simulated lightning, severe storm labels and real strikes on top as wanted
+  const ncTitle = (what) => what === 'density' ? 'HOCO Nowcast · Lightning density (strikes in 100 km²)' : what === 'both' ? 'HOCO Nowcast · Lightning chance and lightning density' : 'HOCO Nowcast · Chance of lightning within 20 km (%)';
+  const ncPick = (o = {}) => { const on = (k, d) => o[k] ?? EX[k] ?? d, rd = !!(O.radar && O.fc && nc?.flow()); return { what: on('ncWhat', nc?.lite() ? 'density' : 'chance'), radar: on('ncRadar', rd), sim: on('ncSim', rd && !!O.strikes), sev: on('ncSev', true), real: on('ncReal', false) }; };
+  const NC_COL = { spin: '#b00020', hail: '#6b2fb3', gust: '#9a4d00', flood: '#1d5fbd' }, NC_NAME = { spin: 'Rotation', hail: 'Large hail', gust: 'Damaging gusts', flood: 'Flooding' }, ncIcons = {};
+  const loadNcIcons = () => Promise.all(Object.entries(X.nowcast?.icons || {}).map(([k, p]) => ncIcons[k] || new Promise((ok) => { const m = new Image(); m.onload = () => { ncIcons[k] = m; ok(); }; m.onerror = ok; m.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`); })));
+  function ncBadge(ctx, k, x, y, s, u) { ctx.fillStyle = NC_COL[k] || '#6b2fb3'; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.4, 1.9 * u); roundRectPath(ctx, x, y, s, s, s * .28); ctx.fill(); ctx.stroke(); if (ncIcons[k]) ctx.drawImage(ncIcons[k], x + s * .14, y + s * .14, s * .72, s * .72); }
+  function ncMarks(ctx, marks, project, mapX, mapY, u) {
+    ctx.save(); const s = Math.max(18, Math.round(27 * u)), gap = Math.max(2, Math.round(2 * u));
+    for (const m of marks || []) {
+      if (m.ahead?.length) { const pts = [[m.la, m.lo], ...m.ahead].map(([la, lo]) => project(lo, la)); for (const [c, w, d] of [['rgba(255,255,255,.95)', 5, []], ['#10203a', 2.4, [6 * u, 4 * u]]]) { ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.4, w * u); ctx.setLineDash(d); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(mapX + x, mapY + y) : ctx.moveTo(mapX + x, mapY + y)); ctx.stroke(); } ctx.setLineDash([]); }
+      const [px, py] = project(m.lon, m.lat), tw = m.ks.length * s + (m.ks.length - 1) * gap; m.ks.forEach((k, i) => ncBadge(ctx, k, mapX + px - tw / 2 + i * (s + gap), mapY + py - s / 2, s, u));
+    }
+    ctx.restore();
+  }
+  function ncSim(ctx, F, project, mapX, mapY, u) { ctx.save(); const r = Math.max(2.4, 4.2 * u); for (const f of F) { const [x, y] = project(...f.geometry.coordinates), a = f.properties.a; ctx.beginPath(); ctx.arc(mapX + x, mapY + y, r, 0, 7); ctx.globalAlpha = .85 - .5 * a; ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = 1 - .6 * a; ctx.strokeStyle = '#7a1fe0'; ctx.lineWidth = Math.max(1.2, 1.9 * u); ctx.stroke(); } ctx.restore(); }
+  function drawNcLegend(g, { nc: { what, radar, sim, sev, real, kinds }, mapX, mapW, u, F }, top) {
+    let y = top + Math.round(20 * u); const step = 34 * u, h = Math.round(15 * u); g.save(); g.textBaseline = 'middle'; g.textAlign = 'left';
+    const row = (label, cells, end) => { g.font = F(14.5, 700); g.fillStyle = '#0f172a'; g.fillText(label, mapX, y); const x0 = mapX + 210 * u, w = Math.min(mapW - 210 * u - 34 * u, 900 * u), cw = w / cells.length; g.font = F(12.5, 600); cells.forEach(([v, c], i) => { g.fillStyle = c; g.fillRect(x0 + i * cw, y - h / 2, cw + .5, h); }); g.strokeStyle = '#1e293b'; g.lineWidth = 1; g.strokeRect(x0, y - h / 2, w, h); g.fillStyle = '#1e293b'; g.textAlign = 'center'; cells.forEach(([v], i) => g.fillText(String(v), x0 + i * cw, y + h / 2 + 8.5 * u)); if (end) g.fillText(end, x0 + w, y + h / 2 + 8.5 * u); g.textAlign = 'left'; y += step; };
+    if (what !== 'density') row('Lightning chance (%)', [[1, '#cdeee1'], ...X.BANDS.map((b) => [b.min, b.fill])], '100');
+    if (what !== 'chance') row('Strikes in 100 km²', nc.key(), 'more');
+    if (radar || sim || real || (sev && kinds.length)) {
+      let x = mapX; const word = (t, wt = 600) => { g.font = F(12.5, wt); g.fillStyle = '#1e293b'; g.fillText(t, x, y); x += g.measureText(t).width; };
+      if (radar) { word('Radar Nowcast, rain: light ', 700); const w = 110 * u, q = g.createLinearGradient(x, 0, x + w, 0); ['#c8e8b4', '#36b038', '#00741c', '#e8e800', '#ffa800', '#ef1c00', '#a30014', '#b40078'].forEach((c, i, A) => q.addColorStop(i / (A.length - 1), c)); g.fillStyle = q; g.fillRect(x, y - 5 * u, w, 10 * u); x += w + 6 * u; word('heavy'); x += 22 * u; }
+      if (sim) { g.beginPath(); g.arc(x + 5 * u, y, 5 * u, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#7a1fe0'; g.lineWidth = 2 * u; g.stroke(); x += 15 * u; word('Simulated lightning'); x += 22 * u; }
+      if (real) { g.beginPath(); g.arc(x + 5 * u, y, 5 * u, 0, 7); g.fillStyle = STRIKE_CLASSES[0][0]; g.fill(); g.strokeStyle = '#1a1205'; g.lineWidth = 1; g.stroke(); x += 15 * u; word('Real strikes'); x += 22 * u; }
+      if (sev) for (const k of kinds) { ncBadge(g, k, x, y - 9 * u, 18 * u, u * .7); x += 23 * u; word(NC_NAME[k] + ' possible'); x += 18 * u; }
+    }
+    g.restore();
+  }
+  function ncPill(ctx, text, x, y, u, F) { ctx.save(); ctx.font = F(15, 700); const w = ctx.measureText(text).width + 22 * u, h = 28 * u; ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = Math.max(1, 1.2 * u); roundRectPath(ctx, x, y, w, h, 7 * u); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#0b1320'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 11 * u, y + h / 2 + .5); ctx.restore(); }
+
   async function renderAnimation(format = 'gif', opts = {}) {
+    const still = format === 'png';
     const run = opts.run || O.run;
     if (!run) throw new Error('No active run to export');
 
     const sizeKey = opts.size || EX.size;
     const extent = opts.extent || EX.extent;
     const withKey = opts.key !== undefined ? !!opts.key : EX.key;
-    const withBbox = opts.bbox !== undefined ? !!opts.bbox : EX.bbox;
-    const withGraticule = opts.graticule !== undefined ? !!opts.graticule : (withBbox && EX.graticule);
-    const animRadar = opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar;
-    const animStrikes = opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes;
+    const N = run.type === 'nowcast' ? ncPick(opts) : null, both = N?.what === 'both';
+    const withBbox = !both && (opts.bbox !== undefined ? !!opts.bbox : EX.bbox);
+    const withGraticule = !both && (opts.graticule !== undefined ? !!opts.graticule : (withBbox && EX.graticule));
+    const animRadar = N ? false : opts.animRadar !== undefined ? !!opts.animRadar : EX.animRadar;
+    const animStrikes = N ? N.real : opts.animStrikes !== undefined ? !!opts.animStrikes : EX.animStrikes;
     const includeSeverity = opts.severity !== undefined ? !!opts.severity : !!(EX.severity && (severityOn ? severityOn() : true));
     const wantHazards4 = (opts.layout || EX.layout) === 'hazards4' && includeSeverity && !X.spreadActive?.();
     const onProgress = opts.onProgress;
     const signal = opts.signal;
 
-    const win = opts.window || animationWindow(run, format);
+    const nowStep = run.step || 0, runMs = run.runStart?.toMillis?.() ?? X.startOf(run)?.getTime();
+    const win = opts.window || (still ? { available: true, isNowcast: true, startMs: runMs, endMs: runMs + 10800000, stepMs: 300000, stepBy: 3, frames: [runMs + nowStep * 300000] } : animationWindow(run, format));
     if (!win.available) throw new Error(win.reason || 'Animation unavailable for this forecast period');
     if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
 
-    const [W, H] = ANIM_SIZES[format]?.[sizeKey] || ANIM_SIZES.gif.landscape;
+    const [W, H] = still ? EXPORTS[sizeKey] || EXPORTS.landscape : ANIM_SIZES[format]?.[sizeKey] || ANIM_SIZES.gif.landscape;
     const info = opts.regionInfo || findAvailableRegionRuns(run);
     const [data, logoImg] = await Promise.all([loadExportData(run, info, extent, includeSeverity), loadBrandLogo()]);
     const { items, mergedGeo, spreadGeo, mergedSevGeo, sevGeos } = data;
-    const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy) : null;
+    const ncFrames = win.isNowcast && X.nowcast?.exportFrames ? await X.nowcast.exportFrames(win.stepBy, still ? [nowStep] : null) : null;
+    let dens = null; if (N) { await loadNcIcons(); if (N.what !== 'chance') { onProgress?.({ phase: 'Working out the lightning density…', index: 0, total: win.frames.length, t: win.startMs }); dens = new Map((await nc.densities(ncFrames.map((f) => f.step), run.frameDurMin || 60)).map((d) => [d.step, d])); } N.kinds = [...new Set(ncFrames.flatMap((f) => f.marks.flatMap((m) => m.ks)))]; }
+    const ncArgs = N ? { ncWhat: N.what, ncRows: (both ? 2 : 1) + (N.radar || N.sim || N.real || (N.sev && N.kinds.length) ? 1 : 0), ncNote: N.radar ? 'Radar is a forecast' : '' } : {};
     const hazards4 = !win.isNowcast && wantHazards4 && sevGeos.length > 0;
     const panelSevGeos = hazards4 ? HAZARD_PANELS.map((p) => mergeHazardSevGeos(sevGeos, p.key)) : null;
     const sevLevels = includeSeverity
@@ -1897,11 +1937,12 @@ export function initExport(deps) {
     const baseLayout = computeLayout({
       W, H, run, extent, items,
       includeStrikes: animStrikes, includeRadar: animRadar, includeSeverity, hazards4, sevLevels,
-      withKey, withBbox, withGraticule, obsStamp: win.startMs,
+      withKey, withBbox, withGraticule, obsStamp: N ? null : win.startMs, ...ncArgs,
     });
     const baseQuad = hazards4 ? computeQuadGeometry(baseLayout) : null;
-    const frameW = hazards4 ? baseQuad.subW : baseLayout.mapW;
-    const frameH = hazards4 ? baseQuad.subH : baseLayout.mapH;
+    const side = both && W >= H * .95, seam = both ? Math.round(6 * baseLayout.u) : 0;   // both maps: next to each other, on a tall picture one above the other
+    const frameW = hazards4 ? baseQuad.subW : side ? Math.floor((baseLayout.mapW - seam) / 2) : baseLayout.mapW;
+    const frameH = hazards4 ? baseQuad.subH : both && !side ? Math.floor((baseLayout.mapH - seam) / 2) : baseLayout.mapH;
 
     onProgress?.({ phase: win.isNowcast ? 'Preparing Nowcast base map…' : 'Preparing map & strikes…', index: 0, total: win.frames.length, t: win.startMs });
 
@@ -1910,7 +1951,7 @@ export function initExport(deps) {
       mapW: frameW, mapH: frameH, extent, items,
       mergedGeo: win.isNowcast ? { type: 'FeatureCollection', features: [] } : mergedGeo,
       spreadGeo: win.isNowcast ? null : spreadGeo,
-      includeStrikes: false, includeRadar: false, includeSeverity: false,
+      includeStrikes: false, includeRadar: false, includeSeverity: false, bare: !!N,
     });
 
     const baseCanvas = document.createElement('canvas');
@@ -1954,6 +1995,8 @@ export function initExport(deps) {
       const obsRadarMs = nf
         ? (nf.a < nowMs - RADAR_STEP ? frameOf(Math.min(nf.b, nowMs - RADAR_STEP)) : null)
         : t;
+      const flow = N && nc.flow(), lead = flow ? Math.round((nf.a / 1000 - flow.t) / 60) : 0;
+      if (N?.radar && flow) { radarBuf.width = frameW; radarBuf.height = frameH; await renderRadarCanvas(radarBuf, nw, se, frameW, frameH, lead > 0 ? nf.a : flow.t * 1000, Math.round(proj.approxZoom), null, null, lead > 0 ? { flow, base: flow.t * 1000, lead: Math.min(nc.last, lead) } : null); }
       const hasRadarNow = animRadar && renderRadarCanvas && obsRadarMs != null;
       if (hasRadarNow) {
         const rdCtx = radarBuf.getContext('2d');
@@ -1978,27 +2021,25 @@ export function initExport(deps) {
       const layout = computeLayout({
         W, H, run, extent, items,
         includeStrikes: animStrikes, includeRadar: animRadar, includeSeverity, hazards4, sevLevels,
-        withKey, withBbox, withGraticule, obsStamp: hasRadarNow ? obsRadarMs : (nf ? null : t), strikeCount,
+        withKey, withBbox, withGraticule, obsStamp: hasRadarNow ? obsRadarMs : (nf ? null : t), strikeCount, ...ncArgs,
       });
+      if (N) layout.nc = N;
 
       const paintFrameContent = (ctx, mx, my, mw, mh, sevOverlay, sevScale) => {
-        ctx.drawImage(baseCanvas, mx, my, mw, mh);
-        if (nf) {
-          drawNowcastPolys(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
-          if (hasRadarNow && radarBuf.width > 0) {
-            ctx.save();
-            ctx.globalAlpha = radarAlpha;
-            ctx.drawImage(radarBuf, mx, my, mw, mh);
-            ctx.restore();
-            drawRiskOutlines(ctx, nf.geo, proj.project, mx, my, sevScale, isDark);
-          }
-          if (nf.marks?.length) drawNowcastMarks(ctx, nf.marks, proj.project, mx, my, sevScale);
-          if (frameStrikes && frameStrikes.length) {
-            const ncDecay = Math.max(3 * 60000, (nf.b - nf.a) / 5);
-            drawAccumulatingStrikes(ctx, frameStrikes, frameEndMs, ncDecay, proj.project, mx, my, sevScale);
-          }
-          return;
+        if (N) {
+          const panel = (what, ox, oy) => {
+            ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, frameW, frameH); ctx.clip(); ctx.drawImage(baseCanvas, ox, oy, frameW, frameH);
+            if (what === 'chance') drawNowcastPolys(ctx, nf.geo, proj.project, ox, oy, sevScale, isDark);
+            else { const d = dens.get(nf.step), [x0, y0] = proj.project(d.w, d.n), [x1, y1] = proj.project(d.e, d.s); ctx.globalAlpha = .85; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(d.cv, ox + x0, oy + y0, x1 - x0, y1 - y0); ctx.globalAlpha = 1; }
+            if (N.radar && radarBuf.width > 0) { ctx.globalAlpha = radarAlpha; ctx.drawImage(radarBuf, ox, oy, frameW, frameH); ctx.globalAlpha = 1; if (what === 'chance') drawRiskOutlines(ctx, nf.geo, proj.project, ox, oy, sevScale, isDark); }
+            if (N.sim && flow && lead > 0) ncSim(ctx, nc.strikesAt(flow.sim, Math.min(nc.last, lead)).features, proj.project, ox, oy, sevScale);
+            if (frameStrikes?.length) drawAccumulatingStrikes(ctx, frameStrikes, frameEndMs, Math.max(180000, (nf.b - nf.a) / 5), proj.project, ox, oy, sevScale);
+            if (N.sev) ncMarks(ctx, nf.marks, proj.project, ox, oy, sevScale);
+            if (both) ncPill(ctx, what === 'chance' ? 'Lightning chance' : 'Lightning density', ox + 12 * layout.u, oy + 12 * layout.u, layout.u, layout.F); ctx.restore();
+          };
+          if (!both) return panel(N.what, mx, my); ctx.fillStyle = '#0f172a'; ctx.fillRect(mx, my, mw, mh); panel('chance', mx, my); return side ? panel('density', mx + mw - frameW, my) : panel('density', mx, my + mh - frameH);
         }
+        ctx.drawImage(baseCanvas, mx, my, mw, mh);
         if (animRadar && radarBuf.width > 0) {
           ctx.save();
           ctx.globalAlpha = radarAlpha;
@@ -2032,7 +2073,7 @@ export function initExport(deps) {
         includeRadar: animRadar,
         sevLevels,
         stampText,
-        progressFrac: totalFrames > 1 ? frameIdx / (totalFrames - 1) : 1,
+        progressFrac: still ? null : totalFrames > 1 ? frameIdx / (totalFrames - 1) : 1,
       };
 
       if (hazards4) {
@@ -2052,6 +2093,7 @@ export function initExport(deps) {
       return { strikeCount };
     };
 
+    if (still) { await drawSingleFrame(win.frames[0], 0, 1); return frameCanvas; }
     if (format === 'video') {
       const mime = pickVideoMime();
       if (mime === null || typeof frameCanvas.captureStream !== 'function') {
@@ -2097,7 +2139,7 @@ export function initExport(deps) {
     }
 
     // GIF animation encoding
-    const gif = createGifEncoder({ width: W, height: H, paletteColors: [...buildGifPalette(isDark), ...dominantColors(baseCanvas, 72)] });
+    const gif = createGifEncoder({ width: W, height: H, paletteColors: [...buildGifPalette(isDark), ...(dens ? nc.key().map((k) => k[1]) : []), ...(N?.sim ? ['#7a1fe0'] : []), ...dominantColors(baseCanvas, 72)] });
     for (let i = 0; i < win.frames.length; i++) {
       const t = win.frames[i];
       const infoFrame = await drawSingleFrame(t, i, win.frames.length);
@@ -2372,11 +2414,9 @@ export function initExport(deps) {
           </div>
         </div>
         <label class="item layer"><span><b>Severe threat (ESTOFEX)</b><small>${activeLayout === 'hazards4' ? 'Per-hazard Level 1–3 contours &amp; legend' : 'Hatched Level 1–3 contours &amp; legend'}</small></span><input type="checkbox" class="switch" id="exSeverity" ${EX.severity ? 'checked' : ''}></label>` : ''}
-        ${!isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : run.type === 'nowcast' ? `
-          <div class="note slim" style="margin:2px 0"><span>Animates the <b>next 3 hours</b> of Nowcast forecasts (${run.frameDurMin || 60} min per frame) using ${EX.file === 'video' ? '5-minute' : '15-minute'} steps.</span></div>
-          <label class="item layer"><span><b>Overlay rain radar</b><small>Observed radar at the end of each frame that has already passed (archive runs)</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
-          <label class="item layer"><span><b>Overlay lightning strikes</b><small>Observed strikes inside each frame window (archive runs)</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
-        ` : `
+        ${run.type === 'nowcast' ? (() => { const n = ncPick(), was = X.startOf(run) && X.endOf(run) && +X.endOf(run) <= Date.now(), sw = (id, k, t, sub, off) => `<label class="item layer"><span><b>${t}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-nc="${k}" ${n[id] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}></label>`, fl = !!nc?.flow(); return `<div class="setgrp"><span class="kicker">What to show</span><div class="seg wide stack" role="group" aria-label="What to show">${[['chance', 'Lightning chance', 'Within 20 km'], ['density', 'Lightning density', 'Strikes in 100 km²'], ['both', 'Both', 'Two maps']].map(([k, l, sub]) => `<button data-ncwhat="${k}" aria-pressed="${n.what === k}"><span>${l}</span><small>${sub}</small></button>`).join('')}</div></div>
+          ${sw('radar', 'ncRadar', 'Radar Nowcast', 'The rain moved along to the start of the window', !fl)}${sw('sim', 'ncSim', 'Simulated lightning', 'Violet rings, not real strikes', !fl)}${sw('sev', 'ncSev', 'Severe storm labels', 'Hail, flooding, gusts and rotation, first 45 minutes')}${sw('real', 'ncReal', 'Real strikes', was ? 'What really happened in this window' : 'Only for times that have passed', !was && !isAnim)}
+          ${isAnim ? `<div class="note slim" style="margin:2px 0"><span>Animates the <b>next 3 hours</b> (${run.frameDurMin || 60} min per frame) in ${EX.file === 'video' ? '5' : '15'} minute steps.</span></div>` : ''}`; })() : !isAnim ? `<label class="item layer"><span><b>Show lightning strikes</b><small>Observed strikes up to now, newest in gold</small></span><input type="checkbox" class="switch" id="exStrikes" ${O.strikes ? 'checked' : ''}></label>` : `
           <label class="item layer"><span><b>Animate rain radar</b><small>Observed radar frames through the HOCO period</small></span><input type="checkbox" class="switch" id="exAnimRadar" ${EX.animRadar ? 'checked' : ''}></label>
           <label class="item layer"><span><b>Accumulate lightning strikes</b><small>Strikes persist and decay in colour as storms evolve</small></span><input type="checkbox" class="switch" id="exAnimStrikes" ${EX.animStrikes ? 'checked' : ''}></label>
         `}
@@ -2425,6 +2465,9 @@ export function initExport(deps) {
           } else if (EX.file === 'kml') {
             const xml = await buildKml(run, info, EX.extent, EX.bbox, hasSev ? EX.severity : false);
             blob = new Blob([xml], { type: 'application/vnd.google-earth.kml+xml' });
+          } else if (run.type === 'nowcast' && !isAnim) {
+            const c = await renderAnimation('png', { run, regionInfo: info, extent: EX.extent, size: EX.size, key: EX.key, bbox: EX.bbox, graticule: EX.bbox, severity: false, signal });
+            blob = await new Promise((resolve, reject) => c.toBlob((b) => b ? resolve(b) : reject(new Error('PNG encode failed')), 'image/png'));
           } else if (isAnim) {
             const res = await renderAnimation(EX.file, {
               run, regionInfo: info, extent: EX.extent, size: EX.size,
@@ -2450,7 +2493,8 @@ export function initExport(deps) {
 
           const outExt = ext;
           const hzTag = activeLayout === 'hazards4' && showSev && EX.severity && EX.file !== 'kml' ? '-4panel-hazards' : '';
-          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? (EX.posterStrikes ? '-poster-lightning' : '-poster') : `-${EX.size}${hzTag}`;
+          const ncTag = run.type === 'nowcast' && EX.file !== 'kml' ? { chance: '-chance', density: '-density', both: '-chance-density' }[ncPick().what] : '';
+          const suffix = EX.file === 'kml' ? '' : EX.file === 'poster' ? (EX.posterStrikes ? '-poster-lightning' : '-poster') : `${ncTag}-${EX.size}${hzTag}`;
           const filename = `${fileBase(run, EX.extent, info.entries)}${suffix}.${outExt}`;
 
           if (action === 'share') {
@@ -2504,6 +2548,8 @@ export function initExport(deps) {
       d.querySelectorAll('[data-layout]').forEach((b) => {
         b.onclick = () => { if (busy) return; EX.layout = b.dataset.layout; if (EX.layout === 'hazards4') EX.severity = true; draw(); };
       });
+      d.querySelectorAll('[data-ncwhat]').forEach((b) => { b.onclick = () => { if (busy) return; EX.ncWhat = b.dataset.ncwhat; draw(); }; });
+      d.querySelectorAll('[data-nc]').forEach((c) => { c.onchange = () => { EX[c.dataset.nc] = c.checked; }; });
       $('exStrikes') && ($('exStrikes').onchange = (e) => setLayer('strikes', e.target.checked));
       $('exAnimRadar') && ($('exAnimRadar').onchange = (e) => { EX.animRadar = e.target.checked; });
       $('exAnimStrikes') && ($('exAnimStrikes').onchange = (e) => { EX.animStrikes = e.target.checked; });
@@ -2539,7 +2585,7 @@ export function initExport(deps) {
 
       const triggerAction = (action) => {
         if (busy) return;
-        if (EX.file === 'png' && O.radar) {
+        if (run.type !== 'nowcast' && EX.file === 'png' && O.radar) {
           confirmRadar = { action };
           draw();
           return;

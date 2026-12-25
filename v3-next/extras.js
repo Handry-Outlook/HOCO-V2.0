@@ -1,11 +1,11 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=34';
+import { initExport } from './export.js?v=35';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=19';
-import { createEnsemble } from './nowcast-ensemble.js?v=23';
+import { createEnsemble } from './nowcast-ensemble.js?v=24';
 import { createSplit } from './nowcast-split.js?v=23';
-import { createBar } from './nowcast-bar.js?v=2';
+import { createBar } from './nowcast-bar.js?v=3';
 let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -991,6 +991,7 @@ function watchLive() {
 export function initExtras(ctx) {
   X = ctx;
   Exp = initExport({
+    nc: { flow: () => X.nowcast?.flow?.() || null, last: FC_LAST, strikesAt, densities: (...a) => Ens.densities(...a), key: () => Ens.key, lite: () => !!Ens?.lite() },
     X, O, setLayer, paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL,
     loadStrikes, strikeFeatures, strikeLayer, STRIKE_CLASSES, riskOutlineLayer,
     getDiffState: () => ({ diffOn, lastDiff }),

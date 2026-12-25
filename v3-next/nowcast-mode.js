@@ -594,12 +594,11 @@ export function createNowcast(X) {
     };
   }
 
-  async function exportFrames(stepBy = 3) {
+  async function exportFrames(stepBy = 3, only = null) {   // only: the steps wanted, for one picture
     if (!st.r) return [];
     ensureShapes();
-    const mx = maxStep(), steps = [];
-    for (let s = 0; s <= mx; s += stepBy) steps.push(s);
-    if (steps.at(-1) !== mx) steps.push(mx);
+    const mx = maxStep(), steps = only ? [...only] : [];
+    if (!only) { for (let s = 0; s <= mx; s += stepBy) steps.push(s); if (steps.at(-1) !== mx) steps.push(mx); }
     const missing = steps.filter(s => !st.geo.has(s) || st.geoDur !== st.dur);
     if (missing.length) {
       const want = missing.map(s => new Promise((res) => waiters.set(`${gen}:${s}`, res)));
@@ -693,7 +692,7 @@ export function createNowcast(X) {
       st.r = null; st.base = st.run = null; st.baseId = 'auto'; st.baseKey = ''; last = null; lastPlaying = false;
       $('sumPeak').textContent = '–'; $('sumWhere').textContent = S.region; $('nowInfo').innerHTML = ''; load();
     },
-    live, step, play, stop, setDuration, durPhrase, exportRun, exportFrames,
+    icons: ICON, live, step, play, stop, setDuration, durPhrase, exportRun, exportFrames,
     getDuration: () => st.dur,
     restyle() { if (S.nowcast) extrasDraw(); },
     recolour() { if (st.r) shape(); },

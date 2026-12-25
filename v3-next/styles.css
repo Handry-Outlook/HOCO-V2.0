@@ -1410,3 +1410,5 @@ body:not(.ens-small) .ens-grid{gap:8px}.ens-stamp{transition:outline-color .12s}
   #moreCtrl{display:inline-flex}.ctrls:not(.more) :is(#searchBtn,#productInfo,#themeBtn,#locateBtn,#homeBtn){display:none!important}body.clean #moreCtrl,body.nc-ens #moreCtrl{display:none!important}
   .ens-pick>span{display:none}body.ens-small .ens-top .ens-bar{margin:0;padding:0}
 }
+@media (max-width:640px){.ncb-set{gap:4px!important}.ncb-set .now-kind{order:0}.ncb-set .now-kind button{padding:0 9px!important;font-size:12px!important}.ncb-set .now-dur{flex:0 1 72px;min-width:0;font-size:12px!important}#ncReal{padding:0 7px!important;font-size:12px!important}.ncb-set .btn.sm:has(.ncb-ic),.ncb-set .btn.icon.sm{width:36px!important;flex:none}}
+@media (max-width:359px){#ncReal{display:none!important}}
