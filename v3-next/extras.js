@@ -231,9 +231,15 @@ function addRadarLayer(coords) {
 function removeRadar() { const map = X.map; if (map.getLayer('radar')) map.removeLayer('radar'); if (map.getSource('radar')) map.removeSource('radar'); MAIN_RADAR.key = ''; O.frameKey = ''; }
 
 // ------------------------------------------------------------------ lightning strikes (same feeds as the classic site)
-const GH = 'https://raw.githubusercontent.com/HandryOutlook/';
-const FEEDS = { recent: GH + 'lightning_data_new/main/lightning_data.json', autumn25: GH + 'lightning_data_new/main/lightning_data_2025_autumn.json',
-  summer26a: GH + 'lightning_data_new_2026/main/lightning_data_2026_summer_part1.json', summer26: GH + 'lightning_data_new_2026/main/lightning_data_2026_summer.json' };
+// Lightning archive: small files per month; index.json says which dates each one holds, so only the file with the right day is loaded.
+// The old big files are only used when that list cannot be read.
+const LA = 'https://raw.githubusercontent.com/Handry-Outlook/lightning_data/main/strikes/', GH = 'https://raw.githubusercontent.com/HandryOutlook/';
+const OLD_FEEDS = [['2025-03-01', '2025-10-18', 'lightning_data_new/main/lightning_data.json'], ['2025-10-01', '2026-06-26', 'lightning_data_new/main/lightning_data_2025_autumn.json'],
+  ['2026-06-26', '2026-06-27', 'lightning_data_new_2026/main/lightning_data_2026_summer_part1.json'], ['2026-06-25', '2100-01-01', 'lightning_data_new_2026/main/lightning_data_2026_summer.json']];
+async function archiveFiles(startMs, endMs) {
+  const files = (await getJson(LA + 'index.json'))?.files, during = (a, b) => Date.parse(a) < endMs && Date.parse(b) >= startMs;
+  return files ? files.filter(f => during(f.from, f.to)).map(f => LA + f.file) : OLD_FEEDS.filter(f => during(f[0], f[1])).map(f => GH + f[2]);
+}
 const METOFFICE = 'https://data.consumer-digital.api.metoffice.gov.uk/v1/lightning';
 const UKWX = 'https://ukwx.duckdns.org/lightning';
 const jsonCache = new Map();
@@ -263,14 +269,8 @@ async function collectStrikes(startMs, endMs) {
   const fromMet = raw => strikesOf(raw).forEach(s => {
     if (s?.coordinates) add(Date.parse(s.strike_time), Number(s.coordinates[0]), Number(s.coordinates[1]));
   });
-  const fromUKWX = raw => ukwxOf(raw).forEach(p => add(p.t, p.lon, p.lat));
-  const jobs = [getJson(FEEDS.recent).then(fromMet)];
-  const start = new Date(startMs), end = new Date(endMs - 1);
-  const overlaps = (a, b) => start < new Date(b) && end >= new Date(a);
-  if (overlaps('2025-09-01', '2026-01-01')) jobs.push(getJson(FEEDS.autumn25).then(fromMet));
-  if (overlaps('2026-05-01', '2026-10-01')) {
-    jobs.push(getJson(FEEDS.summer26a).then(fromMet), getJson(FEEDS.summer26).then(fromMet));
-  }
+  const second = [], fromUKWX = raw => second.push(ukwxOf(raw));
+  const jobs = [archiveFiles(startMs, endMs).then(urls => Promise.all(urls.map(u => getJson(u).then(fromMet))))];
   if (Date.now() - endMs < 36 * 3600000) jobs.push(getJson(METOFFICE, true).then(async raw => {
     fromMet(raw);
     const chunks = (raw?.chunks || []).filter(item => /^\d+$/.test(String(item.chunk)));
@@ -286,6 +286,13 @@ async function collectStrikes(startMs, endMs) {
     jobs.push(getJson(url, live).then(fromUKWX));
   }
   await Promise.all(jobs);
+  // The second network sees many of the same strikes, in whole seconds and a few km off: those are not counted twice
+  const seen = new Map(), cell = (sec, x, y) => `${sec}|${x}|${y}`;
+  for (const p of strikes.values()) { const k = cell(Math.floor(p.t / 1000), Math.floor(p.lon * 14), Math.floor(p.lat * 25)); if (seen.has(k)) seen.get(k).push(p); else seen.set(k, [p]); }
+  const twice = p => { const sec = Math.floor(p.t / 1000), x = Math.floor(p.lon * 14), y = Math.floor(p.lat * 25), w = 111 * Math.cos(p.lat * Math.PI / 180);
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const q of seen.get(cell(sec, x + i, y + j)) || []) if (Math.hypot((q.lon - p.lon) * w, (q.lat - p.lat) * 111) < 4) return true;
+    return false; };
+  for (const list of second) for (const p of list) if (p.t >= startMs && p.t < endMs && !twice(p)) add(p.t, p.lon, p.lat);
   return [...strikes.values()].sort((a, b) => a.t - b.t);
 }
 // newest strikes are gold, fading through orange and red to dark plum

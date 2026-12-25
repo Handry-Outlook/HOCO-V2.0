@@ -5848,10 +5848,22 @@
         const lightningSources = {};   // mapIndex → { sourceId, layerId, clusterLayerId?, data }
         let lightningVisible = {};     // mapIndex → boolean
 
-        const GITHUB_LIGHTNING_URL_1 = 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new/main/lightning_data.json';
-        const GITHUB_LIGHTNING_URL_2 = 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new/main/lightning_data_2025_autumn.json';
-        const GITHUB_LIGHTNING_URL_3 = 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new_2026/main/lightning_data_2026_summer_part1.json';
-        const GITHUB_LIGHTNING_URL_4 = 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new_2026/main/lightning_data_2026_summer.json';
+        // Lightning archive: small files per month. index.json says which dates each one holds, so only the
+        // files with the days of this forecast are downloaded. The old big files are the fallback.
+        const LIGHTNING_ARCHIVE_URL = 'https://raw.githubusercontent.com/Handry-Outlook/lightning_data/main/strikes/';
+        const OLD_LIGHTNING_URLS = [
+            ['2025-03-01', '2025-10-18', 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new/main/lightning_data.json'],
+            ['2025-10-01', '2026-06-26', 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new/main/lightning_data_2025_autumn.json'],
+            ['2026-06-26', '2026-06-27', 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new_2026/main/lightning_data_2026_summer_part1.json'],
+            ['2026-06-25', '2100-01-01', 'https://raw.githubusercontent.com/HandryOutlook/lightning_data_new_2026/main/lightning_data_2026_summer.json']
+        ];
+        async function lightningArchiveUrls(startMs, endMs) {
+            const index = await fetchLightningJson(LIGHTNING_ARCHIVE_URL + 'index.json');
+            const during = (from, to) => Date.parse(from) <= endMs && Date.parse(to) >= startMs;
+            return index?.files
+                ? index.files.filter(f => during(f.from, f.to)).map(f => LIGHTNING_ARCHIVE_URL + f.file)
+                : OLD_LIGHTNING_URLS.filter(f => during(f[0], f[1])).map(f => f[2]);
+        }
         const METOFFICE_LIGHTNING_URL = 'https://data.consumer-digital.api.metoffice.gov.uk/v1/lightning';
 
         // Fetches a lightning feed URL through the shared cache (keyed by URL), so repeat
@@ -5967,16 +5979,14 @@
                 const isUkMetOfficeRegion = currentActiveRegion === 'England' || currentActiveRegion === 'Scotland';
 
                 if (isUkMetOfficeRegion) {
-                    const [githubRaw1, githubRaw2, githubRaw3, githubRaw4, metOfficeRaw] = await Promise.all([
-                        fetchLightningJson(GITHUB_LIGHTNING_URL_1),
-                        fetchLightningJson(GITHUB_LIGHTNING_URL_2),
-                        fetchLightningJson(GITHUB_LIGHTNING_URL_3),
-                        fetchLightningJson(GITHUB_LIGHTNING_URL_4),
+                    const [archiveRaws, metOfficeRaw] = await Promise.all([
+                        lightningArchiveUrls(start.getTime(), end.getTime()).then(urls => Promise.all(urls.map(fetchLightningJson))),
                         fetchLightningJson(METOFFICE_LIGHTNING_URL)
                     ]);
 
-                    allStrikes = allStrikes.concat(extractLightningStrikes(githubRaw1).filter(withinWindow));
-                    allStrikes = allStrikes.concat(extractLightningStrikes(githubRaw2).filter(withinWindow));
+                    archiveRaws.forEach(raw => {
+                        allStrikes = allStrikes.concat(extractLightningStrikes(raw).filter(withinWindow));
+                    });
                     allStrikes = allStrikes.concat(extractLightningStrikes(metOfficeRaw).filter(withinWindow));
 
                     // IMPORTANT: when there are more strikes than fit in one response, the Met
