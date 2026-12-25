@@ -22,7 +22,7 @@ export function createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw, 
     box.querySelectorAll('[data-order]').forEach(b => b.onclick = () => { order = b.dataset.order; marks(); place(); });
     $('ensAll').onclick = () => { all = !all; geom = ''; layout(); sync(); }; $('ensClose').onclick = () => exit();
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); if (all) $('ensAll').click(); else exit(); } });
-    X.map.on('moveend', () => { if (on) area(); });
+    X.map.on('moveend', () => { if (on) area(); }); let wait = 0; $('ensGrid').addEventListener('scroll', () => { if (!wait) wait = setTimeout(() => { wait = 0; sync(); }, 80); }, { passive: true });   // stamps are drawn when they come into view
   }
   const marks = () => { box.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.size === size)); box.querySelectorAll('[data-order]').forEach(b => b.setAttribute('aria-pressed', b.dataset.order === order)); };
   function build() { const g = $('ensGrid'); if (stamps.length) return place(); for (let z = 0; z < 20; z++) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ens-stamp'; b.dataset.z = z; b.innerHTML = `<canvas></canvas><span class="ens-no">${z ? z + 1 : 'Main'}</span><span class="ens-tag"></span>`; b.onclick = () => choose(z); g.append(b); stamps.push({ z, el: b, cv: b.firstChild, rc: document.createElement('canvas') }); } geom = ''; layout(); place(); }
@@ -49,7 +49,7 @@ export function createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw, 
     const m = A.getBoundingClientRect(); set($('ensTag'), { left: m.left + m.width / 2, top: sm ? m.top + 10 : top + 4 }); $('ensTag').classList.toggle('hidden', sm && all);
     const g = $('ensGrid'), gr = g.getBoundingClientRect(), gap = 6, gw = box.clientWidth - 20, gh = Math.max(90, box.getBoundingClientRect().bottom - gr.top - 16); let s;
     if (sm && !all) { s = Math.max(84, Math.floor((gh - gap) / 2)); g.style.gridTemplateRows = `repeat(2, ${s}px)`; g.style.gridTemplateColumns = ''; g.style.gridAutoColumns = s + 'px'; g.style.gridAutoFlow = 'column'; }
-    else { let c = 3; if (sm) s = Math.floor((gw - 2 * gap) / 3); else { s = 0; for (let q = 3; q <= 10; q++) { const r = Math.ceil(20 / q), v = Math.min((gw - (q - 1) * gap) / q, (gh - (r - 1) * gap) / r); if (v > s) { s = v; c = q; } } s = Math.max(84, Math.floor(s)); } g.style.gridTemplateRows = ''; g.style.gridAutoFlow = 'row'; g.style.gridAutoColumns = ''; g.style.gridTemplateColumns = `repeat(${c}, ${s}px)`; g.style.gridAutoRows = s + 'px'; }
+    else { let c = 3; if (sm) s = Math.floor((g.clientWidth - 6 - 2 * gap) / 3); else { s = 0; for (let q = 3; q <= 10; q++) { const r = Math.ceil(20 / q), v = Math.min((gw - (q - 1) * gap) / q, (gh - (r - 1) * gap) / r); if (v > s) { s = v; c = q; } } s = Math.max(84, Math.floor(s)); } g.style.gridTemplateRows = ''; g.style.gridAutoFlow = 'row'; g.style.gridAutoColumns = ''; g.style.gridTemplateColumns = `repeat(${c}, ${s}px)`; g.style.gridAutoRows = s + 'px'; }
     g.dataset.s = s; for (const q of stamps) { q.el.style.width = q.el.style.height = s + 'px'; q.key = ''; } X.map.resize(); baseKey = ''; if (view) area();
   }
   // ---- the area, a square around the middle of the big map, and its background
