@@ -3,7 +3,7 @@
 import { initExport } from './export.js?v=42';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=20';
-import { createEnsemble } from './nowcast-ensemble.js?v=29';
+import { createEnsemble } from './nowcast-ensemble.js?v=30';
 import { createSplit } from './nowcast-split.js?v=25';
 import { createBar } from './nowcast-bar.js?v=5';
 let Bar = null;
@@ -528,7 +528,7 @@ function soundings() {
 }
 export function syncForecastLayers() {
   const map = X.map, spread = X.spreadActive();
-  const visible = O.forecast && !spread;
+  const visible = O.forecast && !spread && !Ens?.covers();   // never under the lightning density or another field of the 20 versions
   if (map.getLayer('hoco-line')) map.setLayoutProperty('hoco-line', 'visibility', visible ? 'visible' : 'none');
   if (map.getLayer('hoco-fill')) map.setLayoutProperty('hoco-fill', 'visibility', visible && !O.outlines && !diffOn ? 'visible' : 'none');
   if (map.getLayer('hoco-diff')) map.setLayoutProperty('hoco-diff', 'visibility', spread ? 'none' : 'visible');
