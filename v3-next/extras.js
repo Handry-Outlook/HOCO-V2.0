@@ -1,9 +1,9 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=43';
+import { initExport } from './export.js?v=44';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
-import { mesh, sprout, meld, wane, tune, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=22';
-import { createEnsemble } from './nowcast-ensemble.js?v=32';
+import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=23';
+import { createEnsemble } from './nowcast-ensemble.js?v=33';
 import { createSplit } from './nowcast-split.js?v=26';
 import { createBar } from './nowcast-bar.js?v=5';
 let Bar = null;
@@ -152,7 +152,7 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
     const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), Q1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
     for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); m.b(j, B1); m.q?.(j, Q1); const row = j * Wd * 4;
       for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!(a | b | c | d || nw > 0 || B1[i] > .1)) continue; const wx = fx - x0, wy = fy - y0; let v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
-        if (B1[i] > .01) { let s = 0; const e = 2 ** (z - 7); for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(RING[q] * e), y0 + Math.round(RING[q + 1] * e)); const f = Math.min(.75, B1[i] * MIX); v = v * (1 - f) + s / 10 * f; if (B1[i] > .05) { s = 0; for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(WIDE[q] * e), y0 + Math.round(WIDE[q + 1] * e)); s = 125 * (1 - Math.exp(-s / 500)) * Math.min(1, B1[i] * 3.5); if (s > v) v = s; } }   // big systems: the cores melt into the rain around them
+        if (B1[i] > .01) { let s = 0; const e = 2 ** (z - 7); for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(RING[q] * e), y0 + Math.round(RING[q + 1] * e)); const f = Math.min(.75, B1[i] * MIX); v = v * (1 - f) + s / 10 * f; if (B1[i] * MELT > .05) { s = 0; for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(WIDE[q] * e), y0 + Math.round(WIDE[q + 1] * e)); s = 125 * (1 - Math.exp(-s / 500)) * Math.min(1, B1[i] * 3.5 * MELT); if (s > v) v = s; } }   // big systems: the cores melt into the rain around them
         const k = Math.max(0, Math.min(510, Math.round(meld(tune(wane(v + Z1[i] * Math.min(1, v / 40), B1[i]), Q1[i]), nw)))) * 4, o = row + i * 4; out[o] = L[k]; out[o + 1] = L[k + 1]; out[o + 2] = L[k + 2]; out[o + 3] = L[k + 3]; } }
     g.putImageData(img, 0, 0); return got;
   }

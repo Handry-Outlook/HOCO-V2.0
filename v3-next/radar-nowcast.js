@@ -15,7 +15,7 @@ const at = (f, nc, nr, x, y) => { x = clip(x, 0, nc - 1.001); y = clip(y, 0, nr 
 // w.b: how much a place belongs to a system, 0 to 1. w.k: for each of the 3 hours how fast systems fade there, 0.15 to 1.5 (CL.dying). All of the rain weakens, its cores more (CORE: per dBZ above 35), and the
 // cores melt into the rain around them (MIX, extras.js).
 const CORE = .3, AGE = (lead) => lead <= 60 ? .4 * lead / 60 : lead <= 120 ? .4 + .32 * (lead - 60) / 60 : .72 + .28 * Math.min(1, (lead - 120) / 60);
-export const MIX = .5 / CORE;   // share of the surroundings in a pixel, per unit of b
+export const MELT = .4, MIX = .5 * MELT / CORE;   // share of the surroundings in a pixel, per unit of b
 export const wane = (v, b) => b > 0 && v > 117.5 ? v - Math.min(.6, b) * (v - 117.5) : v;   // v in the tiles' own units (117.5 = 35 dBZ)
 // Rain already there, a little stronger where the chance of lightning is high and weaker where it is low (nowcast-main.js), from half an hour ahead, only the main version and only above 30 dBZ. d in the tiles' units
 export const tune = (v, d) => d && v > 100.7 ? Math.max(100.7, v + d * Math.min(1, (v - 100.7) / 26.9)) : v;

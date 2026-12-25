@@ -4,10 +4,10 @@ import { contours } from './vendor-d3-contour.js';
 import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=88';
 import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=88';
 import * as SH from './nowcast-showers.js?v=88';
-import * as CL from './nowcast-clouds.js?v=88';
-import { zaps, room, bend } from './radar-nowcast.js?v=22';
+import * as CL from './nowcast-clouds.js?v=89';
+import { zaps, room, bend } from './radar-nowcast.js?v=23';
 import * as TU from './nowcast-tune.js?v=2';
-import * as MV from './nowcast-main.js?v=91';
+import * as MV from './nowcast-main.js?v=92';
 import * as CF from './nowcast-field.js?v=88';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -298,7 +298,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
     grow = (z, old = {}) => { let L = z ? sprout(z) : newRain; L = CL.along(GW, L, steadyMot, S.z0); L = L.concat(CL.seeds(GW, P3, S.z0, steadyMot, L, li, H3, T, old.trigger ? () => .5 : trig, z, was)); if (z) L = L.map(s => ({ ...s, z })); return room(GW, L, S.z0, steadyMot, old.air ? [] : airNear, old.air ? null : roof, old.risk ? null : risk, lit30, dies, z, !!old.crowd); }; allNew = grow(0); } }
   // the main version takes the new storms most of the versions agree on, and learns from the chance where storms get stronger or weaker
   const wet = grow && GW.blur(Float32Array.from(S.z0, v => v >= 18 ? 1 : 0), 40), wide = (s) => Math.max(0, Math.min(1, (wet[Math.max(0, Math.min(GW.NR - 1, s.r)) * GW.NC + Math.max(0, Math.min(GW.NC - 1, s.q))] - .3) / .2)), E = grow && { id: q.id, grow, wide }, ch = slots15 && MV.chanceAt(slots15, msg.dim, msg.box); if (E && ch) { const t0 = performance.now(); allNew = MV.agreed(allNew, versions(E).map(m => m.rain), ch, wide); tm.agreed = Math.round(performance.now() - t0); }
-  msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), b: big, k: fade, ...(() => { const old = CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T, big, fade); return { simOld: old.length, sim0: old, sim: (ch ? MV.thinned(old, ch) : old).concat(zaps(allNew)), q: ch ? MV.strength(GW, slots15, msg.dim) : null }; })() } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
+  msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), b: big && CL.whole(GW, S.z0, big), k: fade, ...(() => { const old = CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T, big, fade); return { simOld: old.length, sim0: old, sim: (ch ? MV.thinned(old, ch) : old).concat(zaps(allNew)), q: ch ? MV.strength(GW, slots15, msg.dim) : null }; })() } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
   ENS[slot] = E; postMessage(msg); members({ id: q.id, slot }); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
   // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
