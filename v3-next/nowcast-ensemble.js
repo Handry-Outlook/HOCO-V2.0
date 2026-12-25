@@ -60,7 +60,7 @@ export function createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw, 
   function base() {
     const s = +$('ensGrid').dataset.s || 120, style = X.styleUrl(), key = [s, size, style, view.c.map(v => v.toFixed(3))].join(); if (key === baseKey) return; baseKey = key; const el = $('ensBase'); el.style.width = el.style.height = s + 'px'; const zoom = Math.log2(360 * s / (512 * (view.e - view.w)));
     const take = () => { if (baseKey !== key || !on) return; const cv = document.createElement('canvas'), c = baseMap.getCanvas(); cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); baseCv = cv; stamps.forEach(q => q.key = ''); sync(); };
-    if (!baseMap) { baseMap = new mapboxgl.Map({ container: 'ensBase', style, center: view.c, zoom, interactive: false, attributionControl: false, projection: 'mercator', preserveDrawingBuffer: true, fadeDuration: 0 }); baseMap.styleKey = style; }
+    if (!baseMap) { baseMap = new mapboxgl.Map({ container: 'ensBase', style, center: view.c, zoom, interactive: false, attributionControl: false, projection: 'mercator', preserveDrawingBuffer: true, fadeDuration: 0 }); baseMap.styleKey = style; baseMap.on('style.load', () => { for (const l of baseMap.getStyle().layers) if (l.type === 'symbol' && !/settlement|place/.test(l.id)) baseMap.setLayoutProperty(l.id, 'visibility', 'none'); }); }   // only towns, no big names of countries
     else { baseMap.resize(); if (baseMap.styleKey !== style) { baseMap.setStyle(style, { diff: false }); baseMap.styleKey = style; } baseMap.jumpTo({ center: view.c, zoom }); }
     baseMap.once('idle', take);
   }
@@ -74,7 +74,7 @@ export function createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw, 
     const fc = lead > 0 ? { flow: F, base: F.t * 1000, lead } : null, dn = Math.min(n, 260); await renderRadarCanvas(q.rc, { lng: view.w, lat: view.n }, { lng: view.e, lat: view.s }, dn, dn, fc ? t : F.t * 1000, Math.log2(360 * dn / (512 * (view.e - view.w))) + .5, null, null, fc); if (!on) return;
     if (q.cv.width !== n) q.cv.width = q.cv.height = n; const g = q.cv.getContext('2d'); g.clearRect(0, 0, n, n); if (baseCv) g.drawImage(baseCv, 0, 0, n, n); g.globalAlpha = X.radarOpacity ? X.radarOpacity() : .85; g.imageSmoothingEnabled = dn < n; g.drawImage(q.rc, 0, 0, n, n); g.globalAlpha = 1;
     const my = (a) => Math.asinh(Math.tan(a * D)), y0 = my(view.n), y1 = my(view.s), X1 = (lo) => (lo - view.w) / (view.e - view.w) * n, Y1 = (la) => (y0 - my(la)) / (y0 - y1) * n;
-    if (fc && O.strikes) for (const p of strikesAt(F.sim, lead).features) { const [lo, la] = p.geometry.coordinates; if (la < view.s || la > view.n || lo < view.w || lo > view.e) continue; g.beginPath(); g.arc(X1(lo), Y1(la), 2.1 * dpr, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.2 * dpr; g.strokeStyle = '#7a1fe0'; g.stroke(); }
+    if (fc && O.strikes) for (const p of strikesAt(F.sim, lead).features) { const [lo, la] = p.geometry.coordinates; if (la < view.s || la > view.n || lo < view.w || lo > view.e) continue; g.beginPath(); g.arc(X1(lo), Y1(la), (s < 110 ? 1.1 : 1.4) * dpr, 0, 7); g.lineWidth = .9 * dpr; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#7a1fe0'; g.fill(); }
     const a = n / 2, l = 5 * dpr; g.lineWidth = 1.5 * dpr; g.strokeStyle = '#0d1b2e'; g.beginPath(); g.moveTo(a - l, a); g.lineTo(a + l, a); g.moveTo(a, a - l); g.lineTo(a, a + l); g.stroke(); q.key = key; q.flow = F;
   }
   function enter() {

@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=82';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=83';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -81,12 +81,12 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=82', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=83', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
       if (m.base) return;
-      if ('ens' in m) { X.extras().onEns?.(m.ens); return; }   // the 19 other versions, asked for by the ensemble view
+      if ('ens' in m) { const r = st.pend || (st.drawn === st.id ? st.r : null); if (r) r.ens = m.ens; if (r && r === st.r) X.extras().onEns?.(m.ens); return; }   // the 19 other versions, for the ensemble view
       if ('prog' in m) { if (st.drawn !== st.id) prep(m.prog, stepText(Math.max(st.prog || 0, m.prog))); return; }
       if (m.ready) return commit();
       if (m.step) { if (!st.r) status(m.step); return; }
@@ -698,7 +698,7 @@ export function createNowcast(X) {
     recolour() { if (st.r) shape(); },
     extras() { last = null; lastPlaying = false; if (st.r) obs(); },
     set(k, on) { st[k] = on; extrasDraw(); },
-    askEns() { if (st.r && worker) worker.postMessage({ ens: true, id: st.drawn, slot: 'a', n: 19 }); },
+    askEns() { if (st.r?.ens) return Promise.resolve().then(() => X.extras().onEns?.(st.r.ens)); if (st.r && worker) worker.postMessage({ ens: true, id: st.drawn, slot: 'a', n: 19 }); },
     get: (k) => st[k],
     follow(n) { if (!st.r || st.loading || st.play) return; n = Math.max(0, Math.min(maxStep(), n)); if (n !== st.step) { st.step = n; dock(); draw(true); } },   // split view: the risk areas go along with the radar time
     why,

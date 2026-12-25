@@ -1,12 +1,12 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=82';
+import * as N from './nowcast-core.js?v=83';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=82';
-import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=82';
-import * as SH from './nowcast-showers.js?v=82';
-import * as CL from './nowcast-clouds.js?v=82';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=83';
+import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=83';
+import * as SH from './nowcast-showers.js?v=83';
+import * as CL from './nowcast-clouds.js?v=83';
 import { zaps, room } from './radar-nowcast.js?v=15';
-import * as CF from './nowcast-field.js?v=82';
+import * as CF from './nowcast-field.js?v=83';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -288,7 +288,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
     // the new storms of one version: 0 is the main one, 1 and up are the other members of the ensemble
     grow = (z) => { let L = z ? sprout(z) : newRain; L = CL.along(GW, L, steadyMot, S.z0); L = L.concat(CL.seeds(GW, P3, S.z0, steadyMot, L, li, H3, T, trig, z, was)); if (z) L = L.map(s => ({ ...s, z })); return room(GW, L, S.z0, steadyMot, airNear, roof, risk, lit30, dies, z); }; allNew = grow(0); } }
   msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, rain: allNew, d: CL.fading(GW, S.z0), b: big, k: fade, ...(() => { const old = CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slots15 || [], G2.NC, near.filter(p => p[2] < T).length, T, big, fade); return { simOld: old.length, sim: old.concat(zaps(allNew)) }; })() } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
-  ENS[slot] = grow && { id: q.id, grow, simOld: msg.flow.simOld }; postMessage(msg); if (dead()) return;
+  ENS[slot] = grow && { id: q.id, grow, simOld: msg.flow.simOld }; postMessage(msg); members({ id: q.id, slot }); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
   // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
   // the page draws once, when nothing that changes the map is still on its way ('ready')
