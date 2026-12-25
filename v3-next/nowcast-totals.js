@@ -1,0 +1,11 @@
+// Rain totals for the 20 versions of the Radar Nowcast, in a worker of its own. For every version the rain is worked out every 5 minutes for 3 hours on a grid of about 3.5 km, with the same movement, growth, fading
+// and new storms as in its pictures, and added up in mm. Answers version by version: 12 sums, one for each quarter of an hour, in units of 0.02 mm.
+import { mesh, sprout, wane, meld, MIX } from './radar-nowcast.js?v=16';
+const RATE = Float32Array.from({ length: 512 }, (_, v) => { const m = (10 ** (Math.min(v * 56 / 188, 56) / 10) * .005) ** .625 * .3; return v < 14 || m < .05 ? 0 : m / 12; });   // mm in 5 minutes; hail would give far too much above 56 dBZ
+let job = 0;
+onmessage = async ({ data: q }) => { const me = ++job, { root, list, raw, rz, rx, ry, rw, rh, view, W, H, id } = q, dx = new Float32Array(W), dy = new Float32Array(W), dz = new Float32Array(W), db = new Float32Array(W), px = (view.gx1 - view.gx0) / W, py = (view.gy1 - view.gy0) / H, up = 2 ** (rz - view.z), get = (x, y) => x < 0 || y < 0 || x >= rw || y >= rh ? 0 : raw[y * rw + x];
+  for (const m of list) { const F = m.z ? { ...root, root, mem: m } : root, sum = new Float32Array(W * H), out = new Uint16Array(W * H * 12);
+    for (let lead = 5; lead <= 180; lead += 5) { if (me !== job) return; const M = mesh(F, lead, view, W, H), N = sprout(W, H, view, m.z ? m.rain : root.rain, lead);
+      for (let j = 0; j < H; j++) { M.x(j, dx); M.y(j, dy); M.z(j, dz); M.b(j, db); const y0 = view.gy0 + (j + .5) * py; for (let i = 0; i < W; i++) { const x = Math.floor((view.gx0 + (i + .5) * px - dx[i]) * up) - rx, y = Math.floor((y0 - dy[i]) * up) - ry; let v = get(x, y); const b = db[i]; if (b > .02) { const f = Math.min(.75, b * MIX); v = v * (1 - f) + f * (get(x - 4, y - 1) + get(x + 4, y + 1) + get(x - 1, y + 4) + get(x + 1, y - 4)) / 4; } if (v > 0) v = wane(v + dz[i] * Math.min(1, v / 40), b); const n = N ? N[j * W + i] : 0; if (n > 0) v = v > 0 ? meld(v, n) : n; if (v > 14) sum[j * W + i] += RATE[Math.min(511, v | 0)]; } }
+      if (lead % 15 === 0) { const o = (lead / 15 - 1) * W * H; for (let k = 0; k < sum.length; k++) out[o + k] = Math.min(65535, sum[k] * 50); } if (lead % 60 === 0) await new Promise(r => setTimeout(r)); }
+    postMessage({ id, z: m.z, out }, [out.buffer]); } postMessage({ id, done: true }); };

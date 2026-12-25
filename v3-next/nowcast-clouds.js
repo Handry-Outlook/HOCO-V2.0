@@ -2,8 +2,8 @@
 // cooling is traced back up to an hour along the cloud movement, carried forward to now, and its own signs decide how likely lightning is along its path in the next 1, 2 and 3
 // hours: how cold it is, how fast it cools, its size and growth, how it stands out from the cloud around it, light radar echoes, instability, Hourcast, and other clouds growing
 // nearby. Learned from about 510,000 cloud snapshots on 64 days; the 7 demo storm days were kept out of the "held" set.
-import * as N from './nowcast-core.js?v=83';
-import { image, sunUp } from './nowcast-sat.js?v=83';
+import * as N from './nowcast-core.js?v=84';
+import { image, sunUp } from './nowcast-sat.js?v=84';
 export const SIGNS = ['p', 'c10', 'c20', 'c30', 'c40', 'c60', 'pMaxPast', 'acc', 'area', 'areaUp', 'area0', 'ring', 'ringFar', 'cover', 'rough', 'li', 'liMin', 'hc', 'hcMax', 'hour', 'dist', 'act', 'rad', 'radUp', 'wet', 'crowd', 'crowdCold', 'speed', 'hill', 'coast', 'seen', 'far30'];
 export const LAG = 20, times = (m) => [0, 10, 20, 30, 40, 60].map(a => (m - LAG - a) * 60000);   // which pictures it needs, newest first
 const sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v, med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };

@@ -2,8 +2,8 @@
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
 import { initExport } from './export.js?v=34';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=2';
-import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=15';
-import { createEnsemble } from './nowcast-ensemble.js?v=5';
+import { mesh, sprout, meld, wane, MIX, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=16';
+import { createEnsemble } from './nowcast-ensemble.js?v=6';
 import { createSplit } from './nowcast-split.js?v=9';
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -128,6 +128,8 @@ function radarTileWindow(nw, se, targetZoom, far = 1) {   // far: how many piece
     z--;
   }
 }
+// The radar picture as numbers (the tiles' own units) for a block of pixels at zoom z, for the rain totals of the ensemble
+async function rawTiles(t, z, x0, y0, w, h) { const o = new Uint16Array(w * h), n = 2 ** z, jobs = []; for (let ty = y0 >> 8; ty <= (y0 + h - 1) >> 8; ty++) for (let tx = x0 >> 8; tx <= (x0 + w - 1) >> 8; tx++) jobs.push(loadTile(frameOf(t), z, ((tx % n) + n) % n, ty).then(d => { if (!d) return; for (let y = Math.max(y0, ty * 256); y < Math.min(y0 + h, ty * 256 + 256); y++) for (let x = Math.max(x0, tx * 256); x < Math.min(x0 + w, tx * 256 + 256); x++) o[(y - y0) * w + x - x0] = d[((y & 255) << 8) | (x & 255)]; })); await Promise.all(jobs); return o; }
 const RING = [6, 2, 3, -7, -6, -4, -4, 7, 13, -8, -10, -12, -13, 9, 9, 13, 1, 16, 17, 3], WIDE = [14, 5, 6, -17, -15, -9, -10, 16, 24, -14, -19, 23, -25, -20, 20, 25, 1, 33, -34, 3];   // ten points 4 to 12 km away, and ten 11 to 25 km away, in radar pixels at the sharpest zoom
 export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, guard, win, fc = null) {
   const { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 } = win || radarTileWindow(nw, se, targetZoom, fc ? 2 : 1);
@@ -1036,7 +1038,7 @@ export function initExtras(ctx) {
   $('obsNow').onclick = () => { stop(); if (O.tNow != null) setTime(O.tNow, true); else { O.strikeData = null; syncObs(); } };
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   Split = createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, loadStrikes, strikeFeatures, strikeLayer, flowNow, hm, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
-  Ens = createEnsemble({ X, O, renderRadarCanvas, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawSim(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
+  X.syncForecast = syncForecastLayers; Ens = createEnsemble({ X, O, renderRadarCanvas, rawTiles, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawSim(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
   $('obsEns').onclick = () => { stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The 20 versions appear once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); if (O.t - O.t0 < 5 * 60000) setTime(O.t0 + 60 * 60000); };   // an hour ahead: at the start all versions are the same
   $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
   $('obsFc').onclick = () => { if (Ens.active()) return Ens.exit(); if (Split.active()) return Split.exit(); stop(); O.fc = !O.fc; try { localStorage.setItem('hocoRadarNowcast', O.fc ? '1' : '0'); } catch (e) {} O.strikeData = null; if (!O.fc) O.t = null; MAIN_RADAR.key = ''; if (O.fc && !X.nowcast?.flow?.()) X.toast?.('The Radar Nowcast appears once the Nowcast has loaded.'); syncObs(); };
