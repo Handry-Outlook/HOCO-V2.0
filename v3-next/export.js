@@ -2031,6 +2031,7 @@ export function initExport(deps) {
             if (what === 'chance') drawNowcastPolys(ctx, nf.geo, proj.project, ox, oy, sevScale, isDark);
             else { const d = dens.get(nf.step), [x0, y0] = proj.project(d.w, d.n), [x1, y1] = proj.project(d.e, d.s); ctx.globalAlpha = .85; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(d.cv, ox + x0, oy + y0, x1 - x0, y1 - y0); ctx.globalAlpha = 1; }
             if (N.radar && radarBuf.width > 0) { ctx.globalAlpha = radarAlpha; ctx.drawImage(radarBuf, ox, oy, frameW, frameH); ctx.globalAlpha = 1; if (what === 'chance') drawRiskOutlines(ctx, nf.geo, proj.project, ox, oy, sevScale, isDark); }
+            if (what === 'density') drawRiskOutlines(ctx, dens.get(nf.step).geo, proj.project, ox, oy, sevScale, isDark);
             if (N.sim && flow && lead > 0) ncSim(ctx, nc.strikesAt(flow.sim, Math.min(nc.last, lead)).features, proj.project, ox, oy, sevScale);
             if (frameStrikes?.length) drawAccumulatingStrikes(ctx, frameStrikes, frameEndMs, Math.max(180000, (nf.b - nf.a) / 5), proj.project, ox, oy, sevScale);
             if (N.sev) ncMarks(ctx, nf.marks, proj.project, ox, oy, sevScale);

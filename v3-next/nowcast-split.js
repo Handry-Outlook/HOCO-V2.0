@@ -31,9 +31,9 @@ export function createSplit({ X, O, paintRadar, newRadarState, addCanvasRadar, l
   let wait = 0; const later = () => { if (on && !wait) wait = setTimeout(() => { wait = 0; live().forEach(mirror); }, 60); };
   const SEEN = { chance: ['visible', 'visible'], 'chance-real': ['none', 'visible'], 'amount-real': ['none', 'none'] };
   function mirror(p) {
-    if (!on || !p.ready) return; const { map, base, have, seen, id: s } = p; let S; try { S = X.map.getStyle(); } catch { return; } if (!S?.layers?.length) return; const own0 = { radar: 'radar-' + s, strikes: 'strikes-' + s, 'ens-field': 'ens-field-' + s }, want = new Set(), order = []; let next;
+    if (!on || !p.ready) return; const { map, base, have, seen, id: s } = p; let S; try { S = X.map.getStyle(); } catch { return; } if (!S?.layers?.length) return; const own0 = { radar: 'radar-' + s, strikes: 'strikes-' + s, 'ens-field': 'ens-field-' + s, 'ens-line': 'ens-line-' + s }, want = new Set(), order = []; let next;
     for (let l of [...S.layers].reverse()) {
-      if (base.has(l.id)) { next = l.id; continue; } if (l.id === 'sim-strikes' && isReal(p)) continue; const own = own0[l.id]; if (own) { if (map.getLayer(own)) { order.push([own, next]); next = own; } continue; }
+      if (base.has(l.id)) { next = l.id; continue; } if ((l.id === 'sim-strikes' && isReal(p)) || /^ens-real/.test(l.id)) continue; const own = own0[l.id]; if (own) { if (map.getLayer(own)) { order.push([own, next]); next = own; } continue; }
       const src = S.sources[l.source]; if (!src || src.type === 'canvas') continue; const vis = SEEN[p.role]?.[l.id === 'hoco-fill' ? 0 : l.id === 'hoco-line' ? 1 : 2]; if (vis) l = { ...l, layout: { ...l.layout, visibility: vis } }; want.add(l.id); const { data, ...rest } = src, k = JSON.stringify(rest), old = seen.get(l.source);
       if (old && old.k !== k) { for (const [id, h] of have) if (h.src === l.source) { if (map.getLayer(id)) map.removeLayer(id); have.delete(id); } if (map.getSource(l.source)) map.removeSource(l.source); seen.delete(l.source); }
       if (!map.getSource(l.source)) { map.addSource(l.source, { ...src }); seen.set(l.source, { k, data }); } else if (src.type === 'geojson' && seen.get(l.source).data !== data) { map.getSource(l.source).setData(data); seen.get(l.source).data = data; }
