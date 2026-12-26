@@ -1,7 +1,7 @@
 // HOCO v3 account side: settings, compare maps (+ load a run into a map), accuracy, AI HOCO status,
 // upgrade requests, API access, install, tutorial, embed code, Europe map, ad spaces.
 import { HAZARD_PANELS, SEVERITY_LEVELS, hazardSeverityGeo, severityAt, syncSeverityLayers } from './severity.js?v=9';
-import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=3';
+import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=4';
 import { MANUAL_CATS, manualRegion } from './manual-outlook.js?v=5';
 // Manual HOCO outlooks: categories (5/15/30/45/60% on their map) instead of percentages
 const isOutlook = (r) => r?.type === 'outlook';
@@ -18,6 +18,8 @@ export function getSettings() { try { return { ...DEFAULTS, ...JSON.parse(localS
 function saveSettings(patch) { const s = { ...getSettings(), ...patch, styleV2: true }; try { localStorage.setItem('hocoSettings', JSON.stringify(s)); } catch (e) { } X.applySettings(s, patch); return s; }
 function dialog(html, label, wide) {
   const d = $('cookieDlg');
+  d.setAttribute('role', 'presentation');
+  d.dataset.dlg = label;
   d.innerHTML = `<section class="dialog${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${html}</section>`;
   d.classList.remove('hidden');
   d.querySelectorAll('[data-x]').forEach(b => b.onclick = () => d.classList.add('hidden'));
@@ -31,22 +33,22 @@ function forecastProductDetails() {
   const rows = schedules.flatMap(({ regions, interval }) => regions.map(region => {
     const cadence = `Every ${interval}h`;
     const ai = traditionalOnlyRegion(region) ? '<td class="muted">Unavailable</td>' : `<td>${cadence}</td>`;
-    return `<tr><th scope="row">${region}</th><td>${cadence}</td>${ai}<td>${cadence}</td></tr>`;
+    return `<tr><th scope="row">${region}</th><td>${cadence}</td>${ai}<td>${cadence}</td><td>Every 5m</td></tr>`;
   })).join('');
   const starts = schedules.map(({ interval, hours }) => {
     const times = hours.map(hour => `${pad(hour)}:05`).map(time => `<time datetime="${time}">${time}</time>`).join('');
     return `<dt>${interval}-hourly starts (UTC)</dt><dd>${times}</dd>`;
   }).join('');
   return `<div class="forecast-product-details"><table class="forecast-schedule" aria-describedby="forecast-schedule-note">
-      <caption>Scheduled runs for Days 0–2</caption>
-      <thead><tr><th scope="col">Region</th><th scope="col">${PRODUCTS.automated.label}</th><th scope="col">${PRODUCTS.ai.label}</th><th scope="col">${PRODUCTS.timing.label}</th></tr></thead>
+      <caption>Forecast products &amp; schedules</caption>
+      <thead><tr><th scope="col">Region</th><th scope="col">${PRODUCTS.automated.label}</th><th scope="col">${PRODUCTS.ai.label}</th><th scope="col">${PRODUCTS.timing.label}</th><th scope="col">Nowcast</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <dl class="forecast-starts">${starts}</dl>
+    <dl class="forecast-starts">${starts}<dt>Nowcast updates</dt><dd>Every 5 minutes · next 3 hours (live radar, lightning, satellite &amp; Hourcast)</dd></dl>
     <small class="muted" id="forecast-schedule-note">Maps appear after processing finishes. AI HOCO can be skipped for individual runs.</small>
     <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Manual HOCO</b> (England and Scotland) is the forecaster's own outlook, issued by hand on thunderstorm days, mostly in summer. It uses five categories (Low, Slight, Enhanced, Moderate, High), with a black outline where severe weather is possible. Updates are published as new versions, and every version is kept.</p>
-    <dl class="forecast-defs">${['automated','ai','timing'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}</dd>`).join('')}</dl>
-    <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2.</small></div>`;
+    <dl class="forecast-defs">${['automated','ai','timing','nowcast'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}</dd>`).join('')}</dl>
+    <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2. In Nowcast, choose 15 min, 30 min, 1 hour, 2 hours, or 3 hours per frame.</small></div>`;
 }
 export function openProductInfo() {
   const d = dialog(`<div class="rowbetween"><h2>Forecast products</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
@@ -100,8 +102,8 @@ export function openSettings() {
 
 // ------------------------------------------------------------------ compare maps: 1-4 maps side by side, 2 with swipe, or 4-panel severe hazards
 const C = { panes: [], hourcast: new Map(), days: [], maps: [], marks: [], link: true, syncing: false, day: 0, mode: 'side', split: 0.5, hazards: null };
-const typeLabel = (r) => (r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
-const typeCls = (r) => ({ timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
+const typeLabel = (r) => (r?.type === 'nowcast' ? 'Nowcast (beta)' : r?.forecastProduct === 'timing' && r.type === 'human-mimic' ? 'Hourcast Ensemble' : PRODUCTS[r?.type]?.label || ({'human-mimic':'Ensemble',manual:'Manual'}[r?.type]) || 'Run');
+const typeCls = (r) => ({ nowcast: 'ai', timing: 'ai', automated: 'trad', ai: 'ai', 'human-mimic': 'ens', manual: 'man', outlook: 'man' }[r?.type] || 'man');
 const runDay = (r) => { const s = r && (r.manual?.day ? new Date(r.manual.day + 'T12:00:00') : X.startOf(r)); if (!s) return null; const t = X.baseDay(); const d = Math.round((new Date(s).setHours(0, 0, 0, 0) - t) / 864e5); return d >= 0 && d <= 2 ? d : null; };
 function ensembles() { const me = X.auth?.currentUser?.uid; return X.S.runs.filter(r => r.type === 'human-mimic' && (r.userId === me || r.public) && r.cancelled !== true).slice(0, 12); }
 const extra = new Map();   // runs loaded from Tools › Runs that are not in the normal lists (archive, manual)
@@ -307,17 +309,43 @@ function showVerificationMap(entries, selected, region, buildReference, returnTo
   setVerificationWindow(selected);
 }
 
-function setVerificationWindow(index) {
+function setVerificationWindow(index, inPlace = false) {
   const verification = C.verification;
-  const entry = verification.entries[index];
-  const reference = verification.buildReference(verification.region, entry.points, X.BANDS.map(band => band.min));
-  Object.assign(verification, { index, entry, reference });
+  if (!verification?.entries?.length) return;
+  const i = Math.max(0, Math.min(verification.entries.length - 1, index));
+  const entry = verification.entries[i];
+  const reference = entry._ref || (entry._ref = verification.buildReference(verification.region, entry.points, X.BANDS.map(band => band.min)));
+  Object.assign(verification, { index: i, entry, reference });
   C.panes = [entry.run.id, 'observed-reference'];
   stopObs();
   const { west, east, south, north } = verification.region;
   const strikes = entry.points.filter(([lon, lat]) => lon >= west - 0.5 && lon <= east + 0.5 &&
     lat >= south - 0.5 && lat <= north + 0.5).map(([lon, lat, t]) => ({ lon, lat, t })).sort((a, b) => a.t - b.t);
   Object.assign(CO, { t: null, t0: null, t1: null, list: strikes, listKey: '', note: '' });
+  const el = $('compare');
+  if (inPlace && C.maps.length === 2 && el && !el.classList.contains('hidden')) {
+    const titleSub = el.querySelector('.cx-title small');
+    if (titleSub) titleSub.textContent = entry.label;
+    const sl = $('cxVerWindow'), out = $('cxVerWindowOut'), prev = $('cxVerPrev'), next = $('cxVerNext');
+    const max = verification.entries.length - 1;
+    if (sl) {
+      sl.value = String(i);
+      sl.style.setProperty('--pct', max > 0 ? `${(i / max * 100).toFixed(1)}%` : '100%');
+      sl.setAttribute('aria-valuetext', entry.label);
+    }
+    if (out) out.textContent = entry.label;
+    if (prev) prev.disabled = i <= 0;
+    if (next) next.disabled = i >= max;
+    const covSpan = el.querySelector('.cx-reference-key > span:last-child');
+    if (covSpan) {
+      covSpan.textContent = `Busiest 10 min within 20 km: 1 strike = 5%, 30 = 50%, 300+ = 90%${entry.coverage < 1 ? ` · ${(entry.coverage * 100).toFixed(2)}% time coverage` : ''}`;
+    }
+    loadPane(0);
+    loadPane(1);
+    renderObsBar();
+    applyObsAll();
+    return;
+  }
   drawCompare();
 }
 const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -351,8 +379,12 @@ function drawCompare() {
   const reg = X.REGIONS.find(r => hazards ? X.regionMatches?.(r.id, hazards.run) : r.id === X.S.region) || X.REGIONS.find(r => r.id === X.S.region);
   const dt = X.baseDay(); dt.setDate(dt.getDate() + C.day);
   const verificationWindows = verification?.entries.length > 1
-    ? `<select id="cxVerWindow" aria-label="Hourcast window">${verification.entries.map((entry, i) =>
-      `<option value="${i}"${i === verification.index ? ' selected' : ''}>${esc(entry.label)}</option>`).join('')}</select>`
+    ? `<div class="cx-ver-slider" role="group" aria-label="Forecast window">
+        <button class="btn icon sm" id="cxVerPrev" aria-label="Previous window" title="Previous window"${verification.index <= 0 ? ' disabled' : ''}>‹</button>
+        <input type="range" id="cxVerWindow" min="0" max="${verification.entries.length - 1}" step="1" value="${verification.index}" style="--pct:${verification.entries.length > 1 ? (verification.index / (verification.entries.length - 1) * 100).toFixed(1) : 100}%" aria-label="Forecast window" aria-valuetext="${esc(verification.entry.label)}">
+        <button class="btn icon sm" id="cxVerNext" aria-label="Next window" title="Next window"${verification.index >= verification.entries.length - 1 ? ' disabled' : ''}>›</button>
+        <output id="cxVerWindowOut" for="cxVerWindow">${esc(verification.entry.label)}</output>
+      </div>`
     : '';
   let titleHtml = `<b>Compare maps</b><small>${esc(reg?.name || X.S.region)} · ${n} map${n > 1 ? 's' : ''}</small>`;
   let toolsHtml = '';
@@ -440,7 +472,9 @@ function drawCompare() {
   if ($('cmpAdd')) $('cmpAdd').onclick = (e) => { e.stopPropagation(); if (C.panes.length >= 4) return; openMenu(C.panes.length, $('cmpAdd')); };
   if ($('cmpLink')) $('cmpLink').onchange = (e) => { C.link = e.target.checked; };
   if ($('cmpExportHazards')) $('cmpExportHazards').onclick = () => E()?.openExport?.({ layout: 'hazards4', run: C.hazards?.run });
-  if ($('cxVerWindow')) $('cxVerWindow').onchange = (e) => { setVerificationWindow(+e.target.value); $('cxVerWindow').focus(); };
+  if ($('cxVerWindow')) $('cxVerWindow').oninput = (e) => setVerificationWindow(+e.target.value, true);
+  if ($('cxVerPrev')) $('cxVerPrev').onclick = () => { if (C.verification?.index > 0) setVerificationWindow(C.verification.index - 1, true); };
+  if ($('cxVerNext')) $('cxVerNext').onclick = () => { if (C.verification && C.verification.index < C.verification.entries.length - 1) setVerificationWindow(C.verification.index + 1, true); };
   $('cmpClose').onclick = closeCompare;
   const zoomAll = (d) => { const lead = C.maps[0]; if (!lead) return; if (C.mode === 'swipe' || C.link || verification) lead.easeTo({ zoom: lead.getZoom() + d, duration: 250 }); else C.maps.forEach(o => o.easeTo({ zoom: o.getZoom() + d, duration: 250 })); };
   $('cxZoomIn').onclick = () => zoomAll(1); $('cxZoomOut').onclick = () => zoomAll(-1);
@@ -755,18 +789,20 @@ function relChart(f, o, n, { perfect = true, detailed = false } = {}) {
 }
 
 async function openRunVerification() {
-  const run = X.S.custom || X.S.current;
+  const run = X.S.nowcast ? X.nowcast?.exportRun?.() : (X.S.custom || X.S.current);
   if (!run) { X.toast('Select a forecast to verify.'); return; }
   const opener = document.activeElement;
   const region = X.REGIONS.find(r => r.id === run.region) || (run.region === 'GB' ? { west: -11, east: 2.5, south: 49.5, north: 61 } : null) || (run.region === 'UK'
     ? { west: -11, east: 3, south: 49, north: 61 }
     : X.REGIONS.find(r => r.id === X.S.region));
+  const isNowcast = run.type === 'nowcast';
   const windows = run.type === 'timing' ? X.hourcastRuns().filter(w => w.sourceRunId === run.sourceRunId) : [];
+  const hasMultiScope = windows.length > 1 || (isNowcast && (run.frameDurMin || 60) < 180);
   const displayTime = (date) => date ? `${X.dayDate(date)}, ${X.hhmm(date)}` : '–';
   const period = run.windowValidity || `${displayTime(X.startOf(run))} – ${displayTime(X.endOf(run))}`;
   const d = dialog(`<div class="rowbetween"><h2>Forecast verification</h2><button class="btn icon" data-x aria-label="Close verification">✕</button></div>
-    <p class="lead">${esc(typeLabel(run))} · ${esc(run.region || X.S.region)} · Issued ${esc(displayTime(X.created(run)))}</p>
-    ${windows.length > 1 ? `<label class="field"><span class="kicker">Verify</span><select id="verScope"><option value="selected">Selected window</option><option value="all">Whole Hourcast run</option></select></label>` : ''}
+    <p class="lead">${esc(isNowcast ? 'Nowcast (beta)' : typeLabel(run))} · ${esc(run.region || X.S.region)} · Issued ${esc(displayTime(X.created(run)))}</p>
+    ${hasMultiScope ? `<label class="field"><span class="kicker">Verify</span><select id="verScope"><option value="selected">${isNowcast ? 'Selected frame' : 'Selected window'}</option><option value="all">${isNowcast ? 'Whole 3-hour Nowcast' : 'Whole Hourcast run'}</option></select></label>` : ''}
     <p class="lead" id="verPeriod">${esc(period)}</p>
     <div id="verResults" class="accbody" aria-live="polite"></div>`, 'Forecast verification', true);
   const body = $('verResults'), scope = $('verScope');
@@ -785,7 +821,28 @@ async function openRunVerification() {
     pending = new AbortController();
     const controller = pending, { signal } = controller;
     const all = scope?.value === 'all';
-    const maps = all ? windows : [run];
+    let maps = all ? windows : [run];
+    if (isNowcast && !all && !run.geo) {
+      if (X.S.geo?.features?.length) {
+        maps = [{ ...run, geo: X.S.geo }];
+      } else if (X.nowcast?.exportFrames) {
+        const frames = await X.nowcast.exportFrames(1);
+        const hit = frames.find(f => f.step === run.step) || frames[0];
+        if (hit?.geo) maps = [{ ...run, geo: hit.geo }];
+      }
+    }
+    if (all && isNowcast && X.nowcast?.exportFrames) {
+      const durMin = run.frameDurMin || 60;
+      const stepBy = Math.max(3, Math.round(durMin / 5));
+      const frames = await X.nowcast.exportFrames(stepBy);
+      const at = (ms) => ({ toDate: () => new Date(ms), toMillis: () => ms });
+      maps = frames.map((f, idx) => ({
+        id: `${run.id}-f${idx}`, type: 'nowcast', region: run.region,
+        validFrom: at(f.a), validTo: at(f.b), createdAt: run.createdAt,
+        windowValidity: `${X.hhmm(new Date(f.a))}–${X.hhmm(new Date(f.b))} (+${f.offsetMin}m)`,
+        geo: f.geo,
+      }));
+    }
     const start = X.startOf(maps[0])?.getTime();
     let end = X.endOf(maps.at(-1))?.getTime();
     // Automated full-period forecasts publish their end as the last included minute.
@@ -825,10 +882,10 @@ async function openRunVerification() {
       // Limit concurrent map downloads when the whole Hourcast run is selected.
       for (let i = 0; i < maps.length && !signal.aborted; i += 3) {
         const batch = await Promise.all(maps.slice(i, i + 3).map(async window => {
-          const geo = await X.fetchGeo(window);
+          const geo = window.geo || await X.fetchGeo(window);
           if (signal.aborted) return null;
-          const a = window.type === 'timing' ? X.startOf(window).getTime() : start;
-          const b = window.type === 'timing' ? X.endOf(window).getTime() : end;
+          const a = (window.type === 'timing' || window.type === 'nowcast') ? X.startOf(window).getTime() : start;
+          const b = (window.type === 'timing' || window.type === 'nowcast') ? X.endOf(window).getTime() : end;
           const windowPoints = all ? points.filter(point => point[2] >= a && point[2] < b) : points;
           const covered = intervals.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, b) - Math.max(from, a)), 0);
           return {
@@ -1315,6 +1372,7 @@ export function openEurope() {
   };
   showProducts.onclick = () => setProductsVisible(true);
   hideProducts.onclick = () => setProductsVisible(false);
+  if (innerWidth < 1150) setProductsVisible(false);
   m.on('load', () => {
     m.addSource('regions', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
     m.addLayer({ id: 'reg-fill', type: 'fill', source: 'regions', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], 0.35, 0.16] } });
@@ -1350,29 +1408,36 @@ const STEPS = [
   ['#summary', 'The headline', 'The highest chance of lightning within 20 km, where it is, and what changed since the last run.'],
   ['#layersBtn', 'Radar and lightning', 'Turn on rain radar and lightning strikes, then play them back through the forecast period up to now.'],
 ];
+const NOWCAST_STEPS = [
+  ['#nowPeriods', 'Step through the next 3 hours', 'Slide Forecast to move forward in 5-min steps, press Play, or change the duration per frame (15 min to 3 hours) using the droplist.'],
+  ['#nowHistBtn', 'Past start times', 'Click History or the date button to inspect an earlier storm, and link your own manual Hourcast runs inside the summary card.'],
+  ['#summary', 'Summary & data used', 'Expand this card to see storm motion, verification stats, the base Hourcast selector, and exact radar/lightning/satellite data used.'],
+  ['#layersBtn', 'Layers & exports', 'Toggle radar, lightning strikes, severe flags, or satellite flashes here. Use Export in the summary card to save a PNG or 3-hour animated GIF/video.'],
+];
 export function startTutorial(force) {
   if (!force) {
     if (document.querySelector('#cookieDlg:not(.hidden) :is(.forecast-product-info, .eu-dialog)')) return;
     try { if (localStorage.getItem('hocoTutorial')) return; } catch (e) { return; }
   }
+  const activeSteps = X.S.nowcast ? NOWCAST_STEPS : STEPS;
   let i = 0; const ov = $('coach');
   const end = () => { ov.classList.add('hidden'); ov.innerHTML = ''; try { localStorage.setItem('hocoTutorial', '1'); } catch (e) { } X.extras?.().syncCookieBar?.(); };
   const show = () => {
-    const [sel, title, text] = STEPS[i];
+    const [sel, title, text] = activeSteps[i];
     const el = [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0);
-    if (!el) { if (++i < STEPS.length) return show(); return end(); }
+    if (!el) { if (++i < activeSteps.length) return show(); return end(); }
     $('cookieBar')?.classList.add('hidden');
     const r = el.getBoundingClientRect(), pd = 6;
     ov.classList.remove('hidden');
     ov.innerHTML = `<div class="coach-hole" style="left:${r.left - pd}px;top:${r.top - pd}px;width:${r.width + pd * 2}px;height:${r.height + pd * 2}px"></div>
-      <div class="coach-card card" role="dialog" aria-live="polite"><span class="kicker">Quick tutorial · step ${i + 1} of ${STEPS.length}</span><b>${title}</b><p>${text}</p>
-      <div class="rowbetween"><button class="linkbtn" data-skip>Skip</button><button class="btn primary sm" data-next>${i === STEPS.length - 1 ? 'Done' : 'Next'}</button></div></div>`;
+      <div class="coach-card card" role="dialog" aria-live="polite"><span class="kicker">Quick tutorial · step ${i + 1} of ${activeSteps.length}</span><b>${title}</b><p>${text}</p>
+      <div class="rowbetween"><button class="linkbtn" data-skip>Skip</button><button class="btn primary sm" data-next>${i === activeSteps.length - 1 ? 'Done' : 'Next'}</button></div></div>`;
     const card = ov.querySelector('.coach-card'), cw = Math.min(320, innerWidth - 20);
     card.style.width = cw + 'px';
     const below = r.bottom + 12 + 180 < innerHeight;
     card.style.top = (below ? r.bottom + 12 : Math.max(10, r.top - 12 - card.offsetHeight)) + 'px';
     card.style.left = Math.max(10, Math.min(innerWidth - cw - 10, r.left + r.width / 2 - cw / 2)) + 'px';
-    ov.querySelector('[data-next]').onclick = () => { if (++i < STEPS.length) show(); else end(); };
+    ov.querySelector('[data-next]').onclick = () => { if (++i < activeSteps.length) show(); else end(); };
     ov.querySelector('[data-skip]').onclick = end;
   };
   setTimeout(show, 400);
@@ -1381,12 +1446,12 @@ export function startTutorial(force) {
 // ------------------------------------------------------------------ embed code
 export function openEmbed() {
   const base = location.origin + location.pathname;
-  let size = '300x250', prod = X.S.timing ? 'timing' : 'traditional';
+  let size = '300x250', prod = X.S.nowcast ? 'nowcast' : X.S.timing ? 'timing' : 'traditional';
   const source = X.S.timing ? new URL(location.href) : null;
   const d = dialog(`<div class="rowbetween"><h2>Embed HOCO on your site</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
     <div class="embprev"><div class="embbox" id="emBox"><span class="tag live" style="margin:0">Live</span><b id="emTitle">HOCO · ${esc(X.S.region)} · Day 0</b><small>handry-outlook.github.io/HOCO-V2.0</small></div></div>
     <div class="setgrp"><span class="kicker">Size</span>${seg('emsize', size, [['300x250', '300 × 250'], ['600x300', '600 × 300'], ['full', 'Full width']])}</div>
-    <div class="setgrp"><span class="kicker">Show</span>${seg('emprod', prod, [['traditional', 'Traditional'], ['ai', 'AI HOCO'], ['timing', 'Hourcast']])}</div>
+    <div class="setgrp"><span class="kicker">Show</span>${seg('emprod', prod, [['traditional', 'Traditional'], ['ai', 'AI HOCO'], ['timing', 'Hourcast'], ['nowcast', 'Nowcast']])}</div>
     <div class="grid2"><label class="field"><span class="kicker">Region</span><select id="emRegion">${X.REGIONS.filter(r => r.west !== undefined).map(r => `<option value="${r.id}" ${r.id === X.S.region ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
       <label class="field"><span class="kicker">Day</span><select id="emDay"><option value="0">Day 0 (today)</option><option value="1">Day 1</option><option value="2">Day 2</option></select></label>
       <label class="field"><span class="kicker">Theme</span><select id="emTheme"><option value="auto">Follow visitor's device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -1401,6 +1466,7 @@ export function openEmbed() {
     if (region.selectedOptions[0]?.disabled) region.value = 'England';
     const u = new URL(base); u.searchParams.set('embed', '1'); u.searchParams.set('region', $('emRegion').value); u.searchParams.set('day', $('emDay').value);
     if (prod === 'ai') u.searchParams.set('view', 'ai');
+    if (prod === 'nowcast') { u.searchParams.set('view', 'nowcast'); u.searchParams.delete('day'); }
     if (prod === 'timing') {
       u.searchParams.set('view', 'timing');
       if (source && ['region', 'day'].every(key => source.searchParams.get(key) === u.searchParams.get(key))) {
@@ -1473,7 +1539,12 @@ export function initStage4(ctx) {
   document.querySelectorAll('[data-compare]').forEach(b => b.onclick = () => openCompare(2));
   const verify = $('verifyBtn');
   verify.onclick = openRunVerification;
-  verify.disabled = verify.dataset.ready !== 'true';
+  if (X.syncVerify) X.syncVerify();
+  else {
+    const ready = verify.dataset.ready === 'true' || !!(X.S.custom || X.S.current || (X.S.nowcast && X.nowcast?.exportRun?.()));
+    verify.dataset.ready = String(ready);
+    verify.disabled = !ready;
+  }
   addEventListener('keydown', (e) => {
     if (!$('cookieDlg').classList.contains('hidden')) {
       if (e.key === 'Escape') $('cookieDlg').querySelector('[data-x]')?.click();

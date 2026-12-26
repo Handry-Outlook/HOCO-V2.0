@@ -15,6 +15,10 @@ export const PRODUCTS = {
   timing: {
     label: 'Hourcast',
     detail: 'Uses time-specific model guidance to forecast lightning in individual windows. Germany, Poland, the Baltics and France use the Traditional outlook as their basis.'
+  },
+  nowcast: {
+    label: 'Nowcast (beta)',
+    detail: 'The next 3 hours, updated every 5 minutes. Starts from Hourcast and corrects it with live radar and lightning, following each storm as it moves, grows or fades. Severe flags are experimental and are not official warnings.'
   }
 };
 
@@ -25,3 +29,4 @@ export function productButtons(attribute, value, options = ['automated', 'ai', '
 export const hasHourcast = run => run?.stormHour === true;
 export const traditionalOnlyRegion = region => ['Germany', 'Poland', 'Baltics', 'France'].includes(region);
 export const hourcastRegion = region => region === 'England' || region === 'Scotland' || traditionalOnlyRegion(region);
+export const nowcastRegion = region => ['England', 'Scotland', 'Germany', 'Poland', 'Baltics', 'France'].includes(region);

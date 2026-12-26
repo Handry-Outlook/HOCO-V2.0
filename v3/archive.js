@@ -411,7 +411,7 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const PHONE = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();   // phones and tablets
 const D = { map: null, ready: null, p: null, region: null, day: null, run: null, versions: [], g: null, strikes: null, count: null, t0: 0, t1: 0, t: 0, playing: null, radar: null, tok: 0 };
 let obs = null;
-const obsHelpers = () => obs ??= import('./extras.js?v=85');
+const obsHelpers = () => obs ??= import('./extras.js?v=184');
 const STEP = 5 * 60000;
 const FILL = ['coalesce', ['get', 'm_color'], ['step', ['to-number', ['get', 'risk'], 0], 'rgba(0,0,0,0)', ...BANDS.flat()]];
 const isPoly = ['any', ['==', ['get', 'feature_type'], 'polygon'], ['all', ['!', ['has', 'feature_type']], ['!=', ['geometry-type'], 'Point']]];
@@ -676,6 +676,9 @@ async function showHourcast(run) {
   const now = Date.now(), cur = wins.findIndex(x => x.validFrom.toMillis() <= now && x.validTo.toMillis() > now);
   hcSelect(cur >= 0 ? cur : 0);
 }
+// each hour that has started links to its Nowcast: same hour, same Hourcast run as the base (radar goes back about a year)
+const nowLink = (w, part) => { const t = w.validFrom.toMillis(), now = Date.now(); if (t > now || t < now - 360 * 864e5) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value])), past = w.validTo.toMillis() <= now;
+  return `<br><a href="map.html?${new URLSearchParams({ view: 'nowcast', region: part.region, ...(past ? { t: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`, run: part.id } : {}) })}">${past ? `Nowcast from ${p.hour}:${p.minute}` : 'Live Nowcast'} (beta)</a>`; };
 async function hcSelect(i, playing = false) {
   const hc = D.hc; if (!hc || !hc.wins[i]) return;
   if (!playing) stopPlay();
@@ -691,7 +694,7 @@ async function hcSelect(i, playing = false) {
   drawSeverity(w);
   let pk = 0; for (const f of g.features || []) pk = Math.max(pk, riskOf(f.properties));
   const sl = sevLevel(w);
-  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 1 ? `${Math.round(pk)}% chance of lightning in this hour at most` : 'Under 1% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>`;
+  $('oaHcNow').innerHTML = `${esc(w.windowValidity)}<br><span class="muted">${pk >= 1 ? `${Math.round(pk)}% chance of lightning in this hour at most` : 'Under 1% everywhere'}${sl >= 1 ? ` · <b style="color:${SEVERITY_LEVELS[sl].color}">${SEVERITY_LEVELS[sl].label} severe</b>` : ''}</span>${nowLink(w, hc.part)}`;
   $('oaKey').innerHTML = `<span><i style="background:${LOW_BAND.fill}"></i>This hour 1–5%</span>` + LEVELS.map((l, j) => `<span><i style="background:${band(LEVEL_MIN[j])}"></i>${l} ${LEVEL_MIN[j]}%+</span>`).join('') + (sl >= 1 ? sevKey(sl) : '');
   placeUnderLayers(); redrawObs();
   if (!playing) renderVerifyIntro(w);
@@ -828,7 +831,7 @@ async function openExport() {
   if (!D.run || xwrap) return;
   const btn = $('oaExportBtn'); btn.disabled = true; stopPlay();
   try {
-    dayExp ??= import('./day-export.js?v=16').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
+    dayExp ??= import('./day-export.js?v=55').then(m => m.createDayExport({ map: () => D.map, geo: exportGeo, pool: () => exportPool, sevGeo: () => D.sev, MANUAL_CATS, toast }));
     const hc = D.p === 'hourcast';
     const api = await dayExp, run = D.run.parts ? (hc && D.run.parts.find(p => p.region === D.hcRegion)) || D.run.parts[0] : D.run;
     const asFull = (r) => hc ? { ...fullRun(r), stormHour: true } : fullRun(r);

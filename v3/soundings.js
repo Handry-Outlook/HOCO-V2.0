@@ -24,10 +24,25 @@ const parcelPath = (p, t, td, top) => liftParcel(p, t, td, top);
 function hoursFor(r) {
   r = r || X?.S?.custom || X?.S?.current || null;
   let s = r && X?.startOf ? X.startOf(r)?.getTime?.() : null, e = r && X?.endOf ? X.endOf(r)?.getTime?.() : null;
+  if (Number.isFinite(r?.poolFrom)) s = Number.isFinite(s) ? Math.min(s, r.poolFrom) : r.poolFrom;
+  if (Number.isFinite(r?.poolTo)) e = Number.isFinite(e) ? Math.max(e, r.poolTo) : r.poolTo;
   if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) { s = Math.floor(Date.now() / 3600e3) * 3600e3; e = s + 24 * 3600e3; }
-  s = Math.ceil(s / 3600e3) * 3600e3;
-  const out = []; for (let t = s; t <= e && out.length < 72; t += 3600e3) out.push(t);
+  const hStart = Math.floor(s / 3600e3) * 3600e3;
+  const hEnd = Math.max(hStart, Math.ceil(e / 3600e3) * 3600e3);
+  const out = []; for (let t = hStart; t <= hEnd && out.length < 72; t += 3600e3) out.push(t);
   return out;
+}
+function nearestHourIdx(ms) {
+  if (!hours.length || !Number.isFinite(ms)) return -1;
+  const target = Math.round(ms / 3600e3) * 3600e3;
+  const exact = hours.indexOf(target);
+  if (exact >= 0) return exact;
+  let best = 0, bd = Math.abs(hours[0] - target);
+  for (let i = 1; i < hours.length; i++) {
+    const d = Math.abs(hours[i] - target);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
 }
 const apiBase = (ms) => (Date.now() - ms > 80 * 86400e3 ? 'https://historical-forecast-api.open-meteo.com/v1/forecast' : 'https://api.open-meteo.com/v1/forecast');
 const VARS = [...FULL_LEVELS.flatMap((p) => [`temperature_${p}hPa`, `dew_point_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]),
@@ -48,7 +63,17 @@ function fetchSeries(pt) {
   return p;
 }
 function atHour(d, ms) {
-  const k = d.t.indexOf(ms); if (k < 0) return null;
+  let k = d.t.indexOf(ms);
+  if (k < 0 && d.t.length && Number.isFinite(ms)) {
+    const target = Math.round(ms / 3600e3) * 3600e3;
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < d.t.length; i++) {
+      const diff = Math.abs(d.t[i] - target);
+      if (diff < bd) { bd = diff; best = i; }
+    }
+    if (best >= 0 && bd <= 1800e3) k = best;
+  }
+  if (k < 0) return null;
   const v = (n) => d.h[n]?.[k];
   return { v, elev: d.elev, levels: FULL_LEVELS.map((p) => ({ p, t: v(`temperature_${p}hPa`), td: v(`dew_point_${p}hPa`), ws: v(`wind_speed_${p}hPa`), wd: v(`wind_direction_${p}hPa`), z: v(`geopotential_height_${p}hPa`) })) };
 }
@@ -286,9 +311,9 @@ function barb(g, x, y, kt, dir, dk) {
 
 // ------------------------------------------------------------------ lifecycle
 function pickDefaultHour() {
-  // follow the radar / strikes timeline if it sits inside the period, otherwise 15:00 UTC, otherwise the first hour
-  const t = X?.obsTime?.();
-  if (Number.isFinite(t)) { const i = hours.indexOf(Math.floor(t / 3600e3) * 3600e3); if (i >= 0) { hourIdx = i; return; } }
+  // follow the radar / strikes timeline (rounded to nearest hour), otherwise run start, otherwise 15:00 UTC, otherwise first hour
+  const t = X?.obsTime?.() ?? (run && X?.startOf ? X.startOf(run)?.getTime?.() : null);
+  if (Number.isFinite(t)) { const i = nearestHourIdx(t); if (i >= 0) { hourIdx = i; return; } }
   const i = hours.findIndex((h) => new Date(h).getUTCHours() === 15);
   hourIdx = i >= 0 ? i : 0;
 }
@@ -297,6 +322,7 @@ function openAt(lngLat) {
   injectCss();
   if (!hours.length) hours = hoursFor(run);
   if (!selected) pickDefaultHour();
+  hourIdx = Math.max(0, Math.min(hours.length - 1, hourIdx));
   if (!pin) {
     const el = document.createElement('div'); el.className = 'snd-pin'; el.title = 'Sounding point';
     pin = new window.mapboxgl.Marker({ element: el }).setLngLat([pt.lon, pt.lat]).addTo(map);
@@ -306,7 +332,13 @@ function openAt(lngLat) {
 }
 export function initSoundings(ctx) {
   X = ctx; map = ctx.map;
-  map.on('contextmenu', (e) => { e.originalEvent?.preventDefault?.(); openAt(e.lngLat); });
+  // A right-click opens the sounding, a right-click drag tilts and turns the 3D map. Some computers send the menu event when the button goes down, others when it comes up again, so the sounding always
+  // waits until the button is up and only opens if the pointer stayed where it was.
+  let rd = null; const box = map.getCanvasContainer();
+  box.addEventListener('mousedown', (e) => { rd = e.button === 2 || (e.button === 0 && e.ctrlKey) ? { x: e.clientX, y: e.clientY, down: true, moved: false, at: null } : null; }, true);
+  addEventListener('mousemove', (e) => { if (rd?.down && Math.hypot(e.clientX - rd.x, e.clientY - rd.y) > 4) { rd.moved = true; rd.at = null; } }, true);
+  addEventListener('mouseup', () => { if (!rd?.down) return; rd.down = false; if (rd.at && !rd.moved) openAt(rd.at); rd.at = null; }, true);
+  map.on('contextmenu', (e) => { e.originalEvent?.preventDefault?.(); if (rd?.down) { if (!rd.moved) rd.at = e.lngLat; } else if (!rd?.moved) openAt(e.lngLat); });
   // long-press on touch screens
   let lp = 0, start = null;
   map.on('touchstart', (e) => { clearTimeout(lp); if (e.originalEvent.touches.length !== 1) return; start = e.point; const ll = e.lngLat; lp = setTimeout(() => openAt(ll), 550); });
@@ -325,7 +357,7 @@ export function setRun(r) {
 export function setTime(ms, user) {
   if (user) followObs = true;
   if (!selected || !followObs || !Number.isFinite(ms) || !hours.length) return;
-  const i = hours.indexOf(Math.floor(ms / 3600e3) * 3600e3);
+  const i = nearestHourIdx(ms);
   if (i >= 0 && i !== hourIdx) setHour(i);
 }
 export function follow() { followObs = true; }

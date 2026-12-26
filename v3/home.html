@@ -185,6 +185,7 @@ a.dark.r:hover{background:#1f2630}
       <p class="cap" id="cap">Probability of lightning within 20 km (about 12 miles)</p>
       <div class="darks">
         <div class="dark" id="severeCard" hidden><b>Severe outline</b><small>Black outline: gusts 50 kt+, hail 2 cm+, tornado or flash flooding</small></div>
+        <a class="dark r" id="nowCard" href="map.html?view=nowcast"><b>The next 3 hours: Nowcast →</b><small>Beta · live radar and lightning, and storms that are about to form</small></a>
         <a class="dark r" id="fullCard" href="./"><b>Open the full map →</b><small>AI HOCO · every run · compare · export · storm alerts</small></a>
       </div>
     </div>
@@ -320,6 +321,7 @@ a.dark.r:hover{background:#1f2630}
     const gb = GB.includes(want.region), s = current() ? state : null, manual = want.product === 'manual';
     document.querySelectorAll('.pill').forEach(b => { const p = b.dataset.p; b.setAttribute('aria-pressed', p === want.product);
       b.disabled = (p === 'manual' && !gb) || (p === 'hourcast' && state?.hourcast === false); });
+    { const r = want.region === 'Ireland' ? 'England' : want.region, on = ['England', 'Scotland', 'Germany', 'Poland', 'Baltics', 'France'].includes(r); $('nowCard').hidden = !on; if (on) $('nowCard').href = 'map.html?view=nowcast&region=' + r; }
     const issued = state?.manualRegion ? state.days.filter(d => d.manualRank).length : 0;
     $('pnote').textContent = {
       manual: gb ? 'Drawn by our forecaster on thunderstorm days.' : 'Forecaster outlooks cover Great Britain only.',

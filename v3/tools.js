@@ -4,7 +4,7 @@ import { collection, query, where, orderBy, limit, getDocs, addDoc, updateDoc, d
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 import { blendRuns } from './ensemble.js?v=5';
 import { encodeRunSpread } from './model-spread.js?v=1';
-import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=2';
+import { PRODUCTS, hasHourcast, hourcastRegion, productButtons, traditionalOnlyRegion } from './products.js?v=4';
 
 // Real model names and run frequency (hours), as in the classic manual builder.
 const MODELS = { swisseu: { name: 'SWISS-EU', freq: 3 }, hardmi: { name: 'HARMONIE', freq: 3 }, swissnow: { name: 'SWISS-NOW', freq: 1 },
