@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=98', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=99', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -124,14 +124,17 @@ export function createNowcast(X) {
   }
   function status(text, bad) { $('timingStatus').textContent = text || ''; $('nowPeriods').classList.toggle('loading', !!text && !bad); X.measureDock(); }
 
+  // When to make the next live forecast. Radar pictures (every 5 minutes) are complete 6.5 minutes after their time, satellite pictures (every 10) 6 to 8.5 minutes after theirs. So in every 10 minutes there are two good moments:
+  // at 1:50, just after the radar picture of 5, and at 8:40, just after the satellite pictures and the radar picture of 0. Before, it was at about 2 and 7 minutes, and 7 was often too early for the satellite.
+  const RUNS = [110, 520], nextRun = () => { const n = now() + 60, b = Math.floor(n / 600) * 600; return [...RUNS, ...RUNS.map(r => r + 600)].map(r => b + r).find(t => t >= n); };
   function load(wait = 0) {
     clearTimeout(st.timer); clearTimeout(st.holdT); st.pend = null; stop(); st.id++; st.loading = true; prepShow();
     $('summary').classList.add('nc-loading');
     dock(); address(); notice(); syncHistToggle(); refreshBaseChoices();
     $('nowPeriods').classList.add('loading');
     st.timer = setTimeout(() => { start(); status(st.r ? 'Updating…' : 'Loading lightning…'); ask(S.region); }, wait);
-    clearInterval(st.tick);
-    if (st.live) st.tick = setInterval(() => { if (S.nowcast && st.live && !document.hidden && !st.play && now() - st.t > 420) load(); }, 60000);
+    clearInterval(st.tick); st.next = nextRun();
+    if (st.live) st.tick = setInterval(() => { if (S.nowcast && st.live && !document.hidden && !st.play && now() >= st.next) load(); }, 10000);
   }
 
   function address() {

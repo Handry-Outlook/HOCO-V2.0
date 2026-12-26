@@ -1448,3 +1448,7 @@ body.ens-small #ensPane{border-radius:18px 18px 0 0;padding:10px 12px;gap:7px}bo
 body.ens-small .ens-hero{grid-template-columns:1fr;gap:5px}body.ens-small #ensPlume{height:74px}body.ens-small #ensPane .ens-say{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center}body.ens-small #ensPane .ens-say b#ensCount{font-size:13.5px}body.ens-small .ens-dots{grid-template-columns:repeat(20,1fr);gap:2px;max-width:none}body.ens-small .ens-dots i{height:11px;border-radius:3px}body.ens-small #ensPane .ens-say small{grid-column:1/-1}body.ens-small .ens-plume figcaption{font-size:11px}body.ens-small #ensPlName{display:none}body.ens-small .ens-plnow .k-fan{white-space:nowrap}
 body.ens-small.ens-all .ens-hero{display:none}
 @media (prefers-reduced-motion:no-preference){#ensPane:not(.hidden){animation:ens-in .28s cubic-bezier(.2,.8,.2,1)}@keyframes ens-in{from{opacity:0;transform:translateX(24px)}}body.ens-small #ensPane:not(.hidden){animation-name:ens-up}@keyframes ens-up{from{opacity:0;transform:translateY(24px)}}}
+body.nc-past .nc-sv{display:none!important}body.nc-past .summary{opacity:.6}
+body.timing-active.nowcast-on #dock{width:min(1280px,calc(100vw - 2 * var(--gap)))}
+.ncb-time{container-type:inline-size}@container (max-width:350px){.ncb-scale .o,.ncb-scale .f{display:none}}
+.ens-fig .ens-dots{display:none}

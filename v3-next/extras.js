@@ -1,11 +1,11 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=51';
+import { initExport } from './export.js?v=52';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=26';
-import { createEnsemble } from './nowcast-ensemble.js?v=40';
+import { createEnsemble } from './nowcast-ensemble.js?v=41';
 import { createSplit } from './nowcast-split.js?v=26';
-import { createBar } from './nowcast-bar.js?v=6';
+import { createBar } from './nowcast-bar.js?v=7';
 let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -88,6 +88,7 @@ const lon2x = (lon, z) => (lon + 180) / 360 * 2 ** z;
 const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z; };
 // ---- Radar Nowcast: with the switch on, the radar bar covers the newest radar picture and the hour after it
 const mainFlow = () => X.S.nowcast && O.radar && O.fc ? X.nowcast?.flow?.() || null : null, flowNow = () => { const f = mainFlow(); return f && Ens?.any() ? Ens.pick(f) : f; };   // the version picked in the ensemble view, else the main one
+const RADAR_LATE = 400000;   // a radar picture is only complete 6.5 minutes after its time; before that the server gives a copy of the one before
 const PAST = 180 * 60000;   // the slider of the Nowcast starts this long before the start of the forecast, with the radar and the lightning that were really seen
 const past = (t) => t <= Date.now() - 4 * 60000;   // O.real: show what really happened in place of the forecast, where that is known
 function forecastAt(t) { const flow = flowNow(); if (!flow || (O.real && past(t))) return null; const base = flow.t * 1000, lead = Math.round((t - base) / 60000); return lead > 0 && lead <= FC_LAST ? { flow, base, lead } : null; }
@@ -367,10 +368,10 @@ function obsRange(run) {
   if (effMode() === 'last24') {
     // archive day: that day's outlook, 06:00 to 06:00 the next morning; live: the past 24 hours
     if (X.S.archive) { const s = new Date(X.S.archive.date + 'T06:00:00').getTime(), e = frameOf(Math.min(s + 24 * 3600000 - 5 * 60000, Date.now() - 5 * 60000)); return s > Date.now() ? { future: true, s, e: s } : { s, e, now: e }; }
-    const now = frameOf(Date.now() - 5 * 60000); return { s: now - 24 * 3600000, e: now, now }; }
+    const now = frameOf(Date.now() - RADAR_LATE); return { s: now - 24 * 3600000, e: now, now }; }
   const s = X.startOf(run), e = X.endOf(run); if (!s || !e) return null;
   const now = Date.now(); if (s.getTime() > now) return { future: true, s: s.getTime(), e: e.getTime() };
-  return { s: frameOf(s.getTime()), e: frameOf(e.getTime()), now: frameOf(Math.min(e.getTime(), now - 5 * 60000)) };
+  return { s: frameOf(s.getTime()), e: frameOf(e.getTime()), now: frameOf(Math.min(e.getTime(), now - RADAR_LATE)) };
 }
 const fmtObs = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const hm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -412,7 +413,7 @@ function renderObsKeys() {
   const sel = $('radarPalette'); if (sel) sel.onchange = (e) => setRadarPalette(e.target.value);
 }
 function syncObs(opts = {}) {
-  const on = O.radar || O.strikes, bar = $('obsBar'); if (O.past && !flowNow()) { O.past = false; syncForecastLayers(); }
+  const on = O.radar || O.strikes, bar = $('obsBar'); if (O.past && !flowNow()) { O.past = false; document.body.classList.remove('nc-past'); syncForecastLayers(); }
   document.body.classList.toggle('obs-on', on);
   if (Split?.active() && !flowNow() && !(X.S.nowcast && O.radar && O.fc)) Split.exit();
   if (Ens?.active() && !(X.S.nowcast && O.radar && O.fc)) Ens.exit(); if (Ens?.lite() && !X.S.nowcast) Ens.exit(); if (!(X.S.nowcast && O.radar && O.fc) && !Ens?.lite()) { O.real = false; Ens?.bar(); }
@@ -447,7 +448,7 @@ function syncObs(opts = {}) {
 let nowcastPool = null;
 async function setTime(ms, force, opts = {}) {
   O.t = Math.max(O.t0, Math.min(O.tNow ?? O.t1, ms));
-  { const was = O.past; O.past = !!(O.fcBase && O.t < O.fcBase); if (!!was !== O.past) { syncForecastLayers(); Ens?.geo(); } }   // before the start: only what was seen, without the risk areas
+  { const was = O.past; O.past = !!(O.fcBase && O.t < O.fcBase); if (!!was !== O.past) { document.body.classList.toggle('nc-past', O.past); syncForecastLayers(); Ens?.geo(); } }   // before the start: only what was seen, without the risk areas
   Snd?.setTime(O.t);
   const sl = $('obsSlider'); sl.value = Math.round((O.t - O.t0) / RADAR_STEP); sl.style.setProperty('--pct', sl.max > 0 ? sl.value / sl.max * 100 + '%' : '100%');
   renderObsHead();

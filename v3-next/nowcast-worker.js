@@ -4,11 +4,11 @@ import { contours } from './vendor-d3-contour.js';
 import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=89';
 import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=88';
 import * as SH from './nowcast-showers.js?v=88';
-import * as CL from './nowcast-clouds.js?v=92';
+import * as CL from './nowcast-clouds.js?v=93';
 import { zaps, room, bend, life } from './radar-nowcast.js?v=26';
-import * as TU from './nowcast-tune.js?v=6';
+import * as TU from './nowcast-tune.js?v=7';
 import * as GR from './nowcast-grow.js?v=2';
-import * as MV from './nowcast-main.js?v=98';
+import * as MV from './nowcast-main.js?v=99';
 import * as CF from './nowcast-field.js?v=88';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -184,7 +184,8 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   let T, P = [], strikeSrcs = new Set(); if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; if (c.src) strikeSrcs.add(c.src); const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) { const c2 = await dayStrikes(iso(st - 86400).slice(0, 10)); P = P.concat(c2.p); if (c2.src) strikeSrcs.add(c2.src); } }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) { const cs = now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10)); P = P.concat(cs.p); if (cs.src) strikeSrcs.add(cs.src); } }
   if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(GW, P, t0, NB); let lag = 0;
-  if (live) { for (lag = 5; lag <= 30; lag += 5) if (await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
+  // a radar picture is there at once under its time, but at first it is a copy of the one before; the real one comes 6.5 minutes after its time (measured on 26 December 2026)
+  if (live) { for (lag = 5; lag <= 30; lag += 5) if (Date.now() / 1000 - (T - lag * 60) >= 400 && await frame(region, 1, (T - lag * 60) * 1000, true)) break; if (lag > 30) lag = 10; }
   const D = { G: GW, t0, NB, bins: B.bins, radar: new Map(), lag, hc: [] }, rf = [0, 15, 30, 45, 60, 75].map(m => (T - (lag + m) * 60) * 1000);   // the older frames steady the movement and let it check its last forecast
   const early = Promise.all([...[lag, lag + 5, lag + 10, lag + 15, lag + 30].map(m => tk(frame(region, 1, (T - m * 60) * 1000, live))), tk(stability(GW, T).catch(() => null)), W.fresh?.terrain ? terrain(GW) : null]);
   const [h] = await Promise.all([tk(hourcast(region, GW, T, base, q.dayFallback || null)), ...rf.map(async ms => { const z = await tk(frame(region, 1, ms, live)); if (z) D.radar.set(ms, z); })]); if (dead()) return; if (!h.hc) throw Error('No HOCO forecast was saved for this time and region.'); D.hc = h.hc;
