@@ -432,7 +432,7 @@ export function createNowcast(X) {
         </dl>
       </details>`;
     }
-    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + prov;
+    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + '<p><a href="nowcast-guide.html">How the Nowcast works</a></p>' + prov;
   }
 
   // the radar and lightning bar: on archive runs match the exact active frame window (e.g. 14:00–14:15) so radar sits at the end (14:15) and lightning covers that exact span; otherwise the hour before now
