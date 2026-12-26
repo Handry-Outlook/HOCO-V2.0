@@ -418,6 +418,6 @@ a.dark.r:hover{background:#1f2630}
   render(); syncLinks();
 })();
 </script>
-<script type="module">import { watch } from './radar-health.js?v=1'; watch(document.getElementById('radarDown'));</script>
+<script type="module">import { watch } from './radar-health.js?v=1'; const B = {Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], France: [-7.0322, 39.9218, 13.0095, 52.0203]}; const sync = watch(document.getElementById('radarDown'), { box: () => B[document.getElementById('region')?.value] }); document.getElementById('region')?.addEventListener('change', () => setTimeout(sync));</script>
 </body>
 </html>
