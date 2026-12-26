@@ -1,6 +1,6 @@
 // The ensemble view: 20 versions of the Radar Nowcast as postage stamps of one area, all at the time of the radar slider, next to the big map. Tap one and the big map shows that version. The area is the
 // middle of the big map: move the map (or search a place) and the stamps follow. Wide screens: map left, stamps right. Phones: map on top, stamps below in two rows to swipe, or all of them over the whole screen.
-import { zaps, strikesAt, bend, wave, GAIN } from './radar-nowcast.js?v=25';
+import { zaps, strikesAt, bend, wave, GAIN } from './radar-nowcast.js?v=26';
 import { contours } from './vendor-d3-contour.js';
 const SIZES = [100, 200, 400], NEAR = 20, MED = 'med', AVG = 'avg', MIN = 'min', MAX = 'max', OBS = 'obs', MIX = 'mix', NAME = { med: 'Median', avg: 'Average', min: 'Minimum', max: 'Maximum', obs: 'Observed' }, TURN = { obs: -9, med: -5, avg: -4, min: -3, max: -2 };
 // Tested on 21 starts of 7 storm days that nothing was trained on, against the real radar and lightning, after 1, 2 and 3 hours. How well the rain total matched place by place (correlation): average of the 20 .71,
@@ -150,7 +150,7 @@ export function createEnsemble({ X, O, renderRadarCanvas, rawTiles, strikesOf, c
   function got1({ data: m }) { if (m.id !== tid || !on || m.done) return; sums.v.set(m.z, m.out); const all = sums.v.size === list.length; if (show === 'rain') note(all ? '' : `Adding up the rain in 20 versions… ${sums.v.size} of ${list.length}`); bigKey = ''; stamps.forEach(q => { if (typeof q.z !== 'number' ? all : q.z === m.z) q.key = ''; }); if (show === 'rain' && (all || sums.v.size % 4 === 0)) { if (all) place(); sync(); count(); } }
   async function total() {   // asks the totals worker; the newest radar picture goes along at about 1.5 km
     const F = root, my1 = ++tid; note('Adding up the rain in 20 versions…'); const g = gridOf(), rz = 6, { x0, y0, w: rw, h: rh } = block(F), raw = await rawTiles(F.t * 1000, rz, x0, y0, rw, rh); if (my1 !== tid || root !== F || !on) return;
-    if (!tw) tw = Array.from({ length: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) >> 1)) }, () => { const k = new Worker('nowcast-totals.js?v=11', { type: 'module' }); k.onerror = () => { if (show === 'rain') note('Rain totals do not work in this browser.'); }; k.onmessage = got1; return k; });
+    if (!tw) tw = Array.from({ length: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) >> 1)) }, () => { const k = new Worker('nowcast-totals.js?v=12', { type: 'module' }); k.onerror = () => { if (show === 'rain') note('Rain totals do not work in this browser.'); }; k.onmessage = got1; return k; });
     sums = { v: new Map() }; const { sim, raw: _, ...flow } = F; tw.forEach((k, i) => k.postMessage({ id: my1, root: flow, list: list.filter((_, q) => q % tw.length === i).map(({ z, s, a, dz, f, w, rain }) => ({ z, s, a, dz, f, w, rain })), raw, rz, rx: x0, ry: y0, rw, rh, view: g.view, W: g.W, H: g.H }));
   }
   function rainOf(z, lead) { const o = sums?.v.get(z); if (!o) return null; const g = grid, n = g.W * g.H, r = new Float32Array(n), q = Math.min(12, lead / 15), a = Math.floor(q), f = q - a; for (let k = 0; k < n; k++) r[k] = ((a ? o[(a - 1) * n + k] : 0) * (1 - f) + (f ? o[a * n + k] * f : 0)) * .02; return r; }
