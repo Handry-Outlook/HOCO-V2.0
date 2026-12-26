@@ -89,7 +89,7 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     if (cachedAir(p[0], p[1], T) !== undefined) continue;
     const k = airKey(p[0], p[1], T);
     const saved = await idbGet(k);
-    if (saved?.val && 'rh7' in saved.val) { air.set(k, saved.val); continue; }
+    if (saved?.val && 'el' in saved.val) { air.set(k, saved.val); continue; }
     const [la, lo] = k.split('|'), b = await dayOf(la, lo, T); if (b) { const v = parseSounding(cut(b, T)); if (v) air.set(k, v); } if (!air.has(k) && saved?.val) air.set(k, saved.val);   // saved before humidity was kept: still good, and no new request
   }
   const misses = [], waitInflight = [];
@@ -157,6 +157,11 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
   }
   return pts.map(p => cachedAir(p[0], p[1], T) || null);
 }
+// Instability higher up, for storms at night that do not start from the ground: air from 925, 850 and 700 hPa lifted to 500 hPa (dry until it is saturated, then moist), how much colder than its surroundings it arrives there; the lowest
+// of the three. For the next 3 hours, each the lower of its start and its end. From data the sounding holds anyway.
+const esat = (t) => 6.112 * Math.exp(17.67 * t / (t + 243.5));
+export function liftTo(p, t, rh, to = 500) { let T = t; const e = esat(t) * Math.max(3, Math.min(100, rh)) / 100, w = .622 * e / (p - e); let wet = false; for (let q = p; q > to; q -= 5) { const K = T + 273.15, r = .622 * esat(T) / (q - esat(T)); if (r <= w) wet = true; let g = .2857 * K / q; if (wet) { const L = 2.5e6 - 2370 * T; g = (287 * K + L * r) / (1004 + L * L * r * .622 / (287 * K * K)) / q; } T -= g * 5; } return T; }
+function above(h, i) { const g = (k) => h[k]?.[i], t5 = g('temperature_500hPa'); if (!Number.isFinite(t5)) return null; let o = null; for (const p of [925, 850, 700]) { const t = g(`temperature_${p}hPa`), rh = g(`relative_humidity_${p}hPa`); if (Number.isFinite(t) && Number.isFinite(rh)) { const d = t5 - liftTo(p, t, rh); if (o == null || d < o) o = d; } } return o; }
 export function parseSounding(h) {
   const len = h?.cape?.length || h?.temperature_2m?.length || 0;
   if (!len) return null;
@@ -275,7 +280,7 @@ export function parseSounding(h) {
     cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
     capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h, shearMax3h,
-    initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, rh7: g('relative_humidity_700hPa') ?? null, initNow, initPeak, initScore, maintNow, maintPeak,
+    initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, rh7: g('relative_humidity_700hPa') ?? null, el: (() => { const e = [0, 1, 2, 3].map(q => above(h, nowIdx + q)); return [0, 1, 2].map(q => { const v = [e[q], e[q + 1]].filter(x => x != null); return v.length ? +Math.min(...v).toFixed(2) : null; }); })(), initNow, initPeak, initScore, maintNow, maintPeak,
   };
 }
 

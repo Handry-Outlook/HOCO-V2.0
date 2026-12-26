@@ -4,7 +4,7 @@
 //   new rain with real rain within 10 km   22 26 28 28% to 33 33 34 36%      within 20 km   51 47 46 43% to 60 57 53 53%      new rain caught   6 9 13 16% to 13 14 16 13%
 // Together with rain that is there, which gets a little stronger where the chance is high and weaker where it is low: strong rain within 20 km (fractions skill) .65 .56 .43 to .65 .57 .44 after 1.5, 2 and 3 hours, more on the
 // 12 other days (.55 .46 .29 to .59 .51 .32). A plain lift everywhere made it worse. Moving the chosen storms on towards the middle of their neighbours gained nothing after the first hour.
-import { life, wave } from './radar-nowcast.js?v=24';
+import { life, wave } from './radar-nowcast.js?v=25';
 const D = Math.PI / 180, NEAR = 22, WHEN = 25, GAP = 22, clip = (v, a, b) => v < a ? a : v > b ? b : v;
 // slots: the chance maps, a quarter of an hour apart; dim: their columns and rows; box: west, north, east, south
 export function chanceAt(slots, [nc, nr], [W, N, E, S]) { const my = (a) => Math.asinh(Math.tan(a * D)), y0 = my(N), ky = nr / (y0 - my(S)), kx = nc / (E - W); return (la, lo, m) => { const x = Math.floor((lo - W) * kx), y = Math.floor((y0 - my(la)) * ky); return x < 0 || y < 0 || x >= nc || y >= nr ? 0 : slots[clip(Math.round(m / 15), 0, slots.length - 1)][y * nc + x] / 250; }; }

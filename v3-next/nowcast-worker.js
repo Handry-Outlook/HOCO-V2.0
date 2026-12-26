@@ -1,13 +1,13 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
 import * as N from './nowcast-core.js?v=88';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=88';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=89';
 import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=88';
 import * as SH from './nowcast-showers.js?v=88';
-import * as CL from './nowcast-clouds.js?v=90';
-import { zaps, room, bend } from './radar-nowcast.js?v=24';
-import * as TU from './nowcast-tune.js?v=2';
-import * as MV from './nowcast-main.js?v=93';
+import * as CL from './nowcast-clouds.js?v=91';
+import { zaps, room, bend } from './radar-nowcast.js?v=25';
+import * as TU from './nowcast-tune.js?v=3';
+import * as MV from './nowcast-main.js?v=94';
 import * as CF from './nowcast-field.js?v=88';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -179,7 +179,7 @@ function versions(E, n = 19) { if (E.out) return E.out; const out = [];
   return E.out = out; }
 function members({ id, slot = 'a' }) { const E = ENS[slot]; postMessage({ id, slot, ens: E && E.id === id ? versions(E) : null }); }
 onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; let asked = 0, got = 0; const tk = (p) => { asked++; const f = () => { got++; if (!dead()) postMessage({ id: q.id, slot, prog: q.retry || q.again ? .92 : Math.min(.86, .06 + .8 * got / Math.max(34, asked)) }); }; Promise.resolve(p).then(f, f); return p; }, rest = []; try {
-  if (!W) { const [a, c, f] = await Promise.all([fetch('data/nowcast/weights.json?v=20').then(r => r.json()), fetch('data/nowcast/clutter.json?v=19').then(r => r.json()), fetch('data/nowcast/new-storms.json?v=5').then(r => r.json()).catch(() => null)]); W = a; W.fresh = f; [W.showers, W.clouds, W.rain, W.daylight, W.field, W.tune] = await Promise.all(['showers', 'clouds', 'rain', 'daylight', 'field', 'tune'].map(n => fetch(`data/nowcast/${n}.json?v=2`).then(r => r.ok ? r.json() : null).catch(() => null))); W.echoes = Object.keys(c).filter(g => Array.isArray(c[g])).flatMap(g => { const from = N.makeGrid(g === 'England' ? N.LEGACY_ENGLAND : g, 1); return c[g].map(k => [from.lat((k / from.NC) | 0), from.lon(k % from.NC)]); }); } const { region, fine } = q, GW = gridW(region), G = grid(region); if (!GW.clutter) { const m = new Uint8Array(GW.n); for (const [la, lo] of W.echoes) { const k = GW.cell(la, lo); if (k >= 0) m[k] = 1; } GW.clutter = gridW(region, 2).clutter = m; } uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
+  if (!W) { const [a, c, f] = await Promise.all([fetch('data/nowcast/weights.json?v=20').then(r => r.json()), fetch('data/nowcast/clutter.json?v=19').then(r => r.json()), fetch('data/nowcast/new-storms.json?v=5').then(r => r.json()).catch(() => null)]); W = a; W.fresh = f; [W.showers, W.clouds, W.rain, W.daylight, W.field, W.tune] = await Promise.all(['showers', 'clouds', 'rain', 'daylight', 'field', 'tune'].map(n => fetch(`data/nowcast/${n}.json?v=3`).then(r => r.ok ? r.json() : null).catch(() => null))); W.echoes = Object.keys(c).filter(g => Array.isArray(c[g])).flatMap(g => { const from = N.makeGrid(g === 'England' ? N.LEGACY_ENGLAND : g, 1); return c[g].map(k => [from.lat((k / from.NC) | 0), from.lon(k % from.NC)]); }); } const { region, fine } = q, GW = gridW(region), G = grid(region); if (!GW.clutter) { const m = new Uint8Array(GW.n); for (const [la, lo] of W.echoes) { const k = GW.cell(la, lo); if (k >= 0) m[k] = 1; } GW.clutter = gridW(region, 2).clutter = m; } uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
   let T, P = [], strikeSrcs = new Set(); if (live) { const c = await dayStrikes('live', true); T = Math.floor(c.to / 300) * 300; P = c.p; if (c.src) strikeSrcs.add(c.src); const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) { const c2 = await dayStrikes(iso(st - 86400).slice(0, 10)); P = P.concat(c2.p); if (c2.src) strikeSrcs.add(c2.src); } }
   else { T = Math.round(q.t / 300) * 300; const now = Date.now() / 1000; if (T > now) throw Error('That time is in the future. Pick an earlier one, or use Live.'); const st = (t) => Math.floor((t - 21600) / 86400) * 86400; for (const s of new Set([st(T - 9000), st(T), Math.min(st(T + 10800), st(now))])) { const cs = now < s + 108000 + 600 ? await dayStrikes('live', true) : await dayStrikes(iso(s).slice(0, 10)); P = P.concat(cs.p); if (cs.src) strikeSrcs.add(cs.src); } }
   if (dead()) return; let base = live ? null : q.base || null; if (!live && !base && q.run) { base = await runHours(q.run).catch(() => null); if (dead()) return; if (base) postMessage({ id: q.id, slot, base: { id: base.id, region: base.region, windows: base.windows.map(x => ({ a: x.a, b: x.b })) } }); } say(q.id, 'Loading radar…', slot); const t0 = Math.floor(T / 86400) * 86400 - 86400, NB = 3 * 288, B = N.binStrikes(GW, P, t0, NB); let lag = 0;
@@ -199,11 +199,12 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
   const hot = N.initiationHotspots(D, S);
+  const night = sunUp(GW, T)[(GW.NR >> 1) * GW.NC + (GW.NC >> 1)] <= .05; let airUp = [];   // the soundings asked for anyway also say how unstable the air is higher up, for storms at night
   let env = null, airNear = [], init = null, thin = false;   // thin: some soundings had not arrived in time
   if (hot.points.length) {
     say(q.id, 'Checking sounding…', slot);
     const airs = await soundings(hot.points.map(p => [p.lat, p.lon]), T, { maxPts: hot.points.length, timeoutMs: 4000 });
-    if (dead()) return;
+    if (dead()) return; airUp = hot.points.map((p, i) => ({ lat: p.lat, lon: p.lon, air: airs[i] })).filter(p => p.air);
     const samples = hot.points.map((p, idx) => ({ ...p, air: airs[idx] })).filter(s => s.air); thin = samples.length < hot.points.length; airNear = samples;
     env = samples.length ? N.soundingField(GW, samples, hot.sigmaKm) : null;
     if (samples.length) {
@@ -265,7 +266,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
       if (g.sun) { litNear = CF.lit(GW, D, S); alive = CF.field(GW, { day: g.sun, top: g.tops[0], top20: g.tops[2], li, z0: tidy[0], z20: tidy[2], H: [30, 90, 150].map(m => N.hcAt(D, T + m * 60, T)), P, S: cloudy, T: (T / 60 - lag) * 60, hill: land?.hill, coast: land?.coast }, W.field, J); } } } }
   const day = SH.daytime((T / 3600) % 24), withShowers = (p, i) => { const o = shown ? SH.blend(GW, p, shown, 15 * i, day) : p; const b = CL.keep(CL.spread(GW, CL.rise(GW, o, cloudy, 15 * i, day), [...cloudy, ...(shown || [])], HH[i], 15 * i, day), HH[i], 15 * i); return CF.finish(GW, CF.between(CF.mix(GW, o, alive, 15 * i, litNear, false, o), CF.mix(GW, o, alive, 15 * i, litNear, true, b), q.tone ?? TONE(15 * i)), 15 * i); };
   const [topNow, topWas] = await coldSoon; if (dead()) return;
-  const withNew = (cu) => { const E = N.newSigns(D, S, E5, li, cu, land), full = N.newStorms(D, S, E, first, HH, W.fresh, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all').map(withShowers), fix = W.tune && topNow && S.z0 && q.plain !== 1 ? TU.correction(GW, { z: S.z0, top: topNow, top2: topWas, li, fl: N.footprint(GW, D.bins, S.b0 - 12, S.b0), t: T, H: [0, 60, 120].map(s => N.hcStep(D, T + s * 60 + 1799, T)?.g), P: [full[0], full[4], full[8]] }, W.tune, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all') : null, hourly = full.map((p, i) => TU.apply(p, fix, 15 * i)).map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
+  const withNew = (cu) => { const E = N.newSigns(D, S, E5, li, cu, land), full = N.newStorms(D, S, E, first, HH, W.fresh, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all').map(withShowers), fix = W.tune && topNow && S.z0 && q.plain !== 1 ? TU.correction(GW, { z: S.z0, top: topNow, top2: topWas, li, fl: N.footprint(GW, D.bins, S.b0 - 12, S.b0), t: T, H: [0, 60, 120].map(s => N.hcStep(D, T + s * 60 + 1799, T)?.g), P: [full[0], full[4], full[8]], mot: N.steady(GW, S.mot, S.z0), high: night ? TU.above(GW, airUp) : null }, W.tune, W.held.some(h => T >= h.a && T < h.b) ? 'held' : 'all') : null, hourly = full.map((p, i) => TU.apply(p, fix, 15 * i)).map(p => p && Uint8Array.from(N.upsample(GW.crop(p), G, G2), x => Math.round(250 * x)));
     let early = null; if (E) { let c = 0, u = 0, t = 0, r = 0; for (let k = 0; k < GW.n; k++) if (GW.isIn(k)) { if (E.F.gmax[k] > .5 && E.near[k] < .3) { c++; if (li && li[k] < -3) u++; } if (E.beside[k] < .1 && HH[0]?.[k] >= .05) { if (E.F.cuTow[k] > .3 && E.F.cuGrow[k] > .08 && !(li && li[k] > 0)) t++; if (E.F.areaUp[k] > .7 && E.F.area[k] > .015) r++; } } early = { cells: c, unstable: u, li: !!li, towers: t, spreading: r, cu: cu ? cu.at : null }; } return { hourly, early, E }; };
   const slots = (hourly) => { const c = N.calibrateSlots15(G, out, hourly); return c ? c.map(p => Uint8Array.from(N.upsample(Float32Array.from(p, x => x / 250), G, G2), x => Math.round(250 * x))) : null; };
   // pictures of the cumulus can take a few seconds: the forecast is shown without them first and then redrawn
