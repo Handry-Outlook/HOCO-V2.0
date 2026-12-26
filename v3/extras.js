@@ -5,7 +5,7 @@ import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=28';
 import { createEnsemble } from './nowcast-ensemble.js?v=44';
 import { createSplit } from './nowcast-split.js?v=28';
-import { createBar } from './nowcast-bar.js?v=10';
+import { createBar } from './nowcast-bar.js?v=11';
 let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -435,7 +435,7 @@ function syncObs(opts = {}) {
     obsNowBtn.classList.toggle('hidden', !!flow); obsNowBtn.textContent = isArch ? 'End' : 'Now';
     obsNowBtn.title = isArch ? 'Jump to end of this period' : 'Jump to latest frame';
   }
-  if (flow) { if (hadFc !== O.fcBase || !(O.t >= O.t0 && O.t <= O.tNow)) O.t = O.fcBase; else if (at0 !== O.fcRun && O.t >= O.fcBase) O.t = Math.max(O.fcBase, Math.min(O.tNow, at0)); O.fcRun = at0; } else if (fresh || atEnd || hadFc || O.t < O.t0 || O.t > O.tNow) O.t = O.tNow;
+  if (flow) { if (hadFc !== O.fcBase || !(O.t >= O.t0 && O.t <= O.tNow)) O.t = O.fcBase + (flow.late || 0) * 60000; else if (at0 !== O.fcRun && O.t >= O.fcBase) O.t = Math.max(O.fcBase, Math.min(O.tNow, at0)); O.fcRun = at0; } else if (fresh || atEnd || hadFc || O.t < O.t0 || O.t > O.tNow) O.t = O.tNow;
   const sl = $('obsSlider'); sl.min = 0; sl.max = Math.max(1, Math.round((O.t1 - O.t0) / RADAR_STEP));
   const nowPct = Math.min(100, (O.tNow - O.t0) / Math.max(1, O.t1 - O.t0) * 100);
   $('obsFuture').style.width = (100 - nowPct) + '%'; $('obsFuture').classList.toggle('hidden', nowPct >= 99.5);
