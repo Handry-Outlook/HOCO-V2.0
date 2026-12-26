@@ -109,6 +109,9 @@ export function steady(G, mot, z0, max = 15) { const m = straight(mot); if (!z0)
 // picture matched the real one a little better at every lead time up to an hour.
 export function echoTrend(D, S) { const { G } = D, T = D.t0 + S.b0 * 300, lag = D.lag ?? RLAG, z0 = echo(D, (T - lag * 60) * 1000), z2 = echo(D, (T - (lag + 30) * 60) * 1000); if (!z0 || !z2) return null; const a = Float32Array.from(z0), b = carry(G, Float32Array.from(z2), S.mot, 30), on = f => f.map(v => v > 12 ? 1 : 0), A = G.blur(a, 15), B = G.blur(b, 15), P = G.blur(on(a), 15), Q = G.blur(on(b), 15);
   return Float32Array.from(A, (v, k) => clip((P[k] > .02 ? v / P[k] : 12) - (Q[k] > .02 ? B[k] / Q[k] : 12), -8, 8) + 4 * clip((P[k] - Q[k]) / (Math.max(P[k], Q[k]) + .05), -1, 1)); }
+// The radar feed can hang: every new time then brings the same picture again (26 December 2026, from 14:20 UTC for well over an hour, over Britain and Ireland), and a rain band that is racing along seems to stand still.
+// Copy: of the wet cells of two pictures only a few differ. In real rain 58 to 85% change in 5 minutes; that day 4 to 7% did (a part of France went on moving).
+export function copied(a, b) { if (!a || !b) return false; let n = 0, d = 0; for (let k = 0; k < a.length; k++) if (a[k] >= 18 || b[k] >= 18) { n++; if (Math.abs(a[k] - b[k]) > 2) d++; } return n >= 100 && d < .25 * n; }
 export function carry(G, F, mot, min) { const { NC, NR, n } = G, o = new Float32Array(n), s = min / 15; if (!F.some(v => v)) return o;   // value now upstream of each place
   for (let k = 0; k < n; k++) { const y = ((k / NC) | 0) - mot.v[k] * s, x = k % NC - mot.u[k] * s, r = Math.floor(y), c = Math.floor(x); if (r < 0 || c < 0 || r >= NR - 1 || c >= NC - 1) continue; const a = y - r, b = x - c, q = r * NC + c;
     o[k] = (F[q] * (1 - b) + F[q + 1] * b) * (1 - a) + (F[q + NC] * (1 - b) + F[q + NC + 1] * b) * a; } return o; }
