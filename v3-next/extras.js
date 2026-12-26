@@ -6,7 +6,8 @@ import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST }
 import { createEnsemble } from './nowcast-ensemble.js?v=44';
 import { createSplit } from './nowcast-split.js?v=28';
 import { createBar } from './nowcast-bar.js?v=11';
-let Bar = null;
+import { watch as watchRadar } from './radar-health.js?v=1';
+let Bar = null, radarHealth = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
 let X, Exp = null, Split = null, Ens = null;
@@ -414,7 +415,7 @@ function renderObsKeys() {
 }
 function syncObs(opts = {}) {
   const on = O.radar || O.strikes, bar = $('obsBar'); if (O.past && !flowNow()) { O.past = false; document.body.classList.remove('nc-past'); syncForecastLayers(); }
-  document.body.classList.toggle('obs-on', on);
+  document.body.classList.toggle('obs-on', on); radarHealth?.();
   if (Split?.active() && !flowNow() && !(X.S.nowcast && O.radar && O.fc)) Split.exit();
   if (Ens?.active() && !(X.S.nowcast && O.radar && O.fc)) Ens.exit(); if (Ens?.lite() && !X.S.nowcast) Ens.exit(); if (!(X.S.nowcast && O.radar && O.fc) && !Ens?.lite()) { O.real = false; Ens?.bar(); }
   if (!on || !O.run) { bar.classList.add('hidden'); stop(); if (!O.run) removeStrikes(); followHoco(); satSync(); X.measureDock(); return Promise.resolve(); }
@@ -995,6 +996,8 @@ function watchLive() {
 
 export function initExtras(ctx) {
   X = ctx;
+  // a notice when the radar provider is down, on live maps with radar (the home page has its own, next to its small map)
+  if (!document.body.classList.contains('embed') && $('radarDown')) radarHealth = watchRadar($('radarDown'), { box: () => { const r = X.REGIONS?.find(q => q.id === X.S.region); return r && Number.isFinite(r.west) ? [r.west, r.south, r.east, r.north] : null; }, show: () => X.S.nowcast ? !!X.nowcast?.state?.live : O.radar && !X.S.archive });
   Exp = initExport({
     nc: { flow: () => X.nowcast?.flow?.() || null, last: FC_LAST, strikesAt, densities: (...a) => Ens.densities(...a), key: () => Ens.key, lite: () => !!Ens?.lite() },
     X, O, setLayer, paintRadar, newRadarState, renderRadarCanvas, frameOf, RADAR_STEP, OPERATIONAL,

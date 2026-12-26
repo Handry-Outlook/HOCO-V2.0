@@ -71,3 +71,8 @@ footer.site .old{margin-top:8px;font-size:12.5px;opacity:.85}
 footer.site .old a{margin:0 6px;text-decoration:underline}
 nav.site .links a.desk{padding:0 11px;color:rgba(255,255,255,.55)}
 nav.site .links a.desk:hover{color:#fff}
+
+/* the radar provider is down (radar-health.js) */
+.radar-down{display:flex;align-items:flex-start;gap:10px;background:#fff1cc;color:#3d2c00;font:500 14px/1.45 Inter,system-ui,sans-serif;padding:10px 8px 10px 16px;border-bottom:1px solid #e8c45c}
+.radar-down[hidden]{display:none!important}.radar-down p{margin:0;flex:1;align-self:center}
+.radar-down button{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:15px;cursor:pointer}.radar-down button:hover{background:rgba(61,44,0,.1)}.radar-down button:focus-visible{outline:2px solid #3d2c00}
