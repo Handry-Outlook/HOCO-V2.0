@@ -1,11 +1,11 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=54';
+import { initExport } from './export.js?v=55';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
-import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=27';
-import { createEnsemble } from './nowcast-ensemble.js?v=43';
-import { createSplit } from './nowcast-split.js?v=27';
-import { createBar } from './nowcast-bar.js?v=9';
+import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=28';
+import { createEnsemble } from './nowcast-ensemble.js?v=44';
+import { createSplit } from './nowcast-split.js?v=28';
+import { createBar } from './nowcast-bar.js?v=10';
 let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -1059,7 +1059,7 @@ export function initExtras(ctx) {
   $('obsMode').onclick = () => { stop(); const toRun = effMode() !== 'run'; O.mode = toRun ? 'run' : 'last24'; O.tempRun = false; try { localStorage.setItem('hocoObsMode', O.mode); } catch (e) {} O.strikeData = null; O.t = null; syncObs(); };
   Split = createSplit({ X, O, pane: (...a) => Ens?.pane(...a), facts: () => Ens?.facts() || null, lite: () => !!Ens?.lite(), kind: (k) => { if (Ens && (k === 'amount') !== Ens.lite()) { if (k === 'amount') Ens.light(); else Ens.exit(); } }, paintRadar, newRadarState, addCanvasRadar, loadStrikes, strikeFeatures, strikeLayer, flowNow, hm, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
   X.syncForecast = syncForecastLayers; Ens = createEnsemble({ X, O, renderRadarCanvas, rawTiles, strikesOf: realOf, seek: (ms) => { stop(); setTime(ms); }, changed: () => { Bar?.sync(); return Split?.amount(); }, mainFlow, hm, redraw: () => { MAIN_RADAR.key = ''; drawStrikes(); drawSim(); renderObsKeys(); drawRadar(); renderObsHead(); }, onExit: () => { MAIN_RADAR.key = ''; O.strikeData = null; if (!O.fc) O.t = null; syncObs(); } });
-  $('obsEns').onclick = () => { stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The ensemble opens once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); if (O.t - O.fcBase < 5 * 60000) setTime(O.fcBase + 60 * 60000); };   // an hour ahead: at the start all versions are the same
+  $('obsEns').onclick = () => { const was = O.t; stop(); if (Ens.active()) return Ens.exit(); if (!X.nowcast?.flow?.()) return X.toast?.('The ensemble opens once the Nowcast has loaded.'); if (Split.active()) Split.exit(); Ens.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); setTime(O.fcBase && was - O.fcBase >= 5 * 60000 && was <= O.t1 ? was : O.fcBase + 60 * 60000); };   // an hour ahead: at the start all versions are the same
   $('obsSplit').onclick = () => { stop(); if (Ens.active()) Ens.exit(); if (Split.active()) return Split.exit(); O.real = false; if (!X.nowcast?.flow?.()) return X.toast?.('Split view appears once the Nowcast has loaded.'); Split.enter(); O.strikes = true; O.strikeData = null; MAIN_RADAR.key = ''; syncObs(); };
   $('splitMode').onchange = (e) => Split.set(e.target.value);
   Bar = createBar({ X: Object.assign(X, { setLayer }), O, ens: () => Ens, split: () => Split, stop });
