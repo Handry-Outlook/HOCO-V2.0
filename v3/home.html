@@ -345,6 +345,7 @@ a.dark.r:hover{background:#1f2630}
     // your area
     const h = s?.here && here ? s.here : null;
     $('locName').textContent = h ? `Near ${h.place}` : want.region;
+    if (document.body.dataset.region !== want.region) { document.body.dataset.region = want.region; document.dispatchEvent(new Event('hoco-region')); }   // for the radar notice
     $('locSub').textContent = !h ? 'Highest chance anywhere in the region'
       : manual ? `${MANUAL[h.rank] ? MANUAL[h.rank][1] + ' risk' : 'Outside the risk areas'} where you are`
       : `${h.risk != null && Math.round(h.risk) >= 5 ? Math.round(h.risk) + '% chance' : 'Under 5% chance'} where you are · days show the region's highest`;
@@ -418,6 +419,6 @@ a.dark.r:hover{background:#1f2630}
   render(); syncLinks();
 })();
 </script>
-<script type="module">import { watch } from './radar-health.js?v=1'; const B = {Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], France: [-7.0322, 39.9218, 13.0095, 52.0203]}; const sync = watch(document.getElementById('radarDown'), { box: () => B[document.getElementById('region')?.value] }); document.getElementById('region')?.addEventListener('change', () => setTimeout(sync));</script>
+<script type="module">import { watch } from './radar-health.js?v=1'; const B = {Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], France: [-7.0322, 39.9218, 13.0095, 52.0203]}; const sync = watch(document.getElementById('radarDown'), { box: () => B[document.body.dataset.region] }); document.addEventListener('hoco-region', sync);</script>
 </body>
 </html>
