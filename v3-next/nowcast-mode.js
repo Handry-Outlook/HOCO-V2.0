@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=104', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=105', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -411,11 +411,12 @@ export function createNowcast(X) {
       const hcTxt = `${esc(m.hourcast?.src || r.src)}${m.hourcast?.issued ? ` · issued ${fmt(m.hourcast.issued)}` : ''}${m.hourcast?.windows ? ` (${m.hourcast.windows} windows)` : ''}${m.hourcast?.id ? ` · <code>${esc(m.hourcast.id)}</code>` : ''}${m.hourcast?.dayMapNote ? ` · ${esc(m.hourcast.dayMapNote)}` : ''}`;
       const sumParts = [`${rf.length} radar`, `${m.strikesCount15m} strikes`, esc(m.hourcast?.src || r.src)];
       if (satT?.length) sumParts.push(`${satT.length} sat`);
+      if (m.second) sumParts.push(`Met Office ${fmt(m.second.run)} run`);
       if (m.initiation?.unavailable) sumParts.push('soundings unavailable');
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
-      const secondRow = m.second ? `<dt>Hours 2 and 3</dt><dd>Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps for these hours are shared under the same licence.</dd>` : '';
+      const secondRow = m.second ? `<dt>${S.region === 'Scotland' ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
