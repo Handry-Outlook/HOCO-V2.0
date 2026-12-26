@@ -1,11 +1,11 @@
 // HOCO v3 extras: radar + lightning strikes with an "observed" time slider, PNG export,
 // place search, change since the previous run, cookie consent, offline notice, shortcuts.
-import { initExport } from './export.js?v=52';
+import { initExport } from './export.js?v=53';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=26';
-import { createEnsemble } from './nowcast-ensemble.js?v=41';
+import { createEnsemble } from './nowcast-ensemble.js?v=42';
 import { createSplit } from './nowcast-split.js?v=26';
-import { createBar } from './nowcast-bar.js?v=7';
+import { createBar } from './nowcast-bar.js?v=8';
 let Bar = null;
 import { RADAR_PALETTES, DEFAULT_RADAR_PALETTE } from './radar-palettes.js?v=1';
 
@@ -533,6 +533,7 @@ function soundings() {
 export function syncForecastLayers() {
   const map = X.map, spread = X.spreadActive();
   const visible = O.forecast && !spread && !Ens?.covers() && !(O.past && X.S.nowcast);   // never under the lightning density or another field of the 20 versions
+  for (const i of ['nc-trk-case', 'nc-trk']) if (map.getLayer(i)) map.setLayoutProperty(i, 'visibility', O.past ? 'none' : 'visible');
   if (map.getLayer('hoco-line')) map.setLayoutProperty('hoco-line', 'visibility', visible ? 'visible' : 'none');
   if (map.getLayer('hoco-fill')) map.setLayoutProperty('hoco-fill', 'visibility', visible && !O.outlines && !diffOn ? 'visible' : 'none');
   if (map.getLayer('hoco-diff')) map.setLayoutProperty('hoco-diff', 'visibility', spread ? 'none' : 'visible');
