@@ -20,7 +20,7 @@
 .g p{margin:0 0 14px}
 .g a{color:#1f55c4}
 h1,h2,h3{letter-spacing:-.018em;line-height:1.15;text-wrap:balance}
-section{padding:56px 0 0}
+section.g{padding-top:60px}
 h2{font-size:clamp(25px,3.2vw,34px);font-weight:800;margin:0 0 14px}
 h3{font-size:19px;font-weight:700;margin:0 0 6px}
 :focus-visible{outline:3px solid #ffb703;outline-offset:3px;border-radius:4px}
@@ -67,13 +67,13 @@ ol.steps p{margin:0}
 .pick button[aria-pressed="true"] small{color:#dbe8f5}
 .whole{display:block;width:100%;height:auto;aspect-ratio:1280/743}
 .phone{display:none}
-.tell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:24px 44px;margin-top:22px;align-items:start}
+.tell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:24px 44px;margin-top:22px;align-items:start}
 .tell h3{font-size:22px}
 .tell table{width:100%;border-collapse:collapse;font-size:15.5px;font-variant-numeric:tabular-nums}
 .tell th{font-weight:600;text-align:left;color:var(--soft);font-size:14px;vertical-align:bottom}
 .tell td,.tell th{padding:8px 0 8px 12px;border-bottom:1px solid var(--line)}
 .tell td:first-child,.tell th:first-child{padding-left:0}
-.tell td+td,.tell th+th{text-align:right}
+.tell td+td,.tell th+th{text-align:right}.tell td:first-child{white-space:nowrap}
 
 /* results */
 .res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-top:22px}
@@ -107,7 +107,7 @@ details li{margin-bottom:8px;max-width:80ch}
   .see{grid-template-columns:minmax(0,1fr);gap:26px}
 }
 @media (max-width:760px){
-  section{padding-top:44px}
+  section.g{padding-top:44px}
   .open{padding:32px 0 36px}
   ol.steps li{grid-template-columns:34px minmax(0,1fr)}ol.steps li p{grid-column:2}
   .big{display:none}.phone{display:block}
