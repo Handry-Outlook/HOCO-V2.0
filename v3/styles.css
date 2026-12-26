@@ -1453,3 +1453,10 @@ body.nc-past .nc-sv{display:none!important}body.nc-past .summary{opacity:.6}
 body.timing-active.nowcast-on #dock{width:min(1280px,calc(100vw - 2 * var(--gap)))}
 .ncb-time{container-type:inline-size}@container (max-width:350px){.ncb-scale .o,.ncb-scale .f{display:none}}
 .ens-fig .ens-dots{display:none}
+
+/* the radar provider is down (radar-health.js) */
+.radar-down{display:flex;align-items:flex-start;gap:10px;background:#fff1cc;color:#3d2c00;font:500 14px/1.45 Inter,system-ui,sans-serif;padding:10px 8px 10px 16px;border-bottom:1px solid #e8c45c}
+.radar-down[hidden]{display:none!important}.radar-down p{margin:0;flex:1;align-self:center}
+.radar-down button{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:15px;cursor:pointer}.radar-down button:hover{background:rgba(61,44,0,.1)}.radar-down button:focus-visible{outline:2px solid #3d2c00}
+#radarDown{position:fixed;z-index:19;top:calc(var(--topy) + 2px);left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 720px));min-width:380px;border:1px solid #e8c45c;border-radius:12px;box-shadow:var(--shadow)}body.clean #radarDown,body.nc-ens #radarDown{display:none!important}
+@media (max-width:1100px){#radarDown{top:auto;bottom:calc(var(--dockh,90px) + var(--obsh,0px) + 2 * var(--gap) + env(safe-area-inset-bottom) + var(--adb,0px));width:calc(100vw - 2 * var(--gap));max-width:560px;min-width:0}}

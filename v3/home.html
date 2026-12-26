@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=6">
+<link rel="stylesheet" href="site.css?v=8">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#1a2a44">
@@ -196,6 +196,7 @@ a.dark.r:hover{background:#1f2630}
         <div class="daysg" id="daysg" role="group" aria-label="Forecast day"></div>
         <span class="chip" id="chip">Loading…</span>
       </div>
+      <div class="radar-down" id="radarDown" hidden></div>
       <iframe id="frame" title="Thunderstorm risk map with rain radar and lightning" loading="eager"></iframe>
       <div class="mapfoot"><span class="tip">Tap another region on the map to switch</span><span><i class="sw rad"></i>Rain radar</span><span><i class="sw ltg"></i>Lightning, newest in gold</span><a id="openFull" href="./">Open in full map →</a></div>
     </div>
@@ -417,5 +418,6 @@ a.dark.r:hover{background:#1f2630}
   render(); syncLinks();
 })();
 </script>
+<script type="module">import { watch } from './radar-health.js?v=1'; const B = {Germany: [0.9558, 46.9809, 16.9409, 55.8567], Poland: [11.7142, 47.9787, 27.1252, 55.4243], Baltics: [11.6949, 52.7695, 36.4801, 63.4481], France: [-7.0322, 39.9218, 13.0095, 52.0203]}; const sync = watch(document.getElementById('radarDown'), { box: () => B[document.getElementById('region')?.value] }); document.getElementById('region')?.addEventListener('change', () => setTimeout(sync));</script>
 </body>
 </html>
