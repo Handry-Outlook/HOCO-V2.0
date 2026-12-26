@@ -10,7 +10,7 @@ import * as TU from './nowcast-tune.js?v=10';
 import * as GR from './nowcast-grow.js?v=5';
 import * as MV from './nowcast-main.js?v=101';
 import * as CF from './nowcast-field.js?v=89';
-import * as SE from './nowcast-second.js?v=2';
+import * as SE from './nowcast-second.js?v=3';
 import * as MS from './nowcast-strikes.js?v=1';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -206,7 +206,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   const cl0 = (m) => CL.fresh(m, T, live), newest = async (m, get) => { let l = cl0(m); const a = await get(CL.times(m, l)[0]); if (!a && live) l = CL.fresh(m, T, false); const o = await Promise.all(CL.times(m, l).map(get)); o.lag = l; return o; }, newDay = async (m) => await CL.daylight(GW, m, cl0(m)) || (live && cl0(m) !== CL.fresh(m, T, false) ? CL.daylight(GW, m, CL.fresh(m, T, false)) : null);
   const shSoon = W.showers && SH.daytime((T / 3600) % 24) > 0 ? (async () => { const at = SH.satTimes(T, lag), wait = (p, ms) => tk(Promise.race([p.catch(() => null), new Promise(r => setTimeout(() => r(null), ms))])), [z, ir, L, tops, sun] = await Promise.all([Promise.all([0, 10, 20, 30, 40, 50, 60].map(m => tk(frame(region, 1, (T - (lag + m) * 60) * 1000, live).then(z => { const ms = (T - (lag + m) * 60) * 1000; return hang === null || (hung && ms > hung[0] && ms <= hung[1]) ? null : z; }).catch(() => null)))), Promise.all(at.cold.map(t => wait(SH.cold(GW, t), 6000))), Promise.all(at.flash.map((t, i) => wait(SH.flash(GW, t), 6000).then(f => [10 * (i + 1), f]))), W.clouds ? newest(at.m, t => wait(SH.cold(GW, t), 6000)) : null, W.clouds && W.daylight ? wait(newDay(at.m), 14000) : null]); return { z, ir, L, tops, sun }; })().catch(() => null) : null;
   const coldSoon = W.tune ? Promise.all([20, 60].map(a => tk(Promise.race([SH.cold(GW, (Math.floor((T / 60 - 5) / 10) * 10 - a) * 60000).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))])))) : Promise.resolve([]);   // cloud tops, by night too
-  const secondSoon = region in SE.MAPS ? Promise.race([(T - 3.55 * 3600 < SE.FIRST ? SE.past(T, SE.MAPS[region]) : SE.load(T, ST + 'forecasts%2Fsecond-' + SE.MAPS[region], '.bin?alt=media')).catch(() => null), new Promise(r => setTimeout(() => r(null), 6000))]) : Promise.resolve(null);
+  const secondSoon = region in SE.MAPS ? Promise.race([(T - 3.55 * 3600 < SE.FIRST ? SE.past(T, SE.MAPS[region]) : SE.load(T, SE.MAPS[region])).catch(() => null), new Promise(r => setTimeout(() => r(null), 6000))]) : Promise.resolve(null);
   const cuSoon = W.fresh?.cumulus ? cumulus(G, GW, T, S.mot).catch(() => null) : Promise.resolve(null);   // only when the trees in use know about cumulus
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;

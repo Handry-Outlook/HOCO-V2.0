@@ -1,0 +1,45 @@
+name: Nowcast hourly maps
+# Small maps that the Nowcast mixes into its later hours. The script is kept in the secret SECOND_OPINION_PY; the files go to the branch nowcast-data, as one commit.
+on:
+  schedule:
+    - cron: "36 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nowcast-second
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Handry-Outlook/HOCO-V2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SCRIPT: ${{ secrets.SECOND_OPINION_PY }}
+    steps:
+      - name: Is the script there?
+        id: ready
+        run: |
+          if [ -n "$SCRIPT" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "::notice::The secret SECOND_OPINION_PY is not set yet, so there is nothing to do."; fi
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.yes
+        with:
+          python-version: "3.11"
+      - name: Make the maps
+        if: steps.ready.outputs.yes
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          pip install -q numpy scipy h5py pyproj
+          repo="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone -q --depth 1 --branch nowcast-data "$repo" data 2>/dev/null || git init -q -b nowcast-data data
+          printf '%s' "$SCRIPT" > "$RUNNER_TEMP/second.py"
+          python "$RUNNER_TEMP/second.py" data 2> /dev/null || { echo "::error::No maps this hour."; exit 1; }
+          cd data
+          git config user.name "hoco-nowcast[bot]"
+          git config user.email "hoco-nowcast@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git checkout -q --orphan fresh
+          git commit -q -m "Nowcast: hourly maps"
+          git push -q -f "$repo" fresh:nowcast-data
