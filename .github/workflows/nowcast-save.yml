@@ -1,0 +1,47 @@
+name: Nowcast archive
+# Saves public hourly chances that the source deletes after 30 days, so that they can be compared with real lightning later. Nothing on the site uses them.
+# The script is kept in the secret NOWCAST_SAVE_PY; the files go to the branch nowcast-archive. It saves every full hour of all complete days that are missing, so it does not matter when, or how late, it starts.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+    - cron: "23 14 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nowcast-archive
+  cancel-in-progress: false
+jobs:
+  save:
+    if: github.repository == 'Handry-Outlook/HOCO-V2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SCRIPT: ${{ secrets.NOWCAST_SAVE_PY }}
+    steps:
+      - name: Is the script there?
+        id: ready
+        run: |
+          if [ -z "$SCRIPT" ]; then echo "::notice::The secret NOWCAST_SAVE_PY is not set."; exit 0; fi
+          echo "yes=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.yes
+        with:
+          python-version: "3.11"
+      - name: Save the missing days
+        if: steps.ready.outputs.yes
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          pip install -q numpy h5py pyproj
+          repo="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$repo" nowcast-archive > /dev/null; then git clone -q --depth 1 --branch nowcast-archive "$repo" saved; else git init -q -b nowcast-archive saved; fi
+          printf '%s' "$SCRIPT" > "$RUNNER_TEMP/save.py"
+          failed=0; python "$RUNNER_TEMP/save.py" saved 2> /dev/null || failed=1
+          cd saved
+          printf '%s\n' 'Hourly chances of lightning (within 15 km), as they were available at every full hour, for the 3 hours after it. For testing only.' '' 'Contains Met Office data, (c) British Crown copyright, the Met Office, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.en). Changed: put on a 5 km grid, rounded and packed. The files here are shared under the same licence.' > README.md
+          git config user.name "hoco-nowcast[bot]"
+          git config user.email "hoco-nowcast@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || { git commit -q -m "Nowcast archive"; git push -q "$repo" HEAD:nowcast-archive; }
+          if [ "$failed" = 1 ]; then echo "::error::Some days are missing; the next run tries again."; exit 1; fi
