@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=108', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=109', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -416,7 +416,7 @@ export function createNowcast(X) {
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
-      const secondRow = m.second ? `<dt>${S.region === 'Scotland' ? 'Hours 1 and 3' : 'Hours 1 to 3'}</dt><dd>Also (in hour 1 only where no lightning has come yet) from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
+      const secondRow = m.second ? `<dt>${S.region === 'Scotland' ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : m.secondQuiet ? `<dt>Weather model</dt><dd>The Met Office’s model isn’t used right now: with so few strikes in the last hour it gives too many false alarms.</dd>` : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
