@@ -47,12 +47,12 @@ function forecastProductDetails() {
     <dl class="forecast-starts">${starts}<dt>Nowcast updates</dt><dd>Every 5 minutes · next 3 hours (live radar, lightning, satellite &amp; Hourcast)</dd></dl>
     <small class="muted" id="forecast-schedule-note">Maps appear after processing finishes. AI HOCO can be skipped for individual runs.</small>
     <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Manual HOCO</b> (England and Scotland) is the forecaster's own outlook, issued by hand on thunderstorm days, mostly in summer. It uses five categories (Low, Slight, Enhanced, Moderate, High), with a black outline where severe weather is possible. Updates are published as new versions, and every version is kept.</p>
-    <dl class="forecast-defs">${['automated','ai','timing','nowcast'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}</dd>`).join('')}</dl>
+    <dl class="forecast-defs">${['automated','ai','timing','nowcast'].map(key => `<dt><b>${PRODUCTS[key].label}</b></dt><dd>${PRODUCTS[key].detail}${key === 'nowcast' ? ' <a href="nowcast-guide.html">See how it works, with real storm days</a>' : ''}</dd>`).join('')}</dl>
     <small class="muted">Use the Hourcast slider to view 1-hour windows on Day 0, 2-hour windows on Day 1, and 3-hour windows on Day 2. In Nowcast, choose 15 min, 30 min, 1 hour, 2 hours, or 3 hours per frame.</small></div>`;
 }
 export function openProductInfo() {
   const d = dialog(`<div class="rowbetween"><h2>Forecast products</h2><button class="btn icon" data-x aria-label="Close">✕</button></div>
-    ${forecastProductDetails()}`, 'Forecast products');
+    ${X?.S?.nowcast ? '<a class="btn primary guide-link" href="nowcast-guide.html">How the Nowcast works, with real storm days</a>' : ''}${forecastProductDetails()}`, 'Forecast products');
   const opener = document.activeElement, close = d.querySelector('[data-x]');
   close.closest('.dialog').classList.add('forecast-product-info');
   close.onclick = () => { d.classList.add('hidden'); opener?.focus(); };

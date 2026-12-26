@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How the HOCO Nowcast works · Handry Outlook</title>
+<meta name="description" content="How the HOCO Nowcast forecasts lightning for the next three hours, with seven real storm days, how often it is right and what it still gets wrong.">
+<link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/nowcast-guide.html">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=7">
+<meta name="theme-color" content="#1a2a44">
+<style>
+:root{color-scheme:light;--ink:#14233a;--soft:#51627a;--line:#d5deea;--storm:#5b35d5;--real:#d62828;--paper:#fff}
+*{box-sizing:border-box}
+.site-body{color:var(--ink);background:#f4f7fa;font-size:17px;line-height:1.62}
+.g{max-width:1160px;margin:0 auto;padding:0 20px}
+.g p,.g li{max-width:68ch}
+.g p{margin:0 0 14px}
+.g a{color:#1f55c4}
+h1,h2,h3{letter-spacing:-.018em;line-height:1.15;text-wrap:balance}
+section.g{padding-top:60px}
+h2{font-size:clamp(25px,3.2vw,34px);font-weight:800;margin:0 0 14px}
+h3{font-size:19px;font-weight:700;margin:0 0 6px}
+:focus-visible{outline:3px solid #ffb703;outline-offset:3px;border-radius:4px}
+
+/* opening: two hours of one real storm */
+.open{background:var(--site-navy);color:#fff;padding:44px 0 48px}
+.open .g{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:44px;align-items:center}
+.open h1{font-size:clamp(34px,4.7vw,56px);font-weight:900;margin:0 0 18px;letter-spacing:-.03em}
+.open p{color:#d5dfee;margin:0 0 16px}
+.open .go{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:10px;background:#fff;color:var(--site-navy);font-weight:700;text-decoration:none;margin-top:6px}
+.open .go:hover{background:#e6eefb}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.two figure{margin:0}
+.two figcaption{font-size:15px;line-height:1.45;color:#d5dfee;padding-top:10px}
+.two figcaption b{display:block;color:#fff;font-size:17px}
+
+/* one panel cut out of a day's picture: --x 0 to 3 (start), --y 0 chance, 1 radar */
+.cut{aspect-ratio:1;background-image:var(--img);background-size:415.9% auto;background-position:calc(2.94% + var(--x)*32.35%) var(--py,8.5%);background-repeat:no-repeat;background-color:#dfe5ec;border-radius:6px}
+.cut.low{--py:85.7%}
+
+/* what you see */
+.see{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px;margin-top:22px}
+.see p{font-size:16px;margin:0}
+.scale{display:flex;height:16px;border-radius:4px;overflow:hidden;margin:0 0 12px}
+.scale i{flex:1}
+.dots{height:16px;margin:0 0 12px;display:flex;gap:7px;align-items:center}
+.dots i{width:14px;height:14px;border-radius:50%}
+.dots .r{background:#ffd21f;border:1.5px solid #222}.dots .s{background:#fff;border:2.5px solid var(--storm)}
+.mem{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;height:16px;margin:0 0 12px}
+.mem i{background:#b79cf6;border-radius:3px}.mem i.o{background:#cdd6e2}
+
+ol.steps{list-style:none;margin:20px 0 0;padding:0;counter-reset:s;border-top:1px solid var(--line)}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,250px) minmax(0,1fr);gap:4px 20px;padding:18px 0;border-bottom:1px solid var(--line);max-width:none}
+ol.steps li::before{content:counter(s);font-weight:800;font-size:24px;line-height:1.2;color:var(--site-blue)}
+ol.steps p{margin:0}
+
+/* storm days */
+.days{background:#fff;border-block:1px solid var(--line);margin-top:56px;padding:52px 0}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 22px}
+.pick button,.when button{font:600 15px/1.2 Inter,system-ui,sans-serif;color:var(--ink);background:#fff;border:1.5px solid #b9c6d6;border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer;text-align:left}
+.pick button small{display:block;font-weight:500;font-size:13px;color:var(--soft);margin-top:2px}
+.pick button:hover,.when button:hover{border-color:var(--site-blue)}
+.pick button[aria-pressed="true"],.when button[aria-pressed="true"]{background:var(--site-blue);border-color:var(--site-blue);color:#fff}
+.pick button[aria-pressed="true"] small{color:#dbe8f5}
+.whole{display:block;width:100%;height:auto;aspect-ratio:1280/743}
+.phone{display:none}
+.tell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:24px 44px;margin-top:22px;align-items:start}
+.tell h3{font-size:22px}
+.tell table{width:100%;border-collapse:collapse;font-size:15.5px;font-variant-numeric:tabular-nums}
+.tell th{font-weight:600;text-align:left;color:var(--soft);font-size:14px;vertical-align:bottom}
+.tell td,.tell th{padding:8px 0 8px 12px;border-bottom:1px solid var(--line)}
+.tell td:first-child,.tell th:first-child{padding-left:0}
+.tell td+td,.tell th+th{text-align:right}.tell td:first-child{white-space:nowrap}
+
+/* results */
+.res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-top:22px}
+.res p{font-size:16px}
+.rel{margin:18px 0 8px}
+.rel div{position:relative;height:30px;border-bottom:1px solid var(--line)}
+.rel i{position:absolute;top:50%;width:15px;height:15px;margin:-7.5px 0 0 -7.5px;border-radius:50%}
+.rel .said{border:3px solid var(--site-blue);background:#fff}.rel .came{background:var(--real);width:9px;height:9px;margin:-4.5px 0 0 -4.5px}
+.ax{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}
+.lg{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:15px;margin:0 0 6px}
+.lg span{display:inline-flex;align-items:center;gap:8px}.lg i{width:14px;height:14px;border-radius:50%;flex:none}
+.sk{margin:14px 0 8px}
+.sk .h{font-weight:700;font-size:15px;margin:14px 0 4px}
+.sk .b{display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:center;gap:8px;height:20px;font-size:15px;font-variant-numeric:tabular-nums}
+.sk .b i{display:block;height:14px;border-radius:0 3px 3px 0;background:#a9b7c9;min-width:2px}
+.sk .b.n i{background:var(--site-blue)}.sk .b.n{font-weight:700}
+.wide{width:100%;height:auto;display:block;border-radius:6px}
+figure{margin:24px 0 0}
+figcaption{font-size:15px;color:var(--soft);padding-top:8px;max-width:72ch;line-height:1.5}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:44px;align-items:center}
+ul.not{padding:0;margin:18px 0 0;list-style:none;border-top:1px solid var(--line)}
+ul.not li{padding:14px 0;border-bottom:1px solid var(--line);max-width:80ch}
+.warn{background:#fff4d6;padding:16px 20px;border-radius:8px;margin-top:26px;max-width:80ch}
+.warn p{margin:0}
+details{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 64px}
+summary{cursor:pointer;font-weight:700;padding:16px 0;min-height:48px}
+details ul{margin:0 0 18px;padding-left:20px;font-size:16px}
+details li{margin-bottom:8px;max-width:80ch}
+@media (max-width:900px){
+  .open .g,.pair,.res,.tell{grid-template-columns:minmax(0,1fr);gap:28px}
+  .see{grid-template-columns:minmax(0,1fr);gap:26px}
+}
+@media (max-width:760px){
+  section.g{padding-top:44px}
+  .open{padding:32px 0 36px}
+  ol.steps li{grid-template-columns:34px minmax(0,1fr)}ol.steps li p{grid-column:2}
+  .big{display:none}.phone{display:block}
+  .when{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}.when button{padding:8px 10px;text-align:center}
+  .quad{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;font-size:14px;line-height:1.35}
+  .quad b{align-self:end;font-size:15px}
+  .quad p{grid-column:1/-1;margin:8px 0 0;color:var(--soft)}
+  .pick{flex-wrap:nowrap;overflow-x:auto;margin-inline:-20px;padding:4px 20px;scrollbar-width:none}.pick button{flex:none}
+  .full{display:inline-flex;align-items:center;min-height:44px;font-size:15px}
+}
+</style>
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body class="site-body">
+<nav class="site" data-page="nowcast" aria-label="Main"></nav>
+<script src="site.js?v=8"></script>
+
+<header class="open"><div class="g">
+  <div>
+    <h1>Where could a storm start next?</h1>
+    <p>The HOCO Nowcast shows the chance of lightning for the next three hours, including from storms that haven’t formed yet.</p>
+    <p>On 22 June 2026 at 15:00, the whole map had seen 11 lightning strikes in an hour. The Nowcast already pointed at Somerset. Between 17:00 and 18:00, about 3,000 strikes landed there.</p>
+    <a class="go" href="map.html?view=nowcast">Open the Nowcast</a>
+  </div>
+  <div class="two">
+    <figure><div class="cut" style="--img:url(assets/nowcast/2026-06-22.jpg);--x:0" role="img" aria-label="Map of south-west England. Yellow, a 20 to 30% chance of lightning, lies over Somerset and the Bristol Channel."></div><figcaption><b>Forecast at 15:00</b>Yellow is a 20 to 30% chance. The outline shows where lightning came later.</figcaption></figure>
+    <figure><div class="cut" style="--img:url(assets/nowcast/2026-06-22.jpg);--x:3" role="img" aria-label="Map of the same area. Red dots, all lightning strikes from 17:00 to 18:00, are packed together over Somerset."></div><figcaption><b>What happened, 17:00 to 18:00</b>Every red dot is a lightning strike.</figcaption></figure>
+  </div>
+</div></header>
+
+<main>
+<section class="g">
+  <h2>What you see on the map</h2>
+  <div class="see">
+    <div><div class="scale" aria-hidden="true"><i style="background:#9fd8c4"></i><i style="background:#66c2a4"></i><i style="background:#b3e05a"></i><i style="background:#fff200"></i><i style="background:#ffb327"></i><i style="background:#ff7f27"></i><i style="background:#ff4127"></i><i style="background:#e0182d"></i><i style="background:#b0186b"></i><i style="background:#8a2bbd"></i><i style="background:#4b1fd1"></i></div>
+      <h3>Colours: the chance of lightning</h3><p>From 5% in green to 90% in blue-violet, for lightning within about 20 km of you. At 30%, lightning should come about 3 times out of 10.</p></div>
+    <div><div class="dots" aria-hidden="true"><i class="r"></i><i class="r"></i><i class="r"></i><i class="s"></i><i class="s"></i><i class="s"></i></div>
+      <h3>Radar with lightning on top</h3><p>Slide past “now” and the radar carries on into the future. Yellow dots are real strikes. Violet rings are simulated ones: they show roughly where and how much, never the exact spot.</p></div>
+    <div><div class="mem" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="o"></i><i></i><i></i><i class="o"></i><i></i><i class="o"></i><i></i><i class="o"></i><i></i><i></i><i class="o"></i><i></i><i></i></div>
+      <h3>20 versions of the future</h3><p>Nobody can know exactly what storms will do. The Ensemble plays out 20 slightly different versions. If 15 of them bring you lightning, take it seriously.</p></div>
+  </div>
+</section>
+
+<section class="g">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><h3>Look at what’s happening</h3><p>It reads live rain radar, every lightning strike and new satellite pictures, plus Hourcast, HOCO’s own hour-by-hour lightning forecast.</p></li>
+    <li><h3>Move the storms that exist</h3><p>It compares the last half hour to see which way each storm is going, and whether it’s growing or fading. Then it carries them forward.</p></li>
+    <li><h3>Look for storms that don’t exist yet</h3><p>Clouds shooting up on satellite, a first strong shower in stormy air, and rain about to move into more unstable air all raise the chance. So do storms nearby: new ones often start close to old ones.</p></li>
+    <li><h3>Play it out 20 times</h3><p>Storms go a bit faster, slower, left or right, and new ones start in different places. How much the versions differ comes from its mistakes on past days.</p></li>
+  </ol>
+</section>
+
+<div class="days"><div class="g">
+  <h2 id="days">Seven real storm days</h2>
+  <p>Here is the same hour, forecast from three different times. For each day we took the hour when lightning increased the most, so these aren’t hand-picked successes. All times are UK summer time.</p>
+  <div class="pick" role="group" aria-label="Storm day" id="pick"></div>
+  <div class="big"><img class="whole" id="whole" width="1280" height="743" alt=""></div>
+  <div class="phone">
+    <div class="when" role="group" aria-label="When the forecast was made" id="when"><button type="button" data-x="0">2 hours before</button><button type="button" data-x="1">1 hour before</button><button type="button" data-x="2">At the start</button></div>
+    <div class="quad" id="quad">
+      <b id="qf"></b><b>What happened</b>
+      <div class="cut" data-c role="img" aria-label="Forecast chance of lightning"></div><div class="cut" style="--x:3" role="img" aria-label="Where lightning struck"></div>
+      <div class="cut low" data-c role="img" aria-label="Forecast radar with simulated lightning"></div><div class="cut low" style="--x:3" role="img" aria-label="Real radar with real lightning"></div>
+      <p>Top: chance of lightning. The outline is where lightning came within about 20 km. Bottom: radar halfway through the hour, with simulated (violet) and real (yellow) strikes.</p>
+    </div>
+    <a class="full" id="full" href="#">Open the full picture</a>
+  </div>
+  <div class="tell" aria-live="polite">
+    <div><h3 id="tt"></h3><p id="tx"></p></div>
+    <table><thead><tr><th scope="col">Forecast made</th><th scope="col">Chance where lightning came</th><th scope="col">Strikes forecast</th></tr></thead><tbody id="tb"></tbody></table>
+  </div>
+</div></div>
+
+<section class="g">
+  <h2>How often is it right?</h2>
+  <p>We ran the finished Nowcast again for 49 moments on those seven days and compared every map with the lightning that really came.</p>
+  <div class="res">
+    <div>
+      <h3>When it says 45%, it means it</h3>
+      <p>Two hours ahead, lightning came about as often as the map said. In the first hour, chances of 40 to 70% are still 6 to 7 points too high.</p>
+      <div class="lg"><span><i style="border:3px solid var(--site-blue)"></i>Chance on the map</span><span><i style="background:var(--real)"></i>How often lightning came</span></div>
+      <div class="rel" id="rel" role="img" aria-label="Second hour. Chance shown and how often lightning came: 14 and 14%, 24 and 27%, 34 and 34%, 45 and 44%, 55 and 58%, 65 and 68%, 77 and 75%, 89 and 88%."></div>
+      <div class="ax" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
+    </div>
+    <div>
+      <h3>It beats the simple guess</h3>
+      <p>The simple guess is that lightning stays where it is. A score of 100 would be perfect, and 0 is no better than knowing how common lightning is.</p>
+      <div class="lg"><span><i style="background:var(--site-blue);border-radius:3px"></i>Nowcast</span><span><i style="background:#a9b7c9;border-radius:3px"></i>Lightning stays where it is</span></div>
+      <div class="sk" id="sk"></div>
+    </div>
+  </div>
+  <p style="margin-top:22px"><b>What about brand-new storms?</b> More than about 45 km from any recent lightning, it still scores 23, 28 and 22 for the three hours. Simply moving the radar picture forward can’t do that, because there’s nothing on it to move yet.</p>
+</section>
+
+<section class="g">
+  <h2>A closer look at one afternoon</h2>
+  <p>On 26 June 2026, very unstable air lay over northern England. This forecast was made at 15:00.</p>
+  <figure><a href="assets/nowcast/radar-2026-06-26.jpg"><img class="wide" loading="lazy" width="1690" height="1232" src="assets/nowcast/radar-2026-06-26.jpg" alt="Six radar maps of northern England at 15:30, 16:00 and 17:00. Top row: what was observed. Bottom row: the forecast."></a><figcaption>After an hour the main storms are roughly in the right places. After two hours it’s the right kind of day, but one group sits too far south-west and another has moved out to sea too quickly.</figcaption></figure>
+  <div class="pair" style="margin-top:34px">
+    <a href="assets/nowcast/ensemble-2026-06-26.jpg"><img class="wide" loading="lazy" width="1132" height="848" src="assets/nowcast/ensemble-2026-06-26.jpg" alt="The HOCO Nowcast Ensemble: 20 small radar maps, and a chart of the lightning in each version with the real amount in yellow."></a>
+    <div><h3>The same moment in 20 versions</h3><p>At 17:00, 15 of the 20 versions had brought lightning to within 20 km of Newcastle. The main version had 1,020 strikes in ten minutes. In reality there were 630, inside the range that most versions gave.</p></div>
+  </div>
+</section>
+
+<section class="g">
+  <h2>What it still gets wrong</h2>
+  <ul class="not">
+    <li><b>Sudden outbursts.</b> When a storm explodes, it forecasts far too few strikes: over the seven hours above, less than a third of the real number, even from the last start.</li>
+    <li><b>The exact place of new storms.</b> It can show that an area is at risk. It can’t pick the town.</li>
+    <li><b>Explosive days.</b> Before the first tall cloud, we haven’t found a sign that separates a day that explodes from one that stays quiet.</li>
+    <li><b>A fair test is still to come.</b> These are all storm days from 2026, and a few settings were adjusted using the same days. The 2027 season will be the real exam.</li>
+    <li><b>No side-by-side yet.</b> We haven’t compared it with the Met Office or any other service on the same days.</li>
+  </ul>
+  <div class="warn"><p><b>The Nowcast is an experiment, not a warning service.</b> For safety decisions, use the official warnings from the <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings">Met Office</a> or your national weather service. If you hear thunder, go indoors.</p></div>
+</section>
+
+<section class="g">
+  <h2>For the curious</h2>
+  <details><summary>Technical details of the test</summary>
+    <ul>
+      <li>49 start times on 26 and 27 May, 22, 25 and 26 June, and 27 and 30 August 2026, kept out of the main training. Area: England, Wales, Ireland, southern Scotland and northern France.</li>
+      <li>Maps have cells of 2.5 km. A place counts as hit when lightning came within about 20 km during the hour.</li>
+      <li>The scores of 0 to 100 are Brier skill scores times 100. Hourcast alone scores 2, 4 and 6.</li>
+      <li>Rain of 40 dBZ or more, in areas of 45 km, has a fractions skill score of 0.77, 0.55 and 0.39 after one, two and three hours. Leaving the radar picture where it was gives 0.49, 0.25 and 0.14.</li>
+      <li>The real amount of heavy rain lay inside the range of the 20 versions in about 9 of 10 areas of 120 km.</li>
+      <li>Over all 49 starts, the number of strikes was 105, 97 and 120% of the real number in hours one, two and three.</li>
+      <li>The test runs left out the forecast soundings that the live Nowcast also uses.</li>
+      <li>Live forecasts start twice every 10 minutes, just after new radar and satellite pictures arrive.</li>
+    </ul>
+    <p>Satellite data © EUMETSAT. Map in the 26 June pictures © Mapbox © OpenStreetMap.</p>
+  </details>
+</section>
+</main>
+<footer class="site"></footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const D = [
+    ['2026-05-26', '26 May', 'Midlands', 'Two hours before, the chance was highest over the east Midlands, where most strikes came. The storm in Shropshire was missed until it was there.', [15, 16, 17], [17, 35, 57], [325, 1341, 965], 4727],
+    ['2026-05-27', '27 May', 'Wales and Ireland', 'The first forecast had the storms off southern Ireland, but put its highest chance over Devon and Cornwall. An hour later it had moved to Pembrokeshire, where most strikes came.', [11, 12, 13], [13, 20, 76], [302, 209, 460], 1387],
+    ['2026-06-22', '22 June', 'Somerset', 'All three forecasts pointed at the right part of Somerset. But the first two were cautious, and the storm had far more lightning than even the last one expected.', [15, 16, 17], [14, 20, 67], [105, 107, 537], 3040],
+    ['2026-06-25', '25 June', 'Brittany', 'Brittany had a high chance from the first forecast. Out at sea, between Brittany and Ireland, the area was too wide.', [15, 16, 17], [31, 48, 64], [1112, 1438, 884], 2714],
+    ['2026-06-26', '26 June', 'Northern England', 'At 13:00 the forecast drew almost no rain over northern England, but already gave most of the area hit later a chance of 5 to 20%. By 14:00 that was 10 to 40%.', [13, 14, 15], [12, 23, 61], [1754, 1561, 2691], 5232],
+    ['2026-08-27', '27 August', 'Southern Britain', 'The first forecast was about 50 km too far north. The second was right for south Wales, Gloucestershire and the Chilterns, but also gave more than 60% to part of Normandy, where nothing came.', [13, 14, 15], [16, 35, 61], [972, 1168, 2157], 7448],
+    ['2026-08-30', '30 August', 'Northern England', 'Both storm areas, off Northumberland and from Manchester to Lincolnshire, were there from the first forecast. The low chances around them were spread too widely.', [16, 17, 18], [15, 31, 59], [1220, 1635, 1935], 6650]];
+  let day = 2, x = 0;
+  const h = n => String(n).padStart(2, '0') + ':00', n = v => v.toLocaleString('en-GB'), WH = ['2 hours before', '1 hour before', 'at the start'];
+  $('pick').innerHTML = D.map((d, i) => `<button type="button" data-i="${i}">${d[1]}<small>${d[2]}</small></button>`).join('');
+  const show = () => {
+    const d = D[day], src = `assets/nowcast/${d[0]}.jpg`;
+    document.querySelectorAll('#pick button').forEach((b, i) => b.setAttribute('aria-pressed', i === day));
+    document.querySelectorAll('#when button').forEach((b, i) => b.setAttribute('aria-pressed', i === x));
+    $('whole').src = src; $('full').href = src;
+    $('whole').alt = `${d[1]} 2026, ${d[2]}. Chance of lightning and radar for ${h(d[4][2])} to ${h(d[4][2] + 1)}, forecast at ${d[4].map(h).join(', ')}, next to what happened. ${d[3]}`;
+    $('quad').style.setProperty('--img', `url(${src})`);
+    document.querySelectorAll('[data-c]').forEach(c => c.style.setProperty('--x', x));
+    $('qf').textContent = `Forecast at ${h(d[4][x])}`;
+    $('tt').textContent = `${d[1]}, ${h(d[4][2])} to ${h(d[4][2] + 1)}`; $('tx').textContent = d[3];
+    $('tb').innerHTML = d[4].map((t, i) => `<tr><td>${h(t)}, ${WH[i]}</td><td>${d[5][i]}%</td><td>${n(d[6][i])}</td></tr>`).join('') + `<tr><td><b>What happened</b></td><td></td><td><b>${n(d[7])}</b></td></tr>`;
+  };
+  $('pick').onclick = e => { const b = e.target.closest('button'); if (b) { day = +b.dataset.i; show(); } };
+  $('when').onclick = e => { const b = e.target.closest('button'); if (b) { x = +b.dataset.x; show(); } };
+  show();
+  $('rel').innerHTML = [[14, 13.9], [24.3, 27.1], [34.4, 34.2], [44.6, 43.5], [54.5, 57.7], [64.5, 68], [76.7, 75.1], [88.7, 87.6]].map(([a, b]) => `<div><i class="said" style="left:${a}%"></i><i class="came" style="left:${b}%"></i></div>`).join('');
+  $('sk').innerHTML = [[52, 18, 'In the first hour'], [34, 3, 'In the second hour'], [23, 1, 'In the third hour']].map(([a, b, t]) => `<div class="h">${t}</div><div class="b n"><i style="width:${a}%"></i>${a}</div><div class="b"><i style="width:${b}%"></i>${b}</div>`).join('');
+})();
+</script>
+</body>
+</html>
