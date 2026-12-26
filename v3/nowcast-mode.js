@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=89';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=90';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=102', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=103', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -415,6 +415,7 @@ export function createNowcast(X) {
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
+      const secondRow = m.second ? `<dt>Hours 2 and 3</dt><dd>Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps for these hours are shared under the same licence.</dd>` : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
@@ -428,7 +429,7 @@ export function createNowcast(X) {
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
           ${alignRow}
-          ${earlyRow}${initRow}
+          ${earlyRow}${secondRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
       </details>`;
