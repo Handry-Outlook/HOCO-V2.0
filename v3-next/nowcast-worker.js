@@ -1,17 +1,17 @@
 // HOCO Nowcast: does all the work off the page's main thread, so the map stays smooth. Nothing is sent to a server.
-import * as N from './nowcast-core.js?v=89';
+import * as N from './nowcast-core.js?v=90';
 import { contours } from './vendor-d3-contour.js';
-import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=91';
-import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=88';
-import * as SH from './nowcast-showers.js?v=88';
-import * as CL from './nowcast-clouds.js?v=95';
+import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-severe.js?v=92';
+import { flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=89';
+import * as SH from './nowcast-showers.js?v=89';
+import * as CL from './nowcast-clouds.js?v=96';
 import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=28';
-import * as TU from './nowcast-tune.js?v=9';
-import * as GR from './nowcast-grow.js?v=4';
+import * as TU from './nowcast-tune.js?v=10';
+import * as GR from './nowcast-grow.js?v=5';
 import * as MV from './nowcast-main.js?v=101';
-import * as CF from './nowcast-field.js?v=88';
+import * as CF from './nowcast-field.js?v=89';
 import * as SE from './nowcast-second.js?v=1';
-const SECOND = 'data/nowcast/second/', FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
+const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
 const keep = (m, k, v, max) => { m.set(k, v); while (m.size > max) m.delete(m.keys().next().value); return v; };
 const grids = {}, grid = (r, f = 1) => grids[r + f] ??= N.makeGrid(r, f), wide = {}, gridW = (r, f = 1) => wide[r + f] ??= N.makeGrid(r, f, undefined, N.MARGIN), strikes = new Map(), frames = new Map(), hours = new Map(), lists = new Map(); let W = null, demos = null, jobs = {};
@@ -205,7 +205,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   const cl0 = (m) => CL.fresh(m, T, live), newest = async (m, get) => { let l = cl0(m); const a = await get(CL.times(m, l)[0]); if (!a && live) l = CL.fresh(m, T, false); const o = await Promise.all(CL.times(m, l).map(get)); o.lag = l; return o; }, newDay = async (m) => await CL.daylight(GW, m, cl0(m)) || (live && cl0(m) !== CL.fresh(m, T, false) ? CL.daylight(GW, m, CL.fresh(m, T, false)) : null);
   const shSoon = W.showers && SH.daytime((T / 3600) % 24) > 0 ? (async () => { const at = SH.satTimes(T, lag), wait = (p, ms) => tk(Promise.race([p.catch(() => null), new Promise(r => setTimeout(() => r(null), ms))])), [z, ir, L, tops, sun] = await Promise.all([Promise.all([0, 10, 20, 30, 40, 50, 60].map(m => tk(frame(region, 1, (T - (lag + m) * 60) * 1000, live).then(z => { const ms = (T - (lag + m) * 60) * 1000; return hang === null || (hung && ms > hung[0] && ms <= hung[1]) ? null : z; }).catch(() => null)))), Promise.all(at.cold.map(t => wait(SH.cold(GW, t), 6000))), Promise.all(at.flash.map((t, i) => wait(SH.flash(GW, t), 6000).then(f => [10 * (i + 1), f]))), W.clouds ? newest(at.m, t => wait(SH.cold(GW, t), 6000)) : null, W.clouds && W.daylight ? wait(newDay(at.m), 14000) : null]); return { z, ir, L, tops, sun }; })().catch(() => null) : null;
   const coldSoon = W.tune ? Promise.all([20, 60].map(a => tk(Promise.race([SH.cold(GW, (Math.floor((T / 60 - 5) / 10) * 10 - a) * 60000).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))])))) : Promise.resolve([]);   // cloud tops, by night too
-  const secondSoon = region === 'England' ? Promise.race([SE.load(T, SECOND).catch(() => null), new Promise(r => setTimeout(() => r(null), 6000))]) : Promise.resolve(null);
+  const secondSoon = region === 'England' ? Promise.race([SE.load(T, ST + 'forecasts%2Fsecond-', '.bin?alt=media').catch(() => null), new Promise(r => setTimeout(() => r(null), 6000))]) : Promise.resolve(null);
   const cuSoon = W.fresh?.cumulus ? cumulus(G, GW, T, S.mot).catch(() => null) : Promise.resolve(null);   // only when the trees in use know about cumulus
   D.align = N.alignHourcast(D, S);
   const alignInfo = D.align.km >= 12 && D.align.conf >= 0.15 ? { km: Math.round(D.align.km), dir: D.align.dir, conf: Math.round(D.align.conf * 100) } : null;
@@ -297,7 +297,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
     align: alignInfo,
     initiation: init,
-    early: earlyInfo,
+    early: earlyInfo, second: second.some(Boolean),
     radarHung: hang === null ? -1 : hang ? T - lag * 60 : 0, feedGap: gap * 5, late: live && Date.now() / 1000 - T > 1200 ? Math.round((Date.now() / 1000 - T) / 60) : 0,
     soundings: { air: null, asked: null },
   };
@@ -305,7 +305,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   msg.alive = CF.card(GW, alive);
   msg.building = day > 0 ? CL.building(GW, cloudy) : [];
-  let steadyMot = null, allNew = [], grow = null; let big = null, fade = null; const lit30 = P.filter(p => p.t > T - 1800 && p.t <= T).map(p => [p.lat, p.lon]); if (S.z0) { big = CL.systems(GW, S.z0, lit30); fade = HH.filter((_, i) => i % 4 === 0).slice(0, 3).map((h, i) => h && CL.dying(GW, h, li, (T / 3600 + i + .5) % 24)); if (fade.length < 3 || fade.some(f => !f)) fade = null; steadyMot = N.steady(GW, S.mot, S.z0); { const P3 = [0, 4, 8].map(i => plain[i] && wideOf(GW, G, G2)(plain[i])), H3 = HH.filter((_, i) => i % 4 === 0), risk = (la, lo, m) => { const h = Math.min(2, Math.floor(m / 60)), k = GW.cell(la, lo); if (k < 0) return 0; let v = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = k + y * GW.NC + x; v = Math.max(v, P3[h]?.[j] || 0, .3 * (H3[h]?.[j] || 0)); } return v; }; risk.hc = (la, lo, m) => { const k = GW.cell(la, lo); return k < 0 ? 0 : H3[Math.min(2, Math.floor(m / 60))]?.[k] ?? .1; }; const was = {}, dies = fade && ((la, lo, m) => { const k = GW.cell(la, lo); return k < 0 ? .6 : fade[Math.min(2, Math.floor(m / 60))][k]; });
+  let steadyMot = null, allNew = [], grow = null; let big = null, fade = null; const lit30 = P.filter(p => p.t > T - 1800 && p.t <= T).map(p => [p.lat, p.lon]); if (S.z0) { big = CL.systems(GW, S.z0, lit30); fade = HH.filter((_, i) => i % 4 === 0).slice(0, 3).map((h, i) => h && CL.dying(GW, h, li, (T / 3600 + i + .5) % 24)); if (fade.length < 3 || fade.some(f => !f)) fade = null; steadyMot = N.finer(D, S, N.steady(GW, S.mot, S.z0)); { const P3 = [0, 4, 8].map(i => plain[i] && wideOf(GW, G, G2)(plain[i])), H3 = HH.filter((_, i) => i % 4 === 0), risk = (la, lo, m) => { const h = Math.min(2, Math.floor(m / 60)), k = GW.cell(la, lo); if (k < 0) return 0; let v = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = k + y * GW.NC + x; v = Math.max(v, P3[h]?.[j] || 0, .3 * (H3[h]?.[j] || 0)); } return v; }; risk.hc = (la, lo, m) => { const k = GW.cell(la, lo); return k < 0 ? 0 : H3[Math.min(2, Math.floor(m / 60))]?.[k] ?? .1; }; const was = {}, dies = fade && ((la, lo, m) => { const k = GW.cell(la, lo); return k < 0 ? .6 : fade[Math.min(2, Math.floor(m / 60))][k]; });
     // the new storms of one version: 0 is the main one, 1 and up are the other members of the ensemble
     const trigS = lit1.length ? (r, c) => Math.max(trig(r, c), lit1.some(s => Math.hypot(s.r - r, s.c - c) < 16) ? .6 : 0) : trig;   // a spark counts as something that sets storms off
     grow = (z, old = {}) => { let L = z ? sprout(z) : newRain; L = CL.along(GW, L, steadyMot, S.z0); L = L.concat(CL.seeds(GW, P3, S.z0, steadyMot, L, li, H3, T, old.trigger ? () => .5 : trigS, z, was)); if (z) L = L.map(s => ({ ...s, z })); return room(GW, L, S.z0, steadyMot, old.air ? [] : airNear, old.air ? null : roof, old.risk ? null : risk, lit30, dies, z, !!old.crowd); }; allNew = grow(0); } }

@@ -7,7 +7,7 @@
 // 25 December, later: rain on its way into unstable air (ar and the three after it) and instability higher up at night were added. Error of all 700,000 places 116.8 to 116.4 (122.4 without any correction); where rain is on its way
 // into very unstable air, the share of the lightning shown in hours 2 and 3 went from 82 and 76 to 90 and 84%; at night in rain where the air higher up was unstable, from 64 and 54 to 76 and 66%. Tried without gain: a shower that
 // has just grown fast nearby and clouds that look like it did, lightning nearby having used up the air, strong cores of a rain area growing. What raises the chance is strong rain on its way (45 dBZ or more); light rain on its way lowers it a little.
-import { sunUp } from './nowcast-sat.js?v=88';
+import { sunUp } from './nowcast-sat.js?v=89';
 const clip = (v, a, b) => v < a ? a : v > b ? b : v, lg = (p) => { p = clip(p, 1e-4, .9999); return Math.log(p / (1 - p)); }, sg = (z) => 1 / (1 + Math.exp(-z));
 const widest = (G, f, m) => { const { NR, NC } = G, a = new Float32Array(G.n), o = new Float32Array(G.n); for (let r = 0; r < NR; r++) for (let c = 0; c < NC; c++) { let v = 0; for (let x = Math.max(0, c - m); x <= Math.min(NC - 1, c + m); x++) if (f[r * NC + x] > v) v = f[r * NC + x]; a[r * NC + c] = v; } for (let r = 0; r < NR; r++) for (let c = 0; c < NC; c++) { let v = 0; for (let y = Math.max(0, r - m); y <= Math.min(NR - 1, r + m); y++) if (a[y * NC + c] > v) v = a[y * NC + c]; o[r * NC + c] = v; } return o; };
 // km to the nearest cell with lightning in the last hour
