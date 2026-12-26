@@ -1,7 +1,7 @@
 // The map layer "Met Office UKV lightning": where that model has lightning in the clock hour of the time slider. It counts flashes in 2 km squares by the hour, not single strikes, so it is drawn as an outline (a flash
 // or more) with dots where there are most (five or more in a square). All squares filled hid the chance map. One small file a run for the England and Scotland maps, made with the ones of nowcast-second.js.
 import { contours } from './vendor-d3-contour.js';
-import * as SE from './nowcast-second.js?v=7';
+import * as SE from './nowcast-second.js?v=8';
 const W = -10.234, N = 60, D = .03, HEAD = 10, R = Math.PI / 180, IDS = ['nc-model-case', 'nc-model', 'nc-model-dot'], top = Math.asinh(Math.tan(N * R)), lon = (x) => W + D * x, lat = (y) => Math.atan(Math.sinh(top - D * R * y)) / R;
 export const parse = async (stream) => { const b = new Uint8Array(await new Response(stream.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), v = new DataView(b.buffer), k = b[4], nc = v.getUint16(6, true), nr = v.getUint16(8, true); return b.length === HEAD + k * nc * nr ? { t0: v.getUint32(0, true), k, nc, nr, at: (i) => b.subarray(HEAD + i * nc * nr, HEAD + (i + 1) * nc * nr) } : null; };
 export const load = (T, get) => T - 3.55 * 3600 < SE.FIRST ? SE.past(T, 'layer-', undefined, get, parse) : SE.load(T, 'layer-', get, parse);

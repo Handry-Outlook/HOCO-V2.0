@@ -1,6 +1,7 @@
 // The one bar at the bottom of the Nowcast: one time slider and one play button for the radar and the risk areas together, what the map shows, and a menu for everything else.
 // It works through the buttons and sliders that were there before (radar bar and Forecast row, now out of sight), so every rule about them stays in one place.
-import { createModel } from './nowcast-model.js?v=4';
+import { createModel } from './nowcast-model.js?v=5';
+import { createPossible } from './nowcast-possible.js?v=1';
 const $ = (id) => document.getElementById(id);
 const ICON = {
   play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>', pause: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
@@ -23,6 +24,7 @@ export function createBar({ X, O, ens, split, stop }) {
   const pop = document.createElement('div'); pop.className = 'pop hidden'; pop.id = 'ncPop'; pop.setAttribute('role', 'menu'); pop.setAttribute('aria-label', 'Maps and layers'); document.body.append(pop);
 
   const model = createModel({ X, changed: () => { sync(); const e = $('ncpModelNote'); if (e && model.on) e.textContent = model.state || 'Loading…'; } });
+  const possible = createPossible({ X, changed: () => sync() });
   const radar = () => !!(O.radar && O.fc && O.fcBase), view = () => ens().active() ? 'ens' : split().active() ? split().mode() : 'one', src = () => radar() ? $('obsSlider') : $('nowSlider');
   const fire = (e, type) => e.dispatchEvent(new Event(type, { bubbles: true }));
   $('ncTime').oninput = (e) => { const s = src(); if (!s) return; s.value = e.target.value; fire(s, 'input'); };
@@ -40,12 +42,14 @@ export function createBar({ X, O, ens, split, stop }) {
     const v = view(), sp = X.nowcast?.state?.speed || 1;
     pop.innerHTML = `<span class="kicker">Maps</span><div class="ncp-tiles">${VIEWS.filter(q => q[2]).map(([id, t, s]) => `<button type="button" class="ncp-tile" role="menuitemradio" data-v="${id}" aria-checked="${v === id}" aria-label="${t}" title="${t}">${PIC[id]}<span>${s}</span></button>`).join('')}</div>
       <span class="kicker">Layers</span><label class="item layer"><span><b>Radar Nowcast</b><small>Rain and simulated lightning</small></span><input type="checkbox" class="switch" id="ncpRadar" ${radar() ? 'checked' : ''}></label>
+      ${possible.has() ? `<label class="item layer"><span><b>Possible new storms</b><small><i class="ncp-ring2 dash" aria-hidden="true"></i>Met Office UKV sees a risk, nothing there yet</small><small>Often only part of the area gets storms</small></span><input type="checkbox" class="switch" id="ncpPoss" ${possible.on ? 'checked' : ''}></label>` : ''}
       ${model.has() ? `<label class="item layer"><span><b>Met Office UKV lightning</b><small><i class="ncp-ring2" aria-hidden="true"></i>Lightning area, dots: most</small><small id="ncpModelNote">${model.on ? model.state || 'Loading…' : 'A forecast by the hour, not real strikes'}</small></span><input type="checkbox" class="switch" id="ncpModel" ${model.on ? 'checked' : ''}></label>` : ''}
       <span class="kicker">More</span>
       <div class="ncp-speed"><span>Playback speed</span><div class="ens-seg" role="group" aria-label="Playback speed">${[.5, 1, 2].map(s => `<button type="button" data-s="${s}" aria-pressed="${s === sp}">${s}×</button>`).join('')}</div></div>
       <button type="button" class="item" id="ncpExport" role="menuitem"><span><b>Export</b><small>Picture, GIF, video, or KML for Google Earth</small></span></button><div class="obs-keys ncp-key" id="ncpKey"></div>`;
     pop.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { shut(); go(b.dataset.v); });
     $('ncpRadar').onchange = (e) => { const on = e.target.checked; if (on) { if (!O.radar) X.setLayer?.('radar', true); if (!O.strikes) X.setLayer?.('strikes', true); if (!O.fc) $('obsFc').click(); } else { X.setLayer?.('radar', false); X.setLayer?.('strikes', false); } setTimeout(sync, 50); };
+    if ($('ncpPoss')) $('ncpPoss').onchange = (e) => possible.set(e.target.checked);
     if ($('ncpModel')) $('ncpModel').onchange = (e) => { model.set(e.target.checked); if (!e.target.checked) $('ncpModelNote').textContent = 'A forecast by the hour, not real strikes'; };
     pop.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { if (X.nowcast?.state) X.nowcast.state.speed = +b.dataset.s; pop.querySelectorAll('[data-s]').forEach(q => q.setAttribute('aria-pressed', q === b)); });
     $('ncpExport').onclick = () => { shut(); document.querySelector('#summary [data-export]')?.click(); };
@@ -57,13 +61,13 @@ export function createBar({ X, O, ens, split, stop }) {
   let raf = 0; const sync = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
   const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
   function draw() {
-    if (!X.S.nowcast) return model.show(0, 0); if (radar() && O.t != null && X.nowcast?.state?.r) X.nowcast.follow(Math.max(0, Math.round((O.t - X.nowcast.state.r.T * 1000) / 300000)));   // one time for the radar and the risk areas
+    if (!X.S.nowcast) { possible.show(0, null); return model.show(0, 0); } if (radar() && O.t != null && X.nowcast?.state?.r) X.nowcast.follow(Math.max(0, Math.round((O.t - X.nowcast.state.r.T * 1000) / 300000)));   // one time for the radar and the risk areas
     const s = src(), t = $('ncTime'), r = X.nowcast?.state?.r, rd = radar(), pv = $('nowPreview')?.textContent || '', st = X.nowcast?.state, ei = ens().realInfo(), v = view();
     put(t, 'max', s.max); put(t, 'value', s.value); t.disabled = s.disabled || !r; t.style.setProperty('--pct', s.max > 0 ? s.value / s.max * 100 + '%' : '0%');
     // the slider starts 3 hours before the forecast: the part before the start is what was seen
     const split0 = rd && O.fcBase > O.t0 ? (O.fcBase - O.t0) / (O.t1 - O.t0) * 100 : 0; bar.classList.toggle('two', split0 > 0); bar.classList.toggle('back', rd && !!O.past); t.style.setProperty('--now', split0 + '%'); const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), sc = split0 && r ? `<span>${clock(O.t0)}</span><span class="o">Observed</span><b>${X.nowcast?.flow?.()?.late ? 'Last radar' : st?.live && Date.now() - O.fcBase < 1800000 ? 'Now' : 'Start'} ${clock(O.fcBase)}</b><span class="f">Forecast</span><span>${clock(O.t1)}</span>` : ''; if (bar.sc !== sc) { bar.sc = sc; $('ncScale').innerHTML = sc; } $('ncPlay').disabled = !r || (!rd && $('nowPlay').disabled);
     const playing = rd ? !!O.playing : $('nowPlay').getAttribute('aria-pressed') === 'true'; if (bar.dataset.p !== String(playing)) { bar.dataset.p = playing; $('ncPlay').innerHTML = playing ? ICON.pause : ICON.play; $('ncPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
-    model.show(rd ? O.t / 1000 : r ? r.T + (st?.step || 0) * 300 : 0, r?.T);
+    possible.show(rd ? O.t / 1000 : r ? r.T + (st?.step || 0) * 300 : 0, X.S.region === 'England' ? r : null); model.show(rd ? O.t / 1000 : r ? r.T + (st?.step || 0) * 300 : 0, r?.T);
     const lead = rd ? Math.round((O.t - O.fcBase) / 60000) : st?.step * 5 || 0, hm = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), when = rd ? hm(O.t) : pv.split('–')[0] || '–';
     put($('ncWhen'), 'textContent', r ? when : 'Loading'); put($('ncLead'), 'textContent', (lead < 0 ? '−' : '+') + (Math.abs(lead) < 60 ? `${Math.abs(lead)} min` : `${Math.floor(Math.abs(lead) / 60)}h${lead % 60 ? ' ' + Math.abs(lead) % 60 : ''}`)); $('ncLead').classList.toggle('hidden', !r || !lead);
     const kind = ens().lite() ? 'density' : 'chance', msg = $('obsInfo')?.dataset.msg; put($('ncNote'), 'textContent', msg || (!r ? '' : lead < 0 ? 'Observed radar and lightning' : v === 'ens' ? '' : `Lightning ${kind} ${pv.replace(/ [A-Z]+$/, '')}`)); t.setAttribute('aria-valuetext', `${when}, ${$('ncNote').textContent}`);
