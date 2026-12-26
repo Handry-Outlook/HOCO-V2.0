@@ -1,8 +1,13 @@
 name: Nowcast hourly maps
 # Small maps that the Nowcast mixes into its later hours. The script is kept in the secret SECOND_OPINION_PY; the files go to the branch nowcast-data, as one commit.
 on:
+  # GitHub starts timed jobs in this repo hours late, so one timer an hour is not enough: it asks often, and also
+  # whenever a forecast batch starts (those come on time). If the newest maps are there already, it stops at once.
   schedule:
-    - cron: "36 * * * *"
+    - cron: "4-54/10 * * * *"
+  workflow_run:
+    workflows: ["Forecast runner"]
+    types: [requested]
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,10 +22,13 @@ jobs:
     env:
       SCRIPT: ${{ secrets.SECOND_OPINION_PY }}
     steps:
-      - name: Is the script there?
+      - name: Is there anything to do?
         id: ready
         run: |
-          if [ -n "$SCRIPT" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "::notice::The secret SECOND_OPINION_PY is not set yet, so there is nothing to do."; fi
+          if [ -z "$SCRIPT" ]; then echo "::notice::The secret SECOND_OPINION_PY is not set."; exit 0; fi
+          newest=$(date -u -d '-212 minutes' +%Y%m%d%H)
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && curl -sfI -m 20 -o /dev/null "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/nowcast-data/scotland-${newest}.bin"; then echo "The newest maps are there."; exit 0; fi
+          echo "yes=1" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.ready.outputs.yes
         with:
