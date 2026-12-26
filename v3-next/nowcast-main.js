@@ -4,7 +4,7 @@
 //   new rain with real rain within 10 km   22 26 28 28% to 33 33 34 36%      within 20 km   51 47 46 43% to 60 57 53 53%      new rain caught   6 9 13 16% to 13 14 16 13%
 // Together with rain that is there, which gets a little stronger where the chance is high and weaker where it is low: strong rain within 20 km (fractions skill) .65 .56 .43 to .65 .57 .44 after 1.5, 2 and 3 hours, more on the
 // 12 other days (.55 .46 .29 to .59 .51 .32). A plain lift everywhere made it worse. Moving the chosen storms on towards the middle of their neighbours gained nothing after the first hour.
-import { life, wave } from './radar-nowcast.js?v=26';
+import { life, wave } from './radar-nowcast.js?v=27';
 const D = Math.PI / 180, NEAR = 22, WHEN = 25, GAP = 22, clip = (v, a, b) => v < a ? a : v > b ? b : v;
 // slots: the chance maps, a quarter of an hour apart; dim: their columns and rows; box: west, north, east, south
 export function chanceAt(slots, [nc, nr], [W, N, E, S]) { const my = (a) => Math.asinh(Math.tan(a * D)), y0 = my(N), ky = nr / (y0 - my(S)), kx = nc / (E - W); return (la, lo, m) => { const x = Math.floor((lo - W) * kx), y = Math.floor((y0 - my(la)) * ky); return x < 0 || y < 0 || x >= nc || y >= nr ? 0 : slots[clip(Math.round(m / 15), 0, slots.length - 1)][y * nc + x] / 250; }; }
@@ -13,7 +13,7 @@ const place = (s, m) => { const la = s.la - s.vy * m / 60 / 111.2; return [la, s
 // areas of 120 km where the chance was 20% or more: after 2 hours 1.2 to 1.5 times as many were drawn as there really were outside wide rain, 0.9 times inside it; after 3 hours it was about right. Most of
 // the storms that are there still are there then (with SHARE it is 1.1, 1.0 and 0.9 times; 3 in 4 of the new ones have real rain within 20 km after an hour, but fewer of the real new ones are caught, 5% instead of 13%), so few of the early ones should be extra. SHARE: how many of the new storms that are grown up by a certain time stay; all of them in wide rain.
 export const SHARE = (t, wide = 0) => { const e = t < 110 ? .4 : Math.min(1, .4 + .6 * (t - 110) / 40); return e + (1 - e) * wide; };
-const FAINT = 1;   // how many new showers in all, as a share of the main version's own list
+const FAINT = .7;   // how many new showers in all, as a share of the main version's own list
 export const grown = (s) => { const l = life(s); return l.t0 + l.grow; };
 // One version of the 20: storms start more or less readily (go), here rather than there (q: waves of about 300 km), earlier or later (late, minutes) and get stronger or weaker (e, dBZ)
 export function start(list, m, wide) { let sd = m.z * 7919 + 13; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; rnd(); return list.map(s => { const w = 2 * wave(m, s.la, s.lo); return { s, k: rnd() < SHARE(grown(s), wide(s)) * m.go * Math.exp(.8 * w - .3) }; }).filter(q => q.k).map(({ s }) => ({ ...s, b: Math.max(2, Math.round((s.b ?? life(s).t0) + m.late)), e: m.e })); }
@@ -23,9 +23,9 @@ export function agreed(main, others, chance, wide = () => 0) { if (!main.length)
   const out = []; for (const p of P.sort((a, b) => b.q - a.q)) { if (!(room[0] > 0 || room[1] > 0)) break; const late = p.t < LATE ? 0 : 1; if (room[late] <= 0) continue; if (out.some(o => Math.abs(o.t - p.t) < 60 && Math.hypot(o.y - p.y, o.x - p.x) < GAP)) continue; room[late]--; p.in = 1; out.push(p); }
   // Those left out come as weaker showers without lightning (Handry, 25 December: is it worth losing them?). On 41 starts, rain that was really new, caught after 1, 2 and 3 hours: 5, 9 and 13% without them, 8, 13 and 14% with them, storms placed as well as before (66 against 69% within 20 km), and in unstable shower weather 1.04, .96 and 1.05 times the real number of cells of 40 dBZ (.99, .87, .98 without). As full storms (the old way) 54% were near a real one. Twice as many caught little more and drew too much
   for (const p of P) { if (!(weak[0] > 0 || weak[1] > 0)) break; const late = p.t < LATE ? 0 : 1; if (p.in || weak[late] <= 0 || out.some(o => Math.abs(o.t - p.t) < 60 && Math.hypot(o.y - p.y, o.x - p.x) < GAP)) continue; weak[late]--; const u = Math.abs(Math.sin(p.la * 912.7 + p.lo * 417.3)) * 7 % 1; out.push({ ...p, s: { ...p.s, m: Math.round(35 + 7 * u) }, faint: 1 }); }
-  // lightning only from those grown up where the chance is 15% or more
-  return out.map(({ s, t, faint }) => !faint && chance(...place(s, t + 20), t + 20) >= .15 ? { ...s, l: Math.max(s.l || 0, .15) } : { ...s, l: 0 }); }
-// simulated lightning of the storms that are there: fewer strikes where the chance is below 15% (5% at the end of the third hour)
-export function thinned(S, chance) { const o = []; for (let i = 0; i < S.length; i += 3) { const p = chance(S[i], S[i + 1], S[i + 2]), min = .15 - .1 * clip((S[i + 2] - 120) / 60, 0, 1); if (p >= min || ((i * 7919) % 997) / 997 < p / min) o.push(S[i], S[i + 1], S[i + 2]); } return o; }
+  // lightning only from those grown up where the chance is 5% or more in a quarter of an hour (it was 15; 26 December, 49 starts, lightning in the right place within 20 km, 2 and 3 hours ahead: .32 and .16 to .33 and .19, 1 is perfect)
+  return out.map(({ s, t, faint }) => !faint && chance(...place(s, t + 20), t + 20) >= .05 ? { ...s, l: Math.max(s.l || 0, .15) } : { ...s, l: 0 }); }
 // how much stronger or weaker, in tenths of a dBZ, on the wide grid at 0, 15 .. 180 minutes
 export function strength(G, slots, [nc, nr]) { const { r0, c0, NR, NC } = G.inner, fx = Math.round(nc / NC); return Array.from({ length: 13 }, (_, i) => { const s = slots[Math.min(slots.length - 1, i)], o = new Int8Array(G.n); for (let r = 0; r < G.NR; r++) for (let c = 0; c < G.NC; c++) { const y = clip(r - r0, 0, NR - 1) * fx, x = clip(c - c0, 0, NC - 1) * fx; let p = 0; for (let a = 0; a < fx; a++) for (let b = 0; b < fx; b++) p += s[Math.min(nr - 1, y + a) * nc + x + b]; p /= fx * fx * 250; o[r * G.NC + c] = Math.round(10 * Math.min(4, 1.5 * Math.log((p + .01) / .05))); } return o; }); }
+// Strong ones of the ordinary new showers bring lightning too, where the chance is 5% or more when they are grown up
+export const lively = (L, chance) => !chance ? L : L.map(s => { if (!(s.m >= 47)) return s; const t = grown(s) + 20; return chance(...place(s, t), t) >= .05 ? { ...s, l: .15 } : s; });

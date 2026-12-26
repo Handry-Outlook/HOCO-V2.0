@@ -89,7 +89,7 @@ export async function soundings(pts, T, { maxPts = 12, timeoutMs = 4500 } = {}) 
     if (cachedAir(p[0], p[1], T) !== undefined) continue;
     const k = airKey(p[0], p[1], T);
     const saved = await idbGet(k);
-    if (saved?.val && 'el' in saved.val) { air.set(k, saved.val); continue; }
+    if (saved?.val && 'sv' in saved.val) { air.set(k, saved.val); continue; }
     const [la, lo] = k.split('|'), b = await dayOf(la, lo, T); if (b) { const v = parseSounding(cut(b, T)); if (v) air.set(k, v); } if (!air.has(k) && saved?.val) air.set(k, saved.val);   // saved before humidity was kept: still good, and no new request
   }
   const misses = [], waitInflight = [];
@@ -277,7 +277,7 @@ export function parseSounding(h) {
   const maintPeak = Math.max(...maintCurve);
 
   return {
-    cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw,
+    cape, fz: g('freezing_level_height'), shear: sh(w[500], w.s), low: sh(w[850], w.s), srh, pw, sv: [+(w[500][0] - w.s[0]).toFixed(1), +(w.s[1] - w[500][1]).toFixed(1)],
     dry: 100 - Math.min(g('relative_humidity_700hPa'), g('relative_humidity_500hPa')), w700: hyp(...w[700]), gust: g('wind_gusts_10m'), steer: mean,
     capeNow, capeMax3h, cinNow, cinMin3h, liMin3h, lapseMax, gammaM: gammaMRef, lclMin3h, spreadMin3h, shearMax3h,
     initCurve, initUncappedCurve, buoyCurve, maintCurve, maintUncappedCurve, cinCurve, rh7: g('relative_humidity_700hPa') ?? null, el: (() => { const e = [0, 1, 2, 3].map(q => above(h, nowIdx + q)); return [0, 1, 2].map(q => { const v = [e[q], e[q + 1]].filter(x => x != null); return v.length ? +Math.min(...v).toFixed(2) : null; }); })(), initNow, initPeak, initScore, maintNow, maintPeak,
