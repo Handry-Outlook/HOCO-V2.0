@@ -6,6 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from
 import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getStorage, ref, uploadString, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { GENWEATHER_CONFIG, MANUAL_CATS } from "./manual-outlook.js?v=5";
+import { recent, join } from "./nowcast-strikes.js?v=1";
 import { parseKmlFile } from "./forecaster-kml.js?v=1";
 import { renderPoster } from "./forecaster-poster.js?v=13";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, SEVERITY_LAYER_IDS, syncSeverityLayers } from "./severity.js?v=9";
@@ -764,23 +765,25 @@ $('fdFromHoco').onclick = () => run('Building from HOCO', async () => {
   status(`Draft from ${what}: ${out.length} areas, up to ${MANUAL_CATS[top].title}`, 'ok');
 });
 
-// ---------------------------------------------------------------- lightning in the valid period (UKWX Europe)
+// ---------------------------------------------------------------- lightning in the valid period (UKWX Europe, and the Met Office for the last two days)
 async function refreshStrikes() {
   const src = map.getSource('strikes'); if (!src) return;
   const from = ukTime($('fdFrom').value), to = ukTime($('fdTo').value);
   if (!$('fdStrikesOn').checked || !from || !to) { src.setData(EMPTY); $('fdStrikesInfo').textContent = ''; return; }
   const end = Math.min(to.getTime(), Date.now()); if (end <= from.getTime()) { src.setData(EMPTY); $('fdStrikesInfo').textContent = 'The window has not started yet.'; return; }
   $('fdStrikesInfo').textContent = 'Loading strikes…';
-  const DAY = 864e5, SIX = DAY / 4, dayStart = ms => Math.floor((ms - SIX) / DAY) * DAY + SIX, pts = [];
+  const DAY = 864e5, SIX = DAY / 4, dayStart = ms => Math.floor((ms - SIX) / DAY) * DAY + SIX, pts = [], inside = p => p.lon > -14 && p.lon < 6 && p.lat > 47 && p.lat < 63;
   try {
+    const second = recent(from.getTime() / 1000, end / 1000);
     for (let d = dayStart(from.getTime()); d < end; d += DAY) {
       const live = d === dayStart(Date.now());
       const r = await fetch(live ? 'https://ukwx.duckdns.org/lightning/europe' : `https://ukwx.duckdns.org/lightning/archive/europe/${new Date(d).toISOString().slice(0, 10)}.json`, { cache: live ? 'no-cache' : 'default' });
       if (!r.ok) continue;
-      for (const p of (await r.json()).points || []) { const t = p.t * 1000; if (t >= from.getTime() && t < end && p.lon > -14 && p.lon < 6 && p.lat > 47 && p.lat < 63) pts.push([p.lon, p.lat]); }
+      for (const p of (await r.json()).points || []) { const t = p.t * 1000; if (t >= from.getTime() && t < end && inside(p)) pts.push(p); }
     }
-    src.setData({ type: 'FeatureCollection', features: pts.map(c => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {} })) });
-    $('fdStrikesInfo').textContent = `${pts.length.toLocaleString()} strikes so far in this window`;
+    const all = join(pts, (await second)?.filter(inside));
+    src.setData({ type: 'FeatureCollection', features: all.map(p => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: {} })) });
+    $('fdStrikesInfo').textContent = `${all.length.toLocaleString()} strikes so far in this window`;
   } catch (e) { $('fdStrikesInfo').textContent = 'Lightning data unavailable.'; }
 }
 $('fdStrikesOn').onchange = refreshStrikes;
