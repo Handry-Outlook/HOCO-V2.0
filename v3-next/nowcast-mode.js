@@ -417,6 +417,7 @@ export function createNowcast(X) {
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
       const secondRow = m.second ? `<dt>${S.region === 'Scotland' ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
+      const learnedRow = m.learned ? '<dt>Past storms</dt><dd>The chances were also corrected by what clouds, rain and strikes looked like before lightning on past days in 2025 and 2026. Its rain pictures contain Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO.</dd>' : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
@@ -430,7 +431,7 @@ export function createNowcast(X) {
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
           ${alignRow}
-          ${earlyRow}${secondRow}${initRow}
+          ${earlyRow}${secondRow}${learnedRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
       </details>`;
