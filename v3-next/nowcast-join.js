@@ -4,7 +4,7 @@
 // So gaps of up to 10 km fill: to a little below the weaker of the two, the wider ones later, and the joined storm gets a little stronger. From 1 to 2 hours this fades out again: by then the drawn storms are large enough.
 // 86 past starts: half of all strong rain fell in storms larger than 362 km2 after 30 minutes and 349 after 60. Drawn before 315 and 282, now 355 and 383. New strong rain in the filled gaps was right in 25% of the places after an hour (17% when
 // everything is made stronger instead), within 6 km in 70% (51). Where storms are does not get better by joining them: strengthening everything as much does the same for that score.
-import { mesh } from './radar-nowcast.js?v=31';
+import { mesh } from './radar-nowcast.js?v=32';
 const U = 188 / 56, clip = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (x) => { x = clip(x, 0, 1); return x * x * (3 - 2 * x); };
 export const K = { gap: 10, from: 34, below: 6, rough: 3.5, warp: 1.5, start: 5, full: 45, plus: .8, on: 1, late: 18, cell: 2 };   // km, dBZ, dBZ, dBZ, km, minutes, minutes, dBZ
 // noise of about -1 to 1 that repeats every 128 km, patches of about 8 and 3 km
@@ -32,8 +32,9 @@ export function joiner(flow, lead, win, Wd, Hd, at) {
   // the joined storm as a whole gets a little stronger
   let H = null; if (K.plus) { H = new Float32Array(nc * nr); const w = Math.max(1, Math.round(9 / km / c)), t1 = new Float32Array(nc * nr); for (let r = 0; r < nr; r++) { let s = 0; for (let i = -w; i < nc; i++) { if (i + w < nc) s += F[r * nc + i + w] > 0 ? 1 : 0; if (i - w - 1 >= 0) s -= F[r * nc + i - w - 1] > 0 ? 1 : 0; if (i >= 0) t1[r * nc + i] = s; } } for (let i = 0; i < nc; i++) { let s = 0; for (let r = -w; r < nr; r++) { if (r + w < nr) s += t1[(r + w) * nc + i]; if (r - w - 1 >= 0) s -= t1[(r - w - 1) * nc + i]; if (r >= 0) H[r * nc + i] = Math.min(1, s / (2 * w + 1) ** 2 * 8); } } }
   const [Ga, Gb, Gc] = grain ||= [make(3), make(5), make(8)], pick = (F, x, y) => { x = clip(x, 0, nc - 1.001); y = clip(y, 0, nr - 1.001); const a = x | 0, b = y | 0, q = b * nc + a, u = x - a, v = y - b; return (F[q] * (1 - u) + F[q + 1] * u) * (1 - v) + (F[q + nc] * (1 - u) + F[q + nc + 1] * u) * v; };
+  const ON = new Uint8Array(nc * nr); for (let r = 0; r < nr; r++) for (let q = r * nc + L[r], e = r * nc + R[r]; q <= e; q++) if (F[q] > 0) for (let b = Math.max(0, r - 2); b <= Math.min(nr - 1, r + 1); b++) for (let a = Math.max(0, q - r * nc - 2); a <= Math.min(nc - 1, q - r * nc + 1); a++) ON[b * nc + a] = 1;   // the only places that can change
   const s = 1 / (km * c), M = mesh(flow, lead, win, Wd, Hd), DX = new Float32Array(Wd), DY = new Float32Array(Wd); let row = -1;
   return (i, j, v) => { const x = (i + .5) * px / c + e - .5, y = (j + .5) * px / c + e - .5, a = x | 0, b = y | 0; if (H && v > 34 * U) { const h = H[b * nc + a] || H[b * nc + a + 1] || H[(b + 1) * nc + a] ? pick(H, x, y) : 0; if (h) v += K.plus * h * t * (1 - clip((lead - 60) / 60, 0, 1)) * U; }
-    let on = false; for (let r = -1; r <= 2 && !on; r++) for (let q = -1; q <= 2; q++) if (F[(b + r) * nc + a + q] > 0) { on = true; break; } if (!on) return v; if (row !== j) { row = j; M.x(j, DX); M.y(j, DY); }
+    if (!ON[b * nc + a]) return v; if (row !== j) { row = j; M.x(j, DX); M.y(j, DY); }
     const kx = (gx0 + (i + .5) * px - DX[i]) * km, ky = (gy0 + (j + .5) * px - DY[i]) * km, f = pick(F, x + K.warp * look(Ga, kx, ky) * s, y + K.warp * look(Gb, kx, ky) * s); if (f < 12) return v; const g = (f + K.rough * look(Gc, .6 * kx, .6 * ky)) * U; return g > v ? g : v; };
 }
