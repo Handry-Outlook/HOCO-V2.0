@@ -10,7 +10,7 @@ import * as TU from './nowcast-tune.js?v=12';
 import * as GR from './nowcast-grow.js?v=7';
 import * as MV from './nowcast-main.js?v=101';
 import * as CF from './nowcast-field.js?v=89';
-import * as SE from './nowcast-second.js?v=10';
+import * as SE from './nowcast-second.js?v=11';
 import * as LN from './nowcast-learn.js?v=3';
 import * as MS from './nowcast-strikes.js?v=1';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
