@@ -328,129 +328,8 @@ export function holdStrikes(D, b0, g, mot) {
   const { G } = D, bins = D.bins.slice(); for (let i = b0 - g; i < b0; i++) { const j = i - 3 * Math.floor((i - (b0 - g)) / 3 + 1), s = (i - j) / 3; bins[i] = (D.bins[j] || []).map(k => { const r = Math.round(((k / G.NC) | 0) + mot.v[k] * s), c = Math.round(k % G.NC + mot.u[k] * s); return r >= 0 && r < G.NR && c >= 0 && c < G.NC ? r * G.NC + c : -1; }).filter(k => k >= 0); }
   return bins; }
 
-// ---- spatial phase alignment: shift Hourcast smoothly onto live storms when an active day is displaced (e.g. further south)
-export function shiftGrid(G, src, dx, dy) {
-  if (!src || Math.hypot(dx, dy) < 0.2) return src;
-  const { NC, NR, n } = G, out = new Float32Array(n);
-  for (let r = 0; r < NR; r++) {
-    const sy = clip(r - dy, 0, NR - 1.001), y0 = Math.floor(sy), fy = sy - y0;
-    for (let c = 0; c < NC; c++) {
-      const sx = clip(c - dx, 0, NC - 1.001), x0 = Math.floor(sx), fx = sx - x0, q = y0 * NC + x0;
-      out[r * NC + c] = (src[q] * (1 - fx) + src[q + 1] * fx) * (1 - fy) + (src[q + NC] * (1 - fx) + src[q + NC + 1] * fx) * fy;
-    }
-  }
-  return out;
-}
-const DIRS_8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-export function alignHourcast(D, S) {
-  const { G } = D, n = G.n, zero = { dx: 0, dy: 0, conf: 0, km: 0, dir: '', cos0: 0, cosBest: 0 };
-  const hc0 = hcAt(D, S.T - 900, S.T) || hcAt(D, S.T + 1800, S.T);
-  if (!hc0) return zero;
-  const live60 = footprint(G, D.bins, S.b0 - 12, S.b0);
-  const rawObs = new Float32Array(n);
-  for (let k = 0; k < n; k++) if (!G.pad || G.isIn(k)) rawObs[k] = Math.min(1, live60[k] + 0.5 * (S.core?.[k] || 0));
-  const obs = G.blur(rawObs, 15);
-  let obsMass = 0, hcMass = 0;
-  for (let k = 0; k < n; k++) { obsMass += obs[k]; hcMass += hc0[k]; }
-  if (obsMass < 4 || hcMass < 4) return zero;
-  const hcb = G.blur(hc0, 15);
-  const diagKm = Math.hypot(G.inner.NC * G.KM, G.inner.NR * G.KM);
-  const maxKm = Math.min(150, 0.25 * diagKm);
-  const maxR = Math.max(2, Math.round(maxKm / G.KM));
-  const inv2s2 = 1 / (2 * (0.6 * maxKm) ** 2);
-
-  // Downsample by 2 for fast normalized cross-correlation
-  const sr = Math.ceil(G.NR / 2), sc = Math.ceil(G.NC / 2), sn = sr * sc;
-  const o2 = new Float32Array(sn), h2 = new Float32Array(sn);
-  let oNorm = 0;
-  for (let r = 0; r < sr; r++) for (let c = 0; c < sc; c++) {
-    const q = Math.min(G.NR - 1, r * 2) * G.NC + Math.min(G.NC - 1, c * 2);
-    const v = obs[q];
-    o2[r * sc + c] = v;
-    oNorm += v * v;
-    h2[r * sc + c] = hcb[q];
-  }
-  if (oNorm <= 1e-6) return zero;
-  const evalShift = (dx, dy) => {
-    const dKm = Math.hypot(dx, dy) * G.KM;
-    if (dKm > maxKm) return { cos: -1, score: -1 };
-    const sx = dx / 2, sy = dy / 2;
-    let dot = 0, hNorm = 0;
-    for (let r = 0; r < sr; r++) {
-      const yr = Math.round(r - sy);
-      if (yr < 0 || yr >= sr) continue;
-      for (let c = 0; c < sc; c++) {
-        const xc = Math.round(c - sx);
-        if (xc < 0 || xc >= sc) continue;
-        const hv = h2[yr * sc + xc];
-        dot += o2[r * sc + c] * hv;
-        hNorm += hv * hv;
-      }
-    }
-    if (hNorm <= 1e-6) return { cos: -1, score: -1 };
-    const cos = dot / Math.sqrt(oNorm * hNorm);
-    const score = cos * Math.exp(-dKm * dKm * inv2s2);
-    return { cos, score };
-  };
-  const r0 = evalShift(0, 0);
-  const cos0 = Math.max(0, r0.cos);
-  let bestDx = 0, bestDy = 0, bestScore = r0.score, cosBest = r0.cos;
-  for (let dy = -maxR; dy <= maxR; dy += 2) {
-    for (let dx = -maxR; dx <= maxR; dx += 2) {
-      const res = evalShift(dx, dy);
-      if (res.score > bestScore) { bestScore = res.score; cosBest = res.cos; bestDx = dx; bestDy = dy; }
-    }
-  }
-  const cdx = bestDx, cdy = bestDy;
-  for (let dy = cdy - 2; dy <= cdy + 2; dy++) {
-    for (let dx = cdx - 2; dx <= cdx + 2; dx++) {
-      const res = evalShift(dx, dy);
-      if (res.score > bestScore) { bestScore = res.score; cosBest = res.cos; bestDx = dx; bestDy = dy; }
-    }
-  }
-  if (!(cosBest > cos0 + 0.05 && cosBest >= 0.25)) return { ...zero, cos0, cosBest };
-  const improv = clip((cosBest - cos0) / Math.max(0.15, 1 - cos0), 0, 1);
-  const massConf = obsMass / (obsMass + 15);
-  const conf = clip(Math.sqrt(improv * cosBest) * massConf, 0, 0.90);
-  const effDx = bestDx * conf, effDy = bestDy * conf;
-  const km = Math.hypot(effDx, effDy) * G.KM;
-  const deg = (Math.atan2(effDx, -effDy) * 180 / Math.PI + 360) % 360;
-  const dir = DIRS_8[Math.round(deg / 45) % 8];
-  const rawEnv = G.blur(obs, 100);
-  let maxEnv = 0;
-  for (let k = 0; k < n; k++) if (rawEnv[k] > maxEnv) maxEnv = rawEnv[k];
-  const envScale = Math.max(0.05, maxEnv * 0.35);
-  const envMask = Float32Array.from(rawEnv, v => clip(v / envScale, 0, 1));
-  return { dx: bestDx, dy: bestDy, conf, km, dir, cos0, cosBest, envMask };
-}
-export function hcAligned(D, t, T) {
-  const g = hcAt(D, t, T);
-  if (!g || !D.align || D.align.conf <= 0 || t < T) return g;
-  const w = clip(D.align.conf / 0.65, 0, 1) * Math.exp(-Math.max(0, (t - T) / 60) / 600);
-  const dx = D.align.dx * w, dy = D.align.dy * w;
-  if (Math.hypot(dx, dy) < 0.2) return g;
-  const key = `${Math.round(t / 300)}|${dx.toFixed(2)}|${dy.toFixed(2)}`;
-  const c = (D.hca ??= new Map());
-  let out = c.get(key);
-  if (!out) {
-    const shifted = shiftGrid(D.G, g, dx, dy);
-    const mask = D.align.envMask;
-    if (mask) {
-      out = new Float32Array(g.length);
-      for (let k = 0; k < g.length; k++) {
-        const aW = mask[k];
-        out[k] = aW * shifted[k] + (1 - aW) * g[k];
-      }
-    } else {
-      out = shifted;
-    }
-    c.set(key, out);
-    if (c.size > 60) c.delete(c.keys().next().value);
-  }
-  return out;
-}
 export function fields(D, S, L) {   // inputs for one lead time, moved to where they will be
-  const { G } = D, h = hcAligned(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, R = G.rad(sig), mv = (F, m) => { const c = (S.memo ??= new Map()), k = F; let q = c.get(k); if (!q || q[0] !== R) { q = [R, G.blur(F, sig)]; c.set(k, q); } return carry(G, q[1], S.mot, m); };
+  const { G } = D, h = hcAt(D, S.T + L * 60 - 450, S.T); if (!h) return null; const sig = 4 + 0.35 * S.speed * L + 0.04 * L, R = G.rad(sig), mv = (F, m) => { const c = (S.memo ??= new Map()), k = F; let q = c.get(k); if (!q || q[0] !== R) { q = [R, G.blur(F, sig)]; c.set(k, q); } return carry(G, q[1], S.mot, m); };
   return { h, live: mv(S.live, L), core: mv(S.core, L + S.lag - 7.5), wet: mv(S.wet, L + S.lag - 7.5), grow: mv(S.grow, L + S.lag - 7.5), top: mv(S.top, L + S.lag - 7.5), hold: mv(S.hold, L + S.lag - 7.5), born: mv(S.born, L + S.lag - 7.5), past: mv(S.past, L), flash: mv(S.flash, L + S.liAge - 7.5), many: mv(S.many, L + S.liAge - 7.5), cool: mv(S.cool, L + S.irAge - 7.5), cold: mv(S.cold, L + S.irAge - 7.5), trend: mv(S.trend, L), rate: mv(S.rate, L), far: carry(G, S.far, S.mot, L), grow15: S.grow15 ? carry(G, S.grow15, S.mot, L) : null, trend1h: S.trend1h ? carry(G, S.trend1h, S.mot, L) : null }; }
 export function row(F, S, k, x, trustEff = S.trust, hOverride = null) {   // fills x, returns which rule applies: true when strikes are upstream
   const hVal = hOverride != null ? hOverride : F.h[k];
@@ -467,7 +346,7 @@ export function initiationHotspots(D, S) {
   const { G } = D, n = G.n, hcPeak = new Float32Array(n);
   let hcMax = 0;
   for (const s of [0, 60, 120]) {
-    const h = hcAligned(D, S.T + s * 60 + 1800, S.T);
+    const h = hcAt(D, S.T + s * 60 + 1800, S.T);
     if (!h) continue;
     for (let k = 0; k < n; k++) {
       if (h[k] > hcPeak[k]) hcPeak[k] = h[k];

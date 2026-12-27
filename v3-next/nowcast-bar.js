@@ -1,6 +1,6 @@
 // The one bar at the bottom of the Nowcast: one time slider and one play button for the radar and the risk areas together, what the map shows, and a menu for everything else.
 // It works through the buttons and sliders that were there before (radar bar and Forecast row, now out of sight), so every rule about them stays in one place.
-import { createModel } from './nowcast-model.js?v=9';
+import { createModel } from './nowcast-model.js?v=10';
 const $ = (id) => document.getElementById(id);
 const ICON = {
   play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>', pause: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
