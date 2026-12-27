@@ -1,6 +1,6 @@
 // One helper of nowcast-draw.js, on a core of its own: it works out pictures of the Radar Nowcast while the page stays free.
 // In: { put: id, x } and { drop: id } (big things that many pictures share), { view: k, v } (what is on screen; T, second and fit are ids), { gone: k }, { n, k, lead }. Out: { n, I } or { n, error }
-import { picture } from './nowcast-paint.js?v=1';
+import { picture } from './nowcast-paint.js?v=2';
 const have = new Map(), views = new Map();
 onmessage = ({ data: m }) => {
   if (m.put) return void have.set(m.put, m.x); if (m.drop) return void have.delete(m.drop); if (m.gone) return void views.delete(m.gone);

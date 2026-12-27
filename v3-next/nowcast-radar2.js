@@ -1,27 +1,33 @@
-// Test page only: a second source for the moving radar (England map, starts on the hour). It comes in in two ways:
+// A second source for the moving radar, in every region (starts on the hour). It comes in in two ways:
 // from 1 to 2 hours ahead a fifth of the rain where both have some, never stronger than the stronger of the two (before that rule, wide steady rain turned into storms); and from 30 to 90 minutes ahead, sooner where
 // everything speaks for them, its storms where the moving radar has no rain within about 15 km. 49 past starts on 35 days, not used for the settings except this last rule: strong rain within 57 km after 3 hours .277 to .377, after 2 .412 to .462, after 1 the same.
 // Its storms have to fit what the Nowcast itself sees (satellite, radar, rain and the forecasts, summed up in its chance of lightning): where that is under 1% only about 1 in 4 came true, above 60% 3 in 4. So they are
 // weakened where little speaks for them. They grow out from their core and shrink back to it, move with the wind, and get the ragged edges and small cells of real radar, which the coarse files do not have.
-// Files (branch nowcast-extra): r<start>.bin, three pictures (1, 2 and 3 hours after the start) of 309 x 380 points, two numbers of 4 bits in each byte. Between the hours the storms move with the Nowcast's own movement.
-import { best } from './nowcast-extra.js?v=2';
+// Files (branch nowcast-extra): r<start>.bin, three pictures (1, 2 and 3 hours after the start), 380 points wide, square on the map from the region's north-west corner, two numbers of 4 bits in each byte (240: it does not reach there). Between the hours the storms move with the Nowcast's own movement.
+import { best, dir } from './nowcast-extra.js?v=3';
+import { REGIONS } from './nowcast-core.js?v=92';
 import { mesh, sprout, meld } from './radar-nowcast.js?v=32';
-const FILES = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/nowcast-extra/', NR = 309, NC = 380, N = NR * NC, W = -10.234, E = 5.471, TOP = Math.asinh(Math.tan(56.578 * Math.PI / 180)), U = 188 / 56;
+const NC = 380, U = 188 / 56;
 const clip = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (x) => { x = clip(x, 0, 1); return x * x * (3 - 2 * x); };
 const between = (x, X, Y) => { if (x <= X[0]) return Y[0]; for (let i = 1; i < X.length; i++) if (x <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1]; };
 // its rain is drawn weaker than radar shows it: 32 dBZ there is about 40 here
 const RAW = Float32Array.from({ length: 16 }, (_, k) => k ? 12 + 3 * k : 0), AS = RAW.map(v => between(v, [0, 14, 20, 26, 32, 38, 44, 50, 60], [0, 20, 27, 34, 40, 46, 51, 55, 62]));
 // a mix of two pictures is always duller than either: this gives the strong cores back (dBZ of the mix 1, 3, 5 ... 61)
 const BACK = [0, 1, 1, 3, 7, 10, 13, 16, 19, 21, 24, 26, 29, 31, 34, 36, 38, 41, 43, 46, 48, 50, 52, 54, 57, 59, 62, 64, 66, 67, 69], back = (v) => { const x = clip((v - 1) / 2, 0, 29.99), k = x | 0; return BACK[k] + (BACK[k + 1] - BACK[k]) * (x - k); };
+// where it does not reach it says nothing: there the moving radar stays as it is, less and less over the 40 km before
+const reach = (d) => { const N = d.length / 3, NR = N / NC, q = 9, at = new Uint8Array(N); let any = false; for (let k = 0; k < d.length; k++) if (d[k] === 240) { d[k] = 0; at[k % N] = 1; any = true; } if (!any) return { d };
+  const o = new Float32Array(N).fill(q), step = (k, j, c) => { if (o[j] + c < o[k]) o[k] = o[j] + c; }; for (let k = 0; k < N; k++) if (at[k]) o[k] = 0;   // how many points to the nearest one without it
+  for (let y = 0; y < NR; y++) for (let x = 0; x < NC; x++) { const k = y * NC + x; if (x) step(k, k - 1, 1); if (y) { step(k, k - NC, 1); if (x) step(k, k - NC - 1, 1.4); if (x < NC - 1) step(k, k - NC + 1, 1.4); } }
+  for (let y = NR - 1; y >= 0; y--) for (let x = NC - 1; x >= 0; x--) { const k = y * NC + x; if (x < NC - 1) step(k, k + 1, 1); if (y < NR - 1) { step(k, k + NC, 1); if (x < NC - 1) step(k, k + NC + 1, 1.4); if (x) step(k, k + NC - 1, 1.4); } } return { d, in: o.map(v => ease(v / q)) }; };
 const kept = new Map();
-export const load = (T, region) => region !== 'England' || !(T > 0) ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
-  const t = Math.floor(T / 3600) * 3600, n = await best('radar', T); if (!n) return null;
-  if (!kept.has(n)) kept.set(n, fetch(`${FILES}r${n}.bin`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()).then(b => b.byteLength === 3 * N ? { t, d: new Uint8Array(b) } : null).catch(() => { kept.delete(n); return null; }));
-  return kept.get(n);
+export const load = (T, region) => !dir(region) || !(T > 0) ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
+  const t = Math.floor(T / 3600) * 3600, at = dir(region), n = await best('radar', T, at), key = at + n, { W, E, N: top } = REGIONS[region]; if (!n) return null;
+  if (!kept.has(key)) kept.set(key, fetch(`${at}r${n}.bin`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()).then(b => b.byteLength && b.byteLength % (3 * NC) === 0 ? { t, ...reach(new Uint8Array(b)), W, E, NR: b.byteLength / 3 / NC, TOP: Math.asinh(Math.tan(top * Math.PI / 180)) } : null).catch(() => { kept.delete(key); return null; }));
+  return kept.get(key);
 })().catch(() => null)]);
 
 // The strongest rain within 20 km in each of the three pictures
-const wide = (P) => { if (P.w) return P.w; const o = new Float32Array(3 * N), t = new Float32Array(N), q = 7; for (let k = 0; k < 3; k++) { for (let y = 0; y < NR; y++) for (let x = 0; x < NC; x++) { let m = 0; for (let a = Math.max(0, x - q); a <= Math.min(NC - 1, x + q); a++) { const v = P.d[k * N + y * NC + a] & 15; if (v > m) m = v; } t[y * NC + x] = m; } for (let y = 0; y < NR; y++) for (let x = 0; x < NC; x++) { let m = 0; for (let a = Math.max(0, y - q); a <= Math.min(NR - 1, y + q); a++) if (t[a * NC + x] > m) m = t[a * NC + x]; o[k * N + y * NC + x] = AS[m]; } } return P.w = o; };
+const wide = (P) => { if (P.w) return P.w; const NR = P.NR, N = NR * NC, o = new Float32Array(3 * N), t = new Float32Array(N), q = 7; for (let k = 0; k < 3; k++) { for (let y = 0; y < NR; y++) for (let x = 0; x < NC; x++) { let m = 0; for (let a = Math.max(0, x - q); a <= Math.min(NC - 1, x + q); a++) { const v = P.d[k * N + y * NC + a] & 15; if (v > m) m = v; } t[y * NC + x] = m; } for (let y = 0; y < NR; y++) for (let x = 0; x < NC; x++) { let m = 0; for (let a = Math.max(0, y - q); a <= Math.min(NR - 1, y + q); a++) if (t[a * NC + x] > m) m = t[a * NC + x]; o[k * N + y * NC + x] = AS[m]; } } return P.w = o; };
 // Old storms (Handry, 27 December: they stay strong for too long). How likely a storm the Nowcast still draws is really there (40 dBZ or more within 20 km), 1, 2 and 3 hours ahead, from its own chance of lightning there and the
 // strongest rain near it in the second source. 9,427 drawn storms: after 3 hours 19% were there where both said no, 67% where both said yes. A lone storm (rain on less than 10 to 25% of the 90 km around it) that is not likely
 // loses its core. Not in wide rain: there the place is often wrong too, but the amount is right. 86 past starts, after 3 hours: 37% of the lone storms drawn were real, now 46%, and strong rain is placed as well as before (within 57 km .435, now .436).
@@ -35,7 +41,7 @@ export const K = { warp: 5, warp2: 2, rough: 11, fine: 4, off: 3.5, env: 16, gro
 
 // at(gx, gy): the newest radar picture at a point of zoom z. fit: { maps, dim }, the Nowcast's chances every 15 minutes on the same area as the files (full: the number that means 100%). Returns (i, j, v) => v for the screen pixels, all in the tiles' own units, or null when it changes nothing.
 export function mixer(P, flow, lead, win, Wd, Hd, at, fit = null) {
-  if (!P) return null; const on = ease((lead - 30) / 60), lag = (P.t - flow.t) / 60; if (!on && !(K.soon && lead >= 5)) return null; const [Ga, Gb, Gc, Gd] = grain ||= makeGrain();
+  if (!P) return null; const { W, E, NR, TOP } = P, N = NR * NC, on = ease((lead - 30) / 60), lag = (P.t - flow.t) / 60; if (!on && !(K.soon && lead >= 5)) return null; const [Ga, Gb, Gc, Gd] = grain ||= makeGrain();
   const { z, gx0, gx1, gy0, gy1 } = win, S = 256 * 2 ** z, ax = 360 / S / (E - W) * NC, bx = (-180 - W) / (E - W) * NC - .5, ky = NC / ((E - W) * Math.PI / 180), Y0 = (TOP - Math.PI) * ky - .5, ay = 2 * Math.PI / S * ky;   // from a point at zoom z to a place in the files
   if (gx1 * ax + bx < 0 || gx0 * ax + bx > NC || gy1 * ay + Y0 < 0 || gy0 * ay + Y0 > NR) return null;
   const px = (gx1 - gx0) / Wd, km = 40075 * .6 / S, s = Math.max(1, Math.min(12, Math.round(2.2 / (px * km)))), C = Math.ceil(Wd / s) + 2, R = Math.ceil(Hd / s) + 2, box = { z, gx0, gx1: gx0 + C * s * px, gy0, gy1: gy0 + R * s * px };
@@ -55,7 +61,7 @@ export function mixer(P, flow, lead, win, Wd, Hd, at, fit = null) {
   const melt = (x, y) => { x = clip(x, 0, C - 1.001); y = clip(y, 0, R - 1.001); const a = x | 0, b = y | 0, q = b * C + a, u = x - a, t = y - b, g = (k) => Z[k] >= 0 ? Z[k] : less(k); return (g(q) * (1 - u) + (u ? g(q + 1) * u : 0)) * (1 - t) + (t ? (g(q + C) * (1 - u) + (u ? g(q + C + 1) * u : 0)) * t : 0); };
   if (fades) Z.fill(-1);
   for (let j = 0; j < R; j++) { here.x(j, X0); here.y(j, Y1); const gy = gy0 + (j * s + .5) * px;
-    for (let i = 0; i < C; i++) { const x = (gx0 + (i * s + .5) * px) * ax + bx, y = gy * ay + Y0; DX[j * C + i] = (gx0 + (i * s + .5) * px - X0[i]) * km; DY[j * C + i] = (gy - Y1[i]) * km; O[j * C + i] = ease(Math.min(x, y, NC - 1 - x, NR - 1 - y) / 14);
+    for (let i = 0; i < C; i++) { const x = (gx0 + (i * s + .5) * px) * ax + bx, y = gy * ay + Y0; DX[j * C + i] = (gx0 + (i * s + .5) * px - X0[i]) * km; DY[j * C + i] = (gy - Y1[i]) * km; O[j * C + i] = ease(Math.min(x, y, NC - 1 - x, NR - 1 - y) / 14); if (P.in && O[j * C + i]) O[j * C + i] *= P.in[clip(Math.round(y), 0, NR - 1) * NC + clip(Math.round(x), 0, NC - 1)];
     }   // fades out within 40 km of the edge of the files
     for (const [o, a, to] of use) { to.x(j, X2); to.y(j, Y2); for (let i = 0; i < C; i++) { const q = j * C + i; if (!O[q]) continue; const x = (gx0 + (i * s + .5) * px + X2[i] - X0[i]) * ax + bx, y = (gy + Y2[i] - Y1[i]) * ay + Y0, x0 = Math.floor(x), y0 = Math.floor(y); if (x0 < 0 || y0 < 0 || x0 > NC - 2 || y0 > NR - 2) continue;
       const p = o + y0 * NC + x0, u = x - x0, v = y - y0, d0 = P.d[p], d1 = P.d[p + 1], d2 = P.d[p + NC], d3 = P.d[p + NC + 1]; if (!(d0 | d1 | d2 | d3)) continue; const w0 = (1 - u) * (1 - v), w1 = u * (1 - v), w2 = (1 - u) * v, w3 = u * v; any = true;

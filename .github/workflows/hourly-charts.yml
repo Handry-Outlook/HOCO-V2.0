@@ -1,5 +1,5 @@
 name: Hourly charts
-# Small hourly files for the Nowcast on the test page (branch nowcast-extra, kept as one commit).
+# Small hourly files for the Nowcast, for every region (branch nowcast-extra, kept as one commit).
 # The code is private and is fetched with a read-only key, like in forecast-runner.yml; its inputs go to private storage. Only counts are shown here.
 on:
   # GitHub starts timed jobs in this repo late, so it asks often, and also whenever a forecast batch starts or the site is updated, like nowcast-second.yml.
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       past:
-        description: "Past hours to add, e.g. 2026062612 (empty: only the newest)"
+        description: "Past hours to add, e.g. 2026062612 or France:2026082011 (empty: only the newest)"
         default: ""
 permissions:
   contents: write
@@ -29,7 +29,9 @@ jobs:
         id: ready
         run: |
           start=$(date -u -d '-20 minutes' +%Y%m%d%H)
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && curl -sfI -m 20 -o /dev/null "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/nowcast-extra/r${start}.bin"; then echo "The newest files are there."; exit 0; fi
+          there() { for n in "$@"; do curl -sfI -m 20 -o /dev/null "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/nowcast-extra/$n.bin" && return 0; done; return 1; }
+          # the first region and the last one to be saved; outside the first, a start can be made from a run that is 3 or 4 hours old
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && there "r${start}" && there "Baltics/r${start}" "Baltics/r${start}-3" "Baltics/r${start}-4"; then echo "The newest files are there."; exit 0; fi
           echo "yes=1" >> "$GITHUB_OUTPUT"
       - name: Fetch the code
         if: steps.ready.outputs.yes
@@ -70,7 +72,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           cd page; git add -A; if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
-          python -c "import json; json.load(open('list.json')); json.load(open('radar.json'))"
-          git -c user.name="hoco-nowcast[bot]" -c user.email="hoco-nowcast@users.noreply.github.com" commit -q --amend -m "Files for the test page"
+          python -c "import json; import glob; [json.load(open(f)) for f in ['list.json', 'radar.json'] + glob.glob('*/*.json')]"
+          git -c user.name="hoco-nowcast[bot]" -c user.email="hoco-nowcast@users.noreply.github.com" commit -q --amend -m "Files for the Nowcast"
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0); echo "::add-mask::$auth"
           for i in 1 2 3; do git -c http.extraheader="AUTHORIZATION: basic $auth" push -q -f origin HEAD:nowcast-extra && exit 0; sleep 10; done; echo "::error::The files could not be pushed."; exit 1
