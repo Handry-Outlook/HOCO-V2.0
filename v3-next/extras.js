@@ -146,7 +146,7 @@ async function pieces(frame, { z, tx0, tx1, ty0, ty1 }) {
   tiles.forEach(([x, y, d]) => { if (d) { got++; grid[(y - ty0) * cols + (x - tx0)] = d; } }); return [got, grid, cols, rows];
 }
 // What the Radar Nowcast's pictures of this window need. The same view as long as nothing changes, so that its pictures are kept (nowcast-draw.js); the small ones of the ensemble and the exports (free) are not.
-let flat = null; const fits = new WeakMap(), fitOf = (nr) => { if (!nr?.hourly?.every(Boolean) || !nr.dim) return null; if (!fits.has(nr.hourly)) fits.set(nr.hourly, { maps: nr.hourly, dim: nr.dim, full: 250 }); return fits.get(nr.hourly); };
+let flat = null; const fits = new WeakMap(), fitOf = (nr) => { const m = nr?.steer || nr?.hourly; if (!m?.every(Boolean) || !nr.dim) return null; if (!fits.has(m)) fits.set(m, { maps: m, dim: nr.dim, full: 250 }); return fits.get(m); };
 async function viewFor(fc, w, W, H, free) {
   const nr = X.nowcast?.state?.r || null, more = nr ? R2.load(nr.T, X.S.region) : null, [got, grid, cols, rows] = await pieces(fc.base, w), second = await more, { z, gx0, gx1, gy0, gy1, tx0, ty0 } = w, win = { z, gx0, gx1, gy0, gy1 };
   const make = () => {   // the pieces of the newest picture as one, with an empty edge: the same for every step ahead
