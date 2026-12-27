@@ -3,7 +3,7 @@
 import { initExport } from './export.js?v=55';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=31';
-import * as R2 from './nowcast-radar2.js?v=1';
+import * as R2 from './nowcast-radar2.js?v=2';
 import { createEnsemble } from './nowcast-ensemble.js?v=47';
 import { createSplit } from './nowcast-split.js?v=28';
 import { createBar } from './nowcast-bar.js?v=21';
@@ -142,7 +142,7 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   const { z, gx0, gx1, gy0, gy1, tx0, tx1, ty0, ty1 } = win || radarTileWindow(nw, se, targetZoom, fc ? 2 : 1);
   const frame = fc ? fc.base : frameOf(t), n = 2 ** z, jobs = [];
   for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) { const wx = ((x % n) + n) % n; jobs.push(loadTile(frame, z, wx, y).then(d => [x, y, d])); }
-  const more = fc ? R2.load(X.nowcast?.state?.r?.T, X.S.region) : null, tiles = await Promise.all(jobs), second = await more; if (guard && !guard()) return null;
+  const nr = fc ? X.nowcast?.state?.r : null, more = nr ? R2.load(nr.T, X.S.region) : null, tiles = await Promise.all(jobs), second = await more; if (guard && !guard()) return null;
   const cols = tx1 - tx0 + 1, grid = new Array(cols * (ty1 - ty0 + 1)).fill(null); let got = 0;
   tiles.forEach(([x, y, d]) => { if (d) { got++; grid[(y - ty0) * cols + (x - tx0)] = d; } });
   const sx = new Float64Array(Wd), sy = new Float64Array(Hd);
@@ -153,7 +153,7 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
   canvas.width = Wd; canvas.height = Hd;
   const g = canvas.getContext('2d'), img = g.createImageData(Wd, Hd), out = img.data, L = LUT;
   if (fc) {   // the Radar Nowcast: every pixel is looked up once in the newest picture, back along the storm track
-    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), Q1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead), SEC = R2.mixer(second, fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd, (x, y) => val(Math.floor(x) - tx0 * 256, Math.floor(y) - ty0 * 256));
+    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), Q1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead), SEC = R2.mixer(second, fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd, (x, y) => val(Math.floor(x) - tx0 * 256, Math.floor(y) - ty0 * 256), nr?.hourly?.every(Boolean) && nr.dim ? { maps: nr.hourly, dim: nr.dim, full: 250 } : null);
     for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); m.b(j, B1); m.q?.(j, Q1); const row = j * Wd * 4;
       for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = sy[j] - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), a = val(x0, y0), b = val(x0 + 1, y0), c = val(x0, y0 + 1), d = val(x0 + 1, y0 + 1), nw = NEW ? NEW[j * Wd + i] : 0; if (!SEC && !(a | b | c | d || nw > 0 || B1[i] > .1)) continue; const wx = fx - x0, wy = fy - y0; let v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
         if (B1[i] > .01) { let s = 0; const e = 2 ** (z - 7); for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(RING[q] * e), y0 + Math.round(RING[q + 1] * e)); const f = Math.min(.75, B1[i] * MIX); v = v * (1 - f) + s / 10 * f; if (B1[i] * MELT > .05) { s = 0; for (let q = 0; q < 20; q += 2) s += val(x0 + Math.round(WIDE[q] * e), y0 + Math.round(WIDE[q + 1] * e)); s = 125 * (1 - Math.exp(-s / 500)) * Math.min(1, B1[i] * 3.5 * MELT); if (s > v) v = s; } }   // big systems: the cores melt into the rain around them
