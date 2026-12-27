@@ -22,7 +22,7 @@ jobs:
   save:
     if: github.repository == 'Handry-Outlook/HOCO-V2.0'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Fetch the code
         env:
