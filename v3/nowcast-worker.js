@@ -5,11 +5,11 @@ import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-seve
 import { image, flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=93';
 import * as SH from './nowcast-showers.js?v=93';
 import * as CL from './nowcast-clouds.js?v=100';
-import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=31';
+import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=32';
 import * as TU from './nowcast-tune.js?v=14';
-import * as GR from './nowcast-grow.js?v=12';
-import * as MV from './nowcast-main.js?v=104';
-import * as LK from './nowcast-luck.js?v=3';
+import * as GR from './nowcast-grow.js?v=13';
+import * as MV from './nowcast-main.js?v=105';
+import * as LK from './nowcast-luck.js?v=4';
 import * as CF from './nowcast-field.js?v=91';
 import * as SE from './nowcast-second.js?v=13';
 import * as LN from './nowcast-learn.js?v=8';

@@ -2,7 +2,7 @@
 // Where nothing has developed yet a version makes lightning where its luck, a smooth map of its own from 0 to 1, is below the chance on the map. So over the 20 versions lightning comes as often as the chance says, and in one
 // version places near each other share their luck: more storms than forecast in one area mean more in the next hour too. On 2,400 past starts lightning came 25 to 50 km from such a surplus in 29% instead of the 8% forecast.
 // Before, the versions had lightning in 2% of such places in hour 3 where the map said 10% and it came in 12%: under a chance of 20% every storm stayed too weak for it.
-import { life, zaps } from './radar-nowcast.js?v=31';
+import { life, zaps } from './radar-nowcast.js?v=32';
 const SHARE = [1.75, .7, .85];   // how many storms for the area to be lit, one for each circle of 20 km: set so that lightning comes as often as the chance says, in every hour and at every chance (3 to 84%)
 const SIZE = 40, clip = (v, a, b) => v < a ? a : v > b ? b : v, cdf = (x) => { const t = 1 / (1 + .2316419 * Math.abs(x)), q = .3989423 * Math.exp(-x * x / 2) * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - q : q; };   // SIZE, km: of 8 to 100, the one with which the versions differ as much as they are wrong (407 starts)
 const dice = (seed) => { let s = seed % 2147483646 + 1; const f = () => (s = (s * 16807) % 2147483647) / 2147483647; f(); f(); return f; };
