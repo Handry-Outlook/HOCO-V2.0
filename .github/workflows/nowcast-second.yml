@@ -6,8 +6,8 @@ on:
   schedule:
     - cron: "4-54/10 * * * *"
   workflow_run:
-    workflows: ["Forecast runner", "pages build and deployment"]
-    types: [requested]
+    workflows: ["Forecast runner", "pages build and deployment", "pages-build-deployment"]
+    types: [requested, completed]
   workflow_dispatch:
 permissions:
   contents: write
