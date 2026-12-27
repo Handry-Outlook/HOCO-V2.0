@@ -3,6 +3,7 @@
 import { initExport } from './export.js?v=55';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { mesh, sprout, meld, wane, tune, MIX, MELT, strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=32';
+import { joiner } from './nowcast-join.js?v=1';
 import { createEnsemble } from './nowcast-ensemble.js?v=48';
 import { createSplit } from './nowcast-split.js?v=28';
 import { createBar } from './nowcast-bar.js?v=21';
@@ -138,13 +139,15 @@ function radarTileWindow(nw, se, targetZoom, far = 1) {   // far: how many piece
 async function rawTiles(t, z, x0, y0, w, h) { const o = new Uint16Array(w * h), n = 2 ** z, jobs = []; for (let ty = y0 >> 8; ty <= (y0 + h - 1) >> 8; ty++) for (let tx = x0 >> 8; tx <= (x0 + w - 1) >> 8; tx++) jobs.push(loadTile(frameOf(t), z, ((tx % n) + n) % n, ty).then(d => { if (!d) return; for (let y = Math.max(y0, ty * 256); y < Math.min(y0 + h, ty * 256 + 256); y++) for (let x = Math.max(x0, tx * 256); x < Math.min(x0 + w, tx * 256 + 256); x++) o[(y - y0) * w + x - x0] = d[((y & 255) << 8) | (x & 255)]; })); await Promise.all(jobs); return o; }
 const RING = [6, 2, 3, -7, -6, -4, -4, 7, 13, -8, -10, -12, -13, 9, 9, 13, 1, 16, 17, 3], WIDE = [14, 5, 6, -17, -15, -9, -10, 16, 24, -14, -19, 23, -25, -20, 20, 25, 1, 33, -34, 3];   // ten points 4 to 12 km away, and ten 11 to 25 km away, in radar pixels at the sharpest zoom
 // every pixel of one picture of the Radar Nowcast (a function of its own: browsers make it faster)
-function look({ m, sx, sy, X1, Y1, Z1, B1, Q1, NEW, T, TW, maxX, maxY, z, Wd, Hd, I }) {
+function look({ m, sx, sy, X1, Y1, Z1, B1, Q1, NEW, JOIN, T, TW, maxX, maxY, z, Wd, Hd, I }) {
   const e = 2 ** (z - 7), ring = Int32Array.from(RING, v => Math.round(v * e)), broad = Int32Array.from(WIDE, v => Math.round(v * e)), val = (x, y) => x < 0 || y < 0 || x > maxX || y > maxY ? 0 : T[(y + 1) * TW + x + 1];
   for (let j = 0; j < Hd; j++) { m.x(j, X1); m.y(j, Y1); m.z(j, Z1); m.b(j, B1); m.q?.(j, Q1); const row = j * Wd, y1 = sy[j];
     for (let i = 0; i < Wd; i++) { const fx = sx[i] - X1[i], fy = y1 - Y1[i], x0 = Math.floor(fx), y0 = Math.floor(fy), nw = NEW ? NEW[row + i] : 0; let a = 0, b = 0, c = 0, d = 0; if (x0 >= -1 && y0 >= -1 && x0 <= maxX && y0 <= maxY) { const k = (y0 + 1) * TW + x0 + 1; a = T[k]; b = T[k + 1]; c = T[k + TW]; d = T[k + TW + 1]; }
-      if (!(a | b | c | d || nw > 0 || B1[i] > .1)) continue; const wx = fx - x0, wy = fy - y0; let v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
+      if (!JOIN && !(a | b | c | d || nw > 0 || B1[i] > .1)) continue; let v = 0;
+      if (a | b | c | d || nw > 0 || B1[i] > .01) { const wx = fx - x0, wy = fy - y0; v = (a * (1 - wx) + b * wx) * (1 - wy) + (c * (1 - wx) + d * wx) * wy;
       if (B1[i] > .01) { let s = 0; for (let q = 0; q < 20; q += 2) s += val(x0 + ring[q], y0 + ring[q + 1]); const f = Math.min(.75, B1[i] * MIX); v = v * (1 - f) + s / 10 * f; if (B1[i] * MELT > .05) { s = 0; for (let q = 0; q < 20; q += 2) s += val(x0 + broad[q], y0 + broad[q + 1]); s = 125 * (1 - Math.exp(-s / 500)) * Math.min(1, B1[i] * 3.5 * MELT); if (s > v) v = s; } }   // big systems: the cores melt into the rain around them
-      v = meld(tune(wane(v + Z1[i] * Math.min(1, v / 40), B1[i]), Q1[i]), nw); if (v >= .5) I[row + i] = Math.min(510, Math.round(v)); } }
+      v = meld(tune(wane(v + Z1[i] * Math.min(1, v / 40), B1[i]), Q1[i]), nw); }
+      if (JOIN) v = JOIN(i, j, v); if (v >= .5) I[row + i] = Math.min(510, Math.round(v)); } }
 }
 // Pictures of the Radar Nowcast that were drawn once stay ready while nothing they depend on changes, so playing them again or going back costs nothing. Kept as numbers (2 bytes a pixel), the colours come last.
 // For the last three views (playing and standing still have their own sharpness), 96 MB at most: when that is full the oldest view goes, and the rest of the present one is drawn each time.
@@ -170,9 +173,9 @@ export async function renderRadarCanvas(canvas, nw, se, Wd, Hd, t, targetZoom, g
     const view = win && !fc.flow.mem ? viewOf([fc.flow, fc.flow.id, fc.flow.rain, frame, z, gx0, gx1, gy0, gy1, Wd, Hd, got]) : null, was = view?.p.get(fc.lead); if (was) return paint(was);
     // the pieces of the newest picture as one, with an empty edge: the same for every step ahead
     const TW = cols * 256 + 2, TH = rowsT * 256 + 2; if (!flat || flat.w !== TW || flat.g.length !== grid.length || grid.some((d, i) => d !== flat.g[i])) { const d = new Uint16Array(TW * TH); grid.forEach((t, i) => { if (!t) return; const x = (i % cols) * 256 + 1, y = Math.floor(i / cols) * 256 + 1; for (let r = 0; r < 256; r++) d.set(t.subarray(r * 256, r * 256 + 256), (y + r) * TW + x); }); flat = { w: TW, g: grid, d }; }
-    const T = flat.d, I = new Uint16Array(Wd * Hd);
-    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), Q1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead);
-    look({ m, sx, sy, X1, Y1, Z1, B1, Q1, NEW, T, TW, maxX, maxY, z, Wd, Hd, I });
+    const T = flat.d, I = new Uint16Array(Wd * Hd), val = (x, y) => x < 0 || y < 0 || x > maxX || y > maxY ? 0 : T[(y + 1) * TW + x + 1];
+    const m = mesh(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd), X1 = new Float32Array(Wd), Y1 = new Float32Array(Wd), Z1 = new Float32Array(Wd), B1 = new Float32Array(Wd), Q1 = new Float32Array(Wd), NEW = sprout(Wd, Hd, { z, gx0, gx1, gy0, gy1 }, fc.flow.rain, fc.lead), PIC = (x, y) => val(Math.floor(x) - tx0 * 256, Math.floor(y) - ty0 * 256), JOIN = fc.flow.mem ? null : joiner(fc.flow, fc.lead, { z, gx0, gx1, gy0, gy1 }, Wd, Hd, PIC);
+    look({ m, sx, sy, X1, Y1, Z1, B1, Q1, NEW, JOIN, T, TW, maxX, maxY, z, Wd, Hd, I });
     if (view) keepIt(view, fc.lead, I); return paint(I);
   }
   for (let j = 0; j < Hd; j++) {
