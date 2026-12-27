@@ -81,7 +81,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=114', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=124', { type: 'module' });
     worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (!S.nowcast || m.id !== st.id) return;
@@ -417,6 +417,7 @@ export function createNowcast(X) {
       const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
       const secondRow = m.second ? `<dt>${S.region === 'Scotland' ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
+      const learnedRow = m.learned ? '<dt>Past storms</dt><dd>The chances were also corrected by what clouds, rain and strikes looked like before lightning on past days in 2025 and 2026. Its rain pictures contain Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO.</dd>' : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
           ? `<dt>Initiation sounding</dt><dd>Soundings unavailable${m.initiation.status === 'daily_limit' ? ' (daily limit)' : ''} · neutral atmosphere</dd>`
@@ -430,7 +431,7 @@ export function createNowcast(X) {
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
           ${alignRow}
-          ${earlyRow}${secondRow}${initRow}
+          ${earlyRow}${secondRow}${learnedRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
       </details>`;
@@ -510,7 +511,16 @@ export function createNowcast(X) {
     if (g) out.push(`a shower growing on radar${g.z30 >= 12 && g.z - g.z30 >= 5 ? ` (${g.z30} to ${g.z} dBZ in 30 min)` : ''}${air(g)}`);
     if (c) out.push(`a cloud building on satellite${c.was - c.top >= 3 ? `, top cooled from ${c.was} to ${c.top}°C in 20 min` : `, top about ${c.top}°C`}${g ? '' : air(c)}`);
     if (!g && !c && cu >= 12) out.push('a lively field of cumulus on satellite');
-    return out.length ? `Raised by ${out.join(' and ')}` : '';
+    const n = nearby(r, la, lo, st.step / 3), raised = out.length ? `Raised by ${out.join(' and ')}` : ''; return n >= .1 && st.dur === 60 ? `${raised}${raised ? '. ' : ''}<b>New storms nearby:</b> about ${Math.round(n * 20) * 5}% chance of lightning somewhere within 60 km in this hour` : raised;
+  }
+  // The map says how likely lightning is at one spot. Where a storm will start is hard to say, that one will start in the area much less so: the chance of lightning within 60 km, for places with none that near in the last hour.
+  // From the highest and the mean chance within 40 km, set on 452 past starts on 180 days, checked on days left out: where it said 38% it came 35 times in 100, where it said 14%, 15 times.
+  const NEARBY = [[.797, .894, .055], [1.353, .72, .309], [1.389, .685, .338]];
+  function nearby(r, la, lo, i) {
+    if (!r.meta?.learned || !r.lit || !r.hourly?.length || !r.box || !r.dim) return 0; const kx = 111.2 * Math.cos(la * Math.PI / 180); if ((r.lit || []).some(p => Math.hypot((p[0] - la) * 111.2, (p[1] - lo) * kx) <= 60)) return 0;
+    const [nc, nr] = r.dim, [W, no, E, so] = r.box, my = (a) => Math.asinh(Math.tan(a * Math.PI / 180)), x0 = (lo - W) / (E - W) * nc, y0 = (my(no) - my(la)) / (my(no) - my(so)) * nr, km = (E - W) / nc * kx, R = 40 / km, a = Math.min(r.hourly.length - 1, Math.floor(i)), A = r.hourly[a], B = r.hourly[Math.min(r.hourly.length - 1, a + 1)], f = i - a; if (x0 < 0 || y0 < 0 || x0 >= nc || y0 >= nr) return 0;
+    let top = 0, sum = 0, n = 0; for (let y = -Math.ceil(R); y <= R; y += 2) for (let x = -Math.ceil(R); x <= R; x += 2) { if (x * x + y * y > R * R) continue; n++; const c = Math.floor(x0 + x), q = Math.floor(y0 + y); if (c < 0 || q < 0 || c >= nc || q >= nr) continue; const v = (A[q * nc + c] * (1 - f) + B[q * nc + c] * f) / 250; sum += v; if (v > top) top = v; }
+    const lg = (p) => { p = Math.min(.998, Math.max(5e-4, p)); return Math.log(p / (1 - p)); }, h = Math.min(2, i / 4), j = Math.floor(h), g = h - j, at = (w) => w[0] + w[1] * lg(top) + w[2] * lg(sum / n), z = at(NEARBY[j]) * (1 - g) + at(NEARBY[Math.min(2, j + 1)]) * g; return 1 / (1 + Math.exp(-z));
   }
   function extrasDraw(quick) {
     st.marks.forEach(m => m.remove()); st.marks = [];
