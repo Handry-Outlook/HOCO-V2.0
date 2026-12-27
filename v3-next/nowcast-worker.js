@@ -5,11 +5,11 @@ import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-seve
 import { image, flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=91';
 import * as SH from './nowcast-showers.js?v=91';
 import * as CL from './nowcast-clouds.js?v=98';
-import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=30';
+import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=31';
 import * as TU from './nowcast-tune.js?v=12';
-import * as GR from './nowcast-grow.js?v=9';
-import * as MV from './nowcast-main.js?v=103';
-import * as LK from './nowcast-luck.js?v=2';
+import * as GR from './nowcast-grow.js?v=10';
+import * as MV from './nowcast-main.js?v=104';
+import * as LK from './nowcast-luck.js?v=3';
 import * as CF from './nowcast-field.js?v=89';
 import * as SE from './nowcast-second.js?v=11';
 import * as LN from './nowcast-learn.js?v=4';
@@ -182,8 +182,8 @@ function versions(E, n = 19) { if (E.out) return E.out; const out = [];
     const m = { z, s: +(1 + SPREAD.speed * g()).toFixed(3), a: +(SPREAD.turn * g() * Math.PI / 180).toFixed(3), dz: +(SPREAD.dz * g()).toFixed(2), f: +Math.exp(SPREAD.fade * g()).toFixed(2), w: [rnd(), rnd(), rnd(), rnd()].map(v => +(6.2832 * v).toFixed(2)), go: +Math.exp(SPREAD.go * g() - SPREAD.go ** 2 / 2).toFixed(2), late: Math.round(SPREAD.late * g()), e: +(SPREAD.e * g()).toFixed(1), l: +Math.exp(SPREAD.lone * g()).toFixed(2), q: [rnd(), rnd(), rnd()].map(v => +(6.2832 * v).toFixed(2)) }, o = OLDER[z]; if (o) { m.how = o[0]; if (o[1].keep) m.f = .1; if (o[1].turn) m.a = +(m.a + .17).toFixed(3); }
     m.rain = MV.start(E.grow(z, o?.[1]), m, E.wide).map(s => { const [c, k] = bend(m, s.la, s.lo); return { ...s, vx: s.vx * c - s.vy * k, vy: s.vx * k + s.vy * c, k: Math.min(2, (s.k ?? .6) * m.f) }; }); if (E.near) m.rain = m.rain.concat(E.near(m.rain, m).map(s => { const [c, k] = bend(m, s.la, s.lo); return { ...s, vx: s.vx * c - s.vy * k, vy: s.vx * k + s.vy * c }; })); m.rain = leant(m.rain, E.air); out.push(m); }
   return E.out = out; }
-// the luck of each version: which of the storms that could form in new places do (nowcast-luck.js). The main version does not use it
-function fated(E) { const L = versions(E), F = E.fate; if (!F) return L; return E.dealt ??= L.map(m => { try { return { ...m, rain: LK.lucky(F.G, m.z, F.T, F.P(), F.fresh, m.rain, F.mot) }; } catch { return m; } }); }
+// the luck of each version: which of the storms that could form in new places do (nowcast-luck.js). The main version does not use it, nor does the density map, whose numbers were set with the showers from before (base)
+function fated(E) { const L = versions(E), F = E.fate; if (!F) return L; return E.dealt ??= L.map(m => { try { return { ...m, rain: LK.lucky(F.G, m.z, F.T, F.P(), F.fresh, m.rain, F.mot), base: m.rain }; } catch { return m; } }); }
 function members({ id, slot = 'a' }) { const E = ENS[slot]; postMessage({ id, slot, ens: E && E.id === id ? fated(E) : null }); }
 onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; let asked = 0, got = 0; const tk = (p) => { asked++; const f = () => { got++; if (!dead()) postMessage({ id: q.id, slot, prog: q.retry || q.again ? .92 : Math.min(.86, .06 + .8 * got / Math.max(34, asked)) }); }; Promise.resolve(p).then(f, f); return p; }, rest = []; try {
   if (!W) { const [a, c, f] = await Promise.all([fetch('data/nowcast/weights.json?v=20').then(r => r.json()), fetch('data/nowcast/clutter.json?v=19').then(r => r.json()), fetch('data/nowcast/new-storms.json?v=5').then(r => r.json()).catch(() => null)]); W = a; W.fresh = f; [W.showers, W.clouds, W.rain, W.daylight, W.field, W.tune] = await Promise.all(['showers', 'clouds', 'rain', 'daylight', 'field', 'tune'].map(n => fetch(`data/nowcast/${n}.json?v=3`).then(r => r.ok ? r.json() : null).catch(() => null))); W.echoes = Object.keys(c).filter(g => Array.isArray(c[g])).flatMap(g => { const from = N.makeGrid(g === 'England' ? N.LEGACY_ENGLAND : g, 1); return c[g].map(k => [from.lat((k / from.NC) | 0), from.lon(k % from.NC)]); }); } const { region, fine } = q, GW = gridW(region), G = grid(region); if (!GW.clutter) { const m = new Uint8Array(GW.n); for (const [la, lo] of W.echoes) { const k = GW.cell(la, lo); if (k >= 0) m[k] = 1; } GW.clutter = gridW(region, 2).clutter = m; } uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
