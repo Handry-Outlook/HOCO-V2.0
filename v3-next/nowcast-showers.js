@@ -3,8 +3,8 @@
 // same storm had lightning in the last 90 minutes, how unstable the air is, and what Hourcast says. Learned from about half a million shower snapshots on 57 days;
 // the 7 demo storm days were kept out of the "held" set and are used to check it. The smoothed map signs in nowcast-core.js missed these: a small storm growing from
 // 30 to 54 dBZ was blurred into an ordinary shower, and Hourcast then held it down.
-import * as N from './nowcast-core.js?v=91';
-import { image } from './nowcast-sat.js?v=92';
+import * as N from './nowcast-core.js?v=92';
+import { image } from './nowcast-sat.js?v=93';
 const PAD = 3, med = (a) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; }, sg = (z) => 1 / (1 + Math.exp(-z)), clip = (v, a, b) => v < a ? a : v > b ? b : v;
 const maxAt = (G, f, r, c, n) => { let v = 0; if (!f) return 0; for (let y = Math.max(0, r - n); y <= Math.min(G.NR - 1, r + n); y++) for (let x = Math.max(0, c - n); x <= Math.min(G.NC - 1, c + n); x++) if (f[y * G.NC + x] > v) v = f[y * G.NC + x]; return v; };
 const sums = (G, f) => { const w = G.NC + 1, s = new Float64Array(w * (G.NR + 1)); for (let r = 0; r < G.NR; r++) { let a = 0; for (let c = 0; c < G.NC; c++) { a += f[r * G.NC + c]; s[(r + 1) * w + c + 1] = s[r * w + c + 1] + a; } } return (r, c, n) => { const a = Math.max(0, r - n), b = Math.min(G.NR, r + n + 1), x = Math.max(0, c - n), y = Math.min(G.NC, c + n + 1); return (s[b * w + y] - s[a * w + y] - s[b * w + x] + s[a * w + x]) / Math.max(1, (b - a) * (y - x)); }; };
@@ -16,6 +16,7 @@ function track(G, z, r, c) { const o = [{ r, c, v: z[0][r * G.NC + c] }]; for (l
 export const tidy = (G, z) => { if (!G.clutter) return z; const o = z.slice(), f = G.fine, nc = G.NC / f; for (let k = 0; k < G.n; k++) if (o[k] && G.clutter[(((k / G.NC) | 0) / f | 0) * nc + ((k % G.NC) / f | 0)]) o[k] = 0; return o; };
 // satellite pictures, reduced to the grid. cold: brightness of the coldest pixel (209 = -60C, 165 = -41C, 74 = 0C). flash: cells with lightning seen from space
 const kept = new Map(), keep = (k, v) => { kept.set(k, v); while (kept.size > 60) kept.delete(kept.keys().next().value); return v; };
+export const twin = (a, b) => { if (!a || !b) return false; for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return false; return true; };   // the same picture twice
 export async function cold(G, ms) { const k = 'c' + G.region + G.NC + ms; if (kept.has(k)) return kept.get(k); const p = await image(G, 'mtg_fd:ir105_hrfi', ms, 2); if (!p) return null; const o = new Uint8Array(G.n), w = G.NC * 2; let any = 0; for (let r = 0; r < G.NR * 2; r++) for (let c = 0; c < w; c++) { const q = (r * w + c) * 4; if (p[q + 3] < 200) continue; any = 1; const j = (r >> 1) * G.NC + (c >> 1); if (p[q] > o[j]) o[j] = p[q]; } return keep(k, any ? o : null); }
 export async function flash(G, ms) { const k = 'f' + G.region + G.NC + ms; if (kept.has(k)) return kept.get(k); const p = await image(G, 'mtg_fd:li_afa', ms); if (!p) return null; const o = []; for (let j = 0; j < G.n; j++) if (p[j * 4 + 3] > 40) o.push(j); return keep(k, Uint16Array.from(o)); }
 export const satTimes = (T, lag) => { const m = Math.floor((T / 60 - lag) / 10) * 10; return { m, cold: [20, 40, 60].map(a => (m - a) * 60000), flash: [10, 20, 30, 40, 50, 60, 70, 80, 90].map(a => (m - a) * 60000) }; };
