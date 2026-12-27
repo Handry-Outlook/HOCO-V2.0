@@ -4,6 +4,7 @@
 // Its storms have to fit what the Nowcast itself sees (satellite, radar, rain and the forecasts, summed up in its chance of lightning): where that is under 1% only about 1 in 4 came true, above 60% 3 in 4. So they are
 // weakened where little speaks for them. They grow out from their core and shrink back to it, move with the wind, and get the ragged edges and small cells of real radar, which the coarse files do not have.
 // Files (branch nowcast-extra): r<start>.bin, three pictures (1, 2 and 3 hours after the start) of 309 x 380 points, two numbers of 4 bits in each byte. Between the hours the storms move with the Nowcast's own movement.
+import { best } from './nowcast-extra.js?v=2';
 import { mesh, sprout, meld } from './radar-nowcast.js?v=31';
 const FILES = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/nowcast-extra/', NR = 309, NC = 380, N = NR * NC, W = -10.234, E = 5.471, TOP = Math.asinh(Math.tan(56.578 * Math.PI / 180)), U = 188 / 56;
 const clip = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (x) => { x = clip(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -12,9 +13,9 @@ const between = (x, X, Y) => { if (x <= X[0]) return Y[0]; for (let i = 1; i < X
 const RAW = Float32Array.from({ length: 16 }, (_, k) => k ? 12 + 3 * k : 0), AS = RAW.map(v => between(v, [0, 14, 20, 26, 32, 38, 44, 50, 60], [0, 20, 27, 34, 40, 46, 51, 55, 62]));
 // a mix of two pictures is always duller than either: this gives the strong cores back (dBZ of the mix 1, 3, 5 ... 61)
 const BACK = [0, 1, 1, 3, 7, 10, 13, 16, 19, 21, 24, 26, 29, 31, 34, 36, 38, 41, 43, 46, 48, 50, 52, 54, 57, 59, 62, 64, 66, 67, 69], back = (v) => { const x = clip((v - 1) / 2, 0, 29.99), k = x | 0; return BACK[k] + (BACK[k + 1] - BACK[k]) * (x - k); };
-let list = null; const kept = new Map(), name = (t) => new Date(t * 1000).toISOString().slice(0, 13).replace(/\D/g, '');
+const kept = new Map();
 export const load = (T, region) => region !== 'England' || !(T > 0) ? Promise.resolve(null) : Promise.race([new Promise(r => setTimeout(() => r(null), 6000)), (async () => {
-  const t = Math.floor(T / 3600) * 3600, n = name(t), all = await (list ||= fetch(FILES + 'radar.json').then(r => r.json()).catch(() => list = null)); if (!all?.includes(n)) return null;
+  const t = Math.floor(T / 3600) * 3600, n = await best('radar', T); if (!n) return null;
   if (!kept.has(n)) kept.set(n, fetch(`${FILES}r${n}.bin`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()).then(b => b.byteLength === 3 * N ? { t, d: new Uint8Array(b) } : null).catch(() => { kept.delete(n); return null; }));
   return kept.get(n);
 })().catch(() => null)]);

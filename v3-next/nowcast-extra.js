@@ -1,11 +1,16 @@
-// Test page only: an extra hourly forecast that moves the chances where nothing has developed yet (England map).
+// Test page only: an extra hourly forecast that moves the chances where nothing has developed yet (England map), for past starts and for now.
 // The files hold no weather, only how far each place is moved at hours 1, 2 and 3: [3 x 172 x 210] signed bytes, 20 to one step in log odds, for a start on the hour. Files: branch nowcast-extra.
 const AT = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/nowcast-extra/', NR = 172, NC = 210;
-let list = null; const kept = new Map(), name = (t) => new Date(t * 1000).toISOString().slice(0, 13).replace(/\D/g, '');
+const kept = new Map(), lists = {}, name = (t) => new Date(t * 1000).toISOString().slice(0, 13).replace(/\D/g, '');
 const soon = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+// The file for a start: <start>, or made from an older run <start>-3 to -6 until the newest is out (named in list.json / radar.json). For a start of today the list is asked for again after 5 minutes.
+export async function best(file, T) {
+  const n = name(Math.floor(T / 3600) * 3600), now = Date.now(), have = lists[file]; if (!have || (now - have.at > 3e5 && now / 1000 - T < 43200)) lists[file] = { at: now, p: fetch(AT + file + '.json', have ? { cache: 'no-cache' } : {}).then(r => r.ok ? r.json() : null).catch(() => null).then(l => l || have?.p || (lists[file] = null)) };
+  const all = await lists[file]?.p; return [n, ...[3, 4, 5, 6].map(a => `${n}-${a}`)].find(x => all?.includes(x)) || null;
+}
 
 export const load = (T, region) => region !== 'England' ? Promise.resolve(null) : soon((async () => {
-  const n = name(Math.floor(T / 3600) * 3600), all = await (list ||= fetch(AT + 'list.json').then(r => r.json()).catch(() => list = null)); if (!all?.includes(n)) return null;
+  const n = await best('list', T); if (!n) return null;
   if (!kept.has(n)) kept.set(n, fetch(`${AT}${n}.bin`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()).then(b => b.byteLength === 3 * NR * NC ? new Int8Array(b) : null).catch(() => { kept.delete(n); return null; }));
   return kept.get(n);
 })().catch(() => null), 8000);
