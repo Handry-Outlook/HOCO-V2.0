@@ -12,7 +12,7 @@ import * as MV from './nowcast-main.js?v=104';
 import * as LK from './nowcast-luck.js?v=3';
 import * as CF from './nowcast-field.js?v=89';
 import * as SE from './nowcast-second.js?v=11';
-import * as LN from './nowcast-learn.js?v=4';
+import * as LN from './nowcast-learn.js?v=5';
 import * as MS from './nowcast-strikes.js?v=1';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
