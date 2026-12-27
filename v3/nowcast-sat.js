@@ -1,5 +1,5 @@
 // Satellite pictures from EUMETSAT's public map service, on the nowcast grid: flashes seen by its lightning imager.
-import * as N from './nowcast-core.js?v=90';
+import * as N from './nowcast-core.js?v=91';
 // The map service draws the same cloud picture in two ways, by chance (found 26 December 2026). Told how to draw, the two are nearly the same: before, 6.5% of the 5 km squares differed by more than the cooling a growing cloud needs, now 0.3%; the same start run twice differed by up to 9.6 points in the first hour, now 2.4. On 42 starts of 11 days the skill stayed the same.
 const WMS = 'https://view.eumetsat.int/geoserver/wms', K = 6378137, kept = new Map();
 export async function image(G, layer, ms, up = 1, smooth = /ir105/.test(layer)) { const y0 = G.yN * K, y1 = (G.yN - G.NR * G.STEP) * K, x0 = G.W / 180 * Math.PI * K, x1 = G.east / 180 * Math.PI * K, w = G.NC * up, h = G.NR * up;

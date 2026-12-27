@@ -1,6 +1,6 @@
 // Nowcast in the full map: the next 3 hours from live radar and lightning, drawn cleanly on unified HOCO region grids.
 // The worker does the sums; nowcast-geo.js turns them into the same colour bands and points the other products use.
-import { durationGrids, DURATIONS } from './nowcast-core.js?v=90';
+import { durationGrids, DURATIONS } from './nowcast-core.js?v=91';
 
 const UK = 'Europe/London', fmt = (s, o = { hour: '2-digit', minute: '2-digit' }) => new Intl.DateTimeFormat('en-GB', { timeZone: UK, ...o }).format(s * 1000);
 const tzName = (s) => fmt(s, { timeZoneName: 'short' }).split(' ').pop().replace(/^GMT\+0$/, 'GMT');
@@ -86,7 +86,7 @@ export function createNowcast(X) {
     if ('watch' in m) { R.watch = m.watch; R.watchAt = m.watchAt; }
     if ('severe' in m) { R.severe = m.severe; if (R.meta?.soundings) { R.meta.soundings.air = m.air ?? 0; R.meta.soundings.asked = m.asked ?? 0; } }
   }
-  function redo(r, m) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; if (m.agree) { r.agree = m.agree; for (const g of r.growing || []) g.agree = m.agree.some(q => Math.abs(q[0] - g.la) < .02 && Math.abs(q[1] - g.lo) < .03); } }
+  function redo(r, m) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; }
   function whole(old, m) { if (old) for (const k of ['flash', 'watch', 'watchAt', 'severe']) if (old[k] !== undefined && m[k] === undefined) m[k] = old[k]; return m; }
   // While another HOCO view is open the last Nowcast is kept (left), so that coming back to the same time and place does not work it all out again; one that was still being made goes on here, unseen.
   const OLD = 1800;   // a live one from longer ago is made anew
@@ -104,7 +104,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=126', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=127', { type: 'module' });
     worker.onerror = () => { left = null; st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (left && !S.nowcast && m.id === left.id) return unseen(m);
@@ -408,13 +408,11 @@ export function createNowcast(X) {
     if (r.meta?.radarHung > 0) L.push(`<b>Radar feed problem:</b> the last real radar picture is from ${fmt(r.meta.radarHung)}. Since then the same one keeps coming. The Nowcast moves it on itself, so treat the rain with more care than usual.`); else if (r.meta?.radarHung < 0) L.push('<b>Radar feed problem:</b> the same picture has been coming for more than 2 hours, so this forecast does without radar.');
     if (r.meta?.late) L.push(`<b>Running late:</b> the newest lightning data is ${r.meta.late} minutes old.`);
     L.push(`<b>Starts from:</b> ${esc(r.src)}, ${esc(r.note)}.${r.radarT ? '' : ' No radar for this time, so new showers cannot be spotted.'}${st.dur < 60 ? ` Showing <b>${DUR_LABEL[st.dur]}</b> slots calibrated to the hourly outlook.` : ''}${i > 4 ? ' This far ahead is less certain.' : ''}`);
-    if (r.align) L.push(`<b>Storm alignment:</b> Active storms are about ${r.align.km} km ${esc(r.align.dir)} of Hourcast — shifted Hourcast ${esc(r.align.dir)} to match live observations.`);
     if (r.meta?.early?.cells > 8) L.push(`<b>New storms:</b> radar shows growing showers with no lightning yet, so chances are raised there, most of all where Hourcast also expects storms${r.meta.early.unstable > r.meta.early.cells * .3 ? ', more so because satellites measured unstable air nearby' : ''}.`);
     if (r.meta?.early?.spreading > 60) L.push(`<b>Showers spreading:</b> showers are becoming more widespread or heavier where Hourcast expects storms, a sign the forecast is starting to come true.`);
     { const W1 = (r.watch || []).filter(a => a.tier !== 2), W2 = (r.watch || []).filter(a => a.tier === 2), near = (q) => [...new Set(q.slice(0, 3).map(a => X.nearestPlace(a.la, a.lo)))].map(esc).join(', ');
       const GR = r.growing || []; if (GR.length) L.push(`<b>Growing showers:</b> ${GR.length === 1 ? 'one shower' : GR.length + ' showers'} without lightning ${GR.length === 1 ? 'looks' : 'look'} able to become ${GR.length === 1 ? 'a storm' : 'storms'}, near ${near(GR)}. About 6 in 10 like this get lightning within 3 hours.`);
-      const BC = r.building || []; if (BC.length) L.push(`<b>Building clouds:</b> satellite shows ${BC.length === 1 ? 'a cloud' : BC.length + ' clouds'} growing fast near ${near(BC)}, with little on radar yet. More than 1 in 3 like this get lightning within 3 hours, so the map is raised along ${BC.length === 1 ? 'its path' : 'their paths'}.`);
-      if (r.agree?.length) L.push(`<b>Several signs agree</b> near ${near(r.agree.map(q => ({ la: q[0], lo: q[1] })))}: a growing shower, cloud building close by and Hourcast. On past days nearly half of places like this had lightning in the second hour, and as many in the third, so the chance is raised a little there.`);
+      const BC = r.building || []; if (BC.length) L.push(`<b>Building clouds:</b> satellite shows ${BC.length === 1 ? 'a cloud' : BC.length + ' clouds'} growing fast near ${near(BC)}, with little on radar yet. More than 1 in 3 like this get lightning within 3 hours.`);
       if (W1.length) L.push(`<b>Storms may start:</b> no storm on radar yet near ${near(W1)}, but the signs line up: unstable air, cloud building and Hourcast in favour${W1.some(a => a.near) ? ', with storms already in the wider area' : ''}. On past days about 6 in 10 of these areas got lightning within 3 hours.`); }
     if (r.init?.note) L.push(`<b>${r.init.unavailable ? 'Soundings' : 'Initiation check'}:</b> ${esc(r.init.note)}`);
     if (st.dur === 60) {
@@ -441,7 +439,6 @@ export function createNowcast(X) {
       if (m.second) sumParts.push(`Met Office ${fmt(m.second.run)} run`);
       if (m.initiation?.unavailable) sumParts.push('soundings unavailable');
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
-      const alignRow = m.align ? `<dt>Phase alignment</dt><dd>Shifted Hourcast ~${m.align.km} km ${esc(m.align.dir)} (${m.align.conf}% match to live storms)</dd>` : '';
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
       const secondRow = m.second ? `<dt>${S.region === 'Scotland' && !m.learned ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
       const learnedRow = m.learned ? '<dt>Past storms</dt><dd>The chances were also corrected by what clouds, rain and strikes looked like before lightning on past days in 2025 and 2026. Its rain pictures contain Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO.</dd>' : '';
@@ -457,7 +454,7 @@ export function createNowcast(X) {
           <dt>Lightning</dt><dd>${fmt(m.strikesWindow[0])}–${fmt(m.strikesWindow[1])} (${m.strikesCount15m.toLocaleString('en-GB')} live) · bias check ${fmt(m.strikesTrustWindow[0])}–${fmt(m.strikesTrustWindow[1])} · ${esc(m.strikesSource)}</dd>
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
-          ${alignRow}
+          
           ${earlyRow}${secondRow}${learnedRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
