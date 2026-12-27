@@ -1,5 +1,6 @@
-// Test page only: a second source for the moving radar (England map, starts on the hour). It comes in from 30 to 90 minutes ahead, in two ways (new storms that everything speaks for start sooner):
-// a fifth of the rain where both have some, and its storms as they are where the moving radar has no rain within about 15 km. On 26 past starts that placed storms better 2 and 3 hours ahead.
+// Test page only: a second source for the moving radar (England map, starts on the hour). It comes in in two ways:
+// from 1 to 2 hours ahead a fifth of the rain where both have some, never stronger than the stronger of the two (before that rule, wide steady rain turned into storms); and from 30 to 90 minutes ahead, sooner where
+// everything speaks for them, its storms where the moving radar has no rain within about 15 km. 60 past starts on 41 days, not used for the settings except this last rule: strong rain within 57 km after 3 hours .328 to .392, after 2 .464 to .492, after 1 the same.
 // Its storms have to fit what the Nowcast itself sees (satellite, radar, rain and the forecasts, summed up in its chance of lightning): where that is under 1% only about 1 in 4 came true, above 60% 3 in 4. So they are
 // weakened where little speaks for them. They grow out from their core and shrink back to it, move with the wind, and get the ragged edges and small cells of real radar, which the coarse files do not have.
 // Files (branch nowcast-extra): r<start>.bin, three pictures (1, 2 and 3 hours after the start) of 309 x 380 points, two numbers of 4 bits in each byte. Between the hours the storms move with the Nowcast's own movement.
@@ -22,7 +23,7 @@ export const load = (T, region) => region !== 'England' || !(T > 0) ? Promise.re
 const TILE = 256, CELL = .7; let grain = null;
 const makeGrain = () => { const one = (seed) => { const o = new Float32Array(TILE * TILE); let sum = 0; for (const [n, a] of [[20, .45], [44, .33], [90, .22]]) { let q = seed * 7919 + n; const R = Float32Array.from({ length: n * n }, () => (q = (q * 16807 + 11) % 2147483647) / 2147483647), k = n / TILE; sum += a; for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) { const u = x * k, v = y * k, c = u | 0, r = v | 0; let p = u - c, w = v - r; p = p * p * (3 - 2 * p); w = w * w * (3 - 2 * w); const c1 = (c + 1) % n, r1 = (r + 1) % n; o[y * TILE + x] += a * ((R[r * n + c] * (1 - p) + R[r * n + c1] * p) * (1 - w) + (R[r1 * n + c] * (1 - p) + R[r1 * n + c1] * p) * w); } } return o.map(v => (v / sum * 2 - 1) * 1.6); }; return [one(3), one(5), one(8), one(13)]; };
 const look = (F, x, y) => { x = x / CELL; y = y / CELL; let c = Math.floor(x), r = Math.floor(y); const p = x - c, w = y - r; c &= TILE - 1; r &= TILE - 1; const c1 = (c + 1) & (TILE - 1), r1 = (r + 1) & (TILE - 1); return (F[r * TILE + c] * (1 - p) + F[r * TILE + c1] * p) * (1 - w) + (F[r1 * TILE + c] * (1 - p) + F[r1 * TILE + c1] * p) * w; };
-export const K = { warp: 5, warp2: 2, rough: 11, fine: 4, off: 3.5, env: 16, grow: 34, core: .35, soon: 1, alone: 1, lift: 3.5, boost: .07, top: .5 };   // patches in km, the rest in dBZ
+export const K = { warp: 5, warp2: 2, rough: 11, fine: 4, off: 3.5, env: 16, grow: 34, core: .35, soon: 1, alone: 1, lift: 3.5, boost: .07, top: .5, from: 60 };   // patches in km, the rest in dBZ
 
 // at(gx, gy): the newest radar picture at a point of zoom z. fit: { maps, dim }, the Nowcast's chances every 15 minutes on the same area as the files (full: the number that means 100%). Returns (i, j, v) => v for the screen pixels, all in the tiles' own units, or null when it changes nothing.
 export function mixer(P, flow, lead, win, Wd, Hd, at, fit = null) {
@@ -54,5 +55,5 @@ export function mixer(P, flow, lead, win, Wd, Hd, at, fit = null) {
     if (F[q] || G[q] || F[qb + l] || F[qb + h] || F[up + a] || F[dn + a] || G[qb + l] || G[qb + h] || G[up + a] || G[dn + a]) {
       const kx = pick(DX, x, y), kz = pick(DY, x, y), t = look(Ga, kx, kz), e = look(Gb, kx, kz), t2 = look(Ga, 2.3 * kx + 50, 2.3 * kz), e2 = look(Gb, 2.3 * kx, 2.3 * kz + 50), X = x + (K.warp * t + K.warp2 * t2) * kp, Y = y + (K.warp * e + K.warp2 * e2) * kp;
       f = pick(F, X, Y); g = pick(G, X, Y); if (g > 0) { g += K.core * Math.max(0, g - 24) + Math.min(1, g / 24) * (K.rough * look(Gc, kx, kz) + K.fine * look(Gd, 1.3 * kx, 1.3 * kz) - K.off); if (g > 57) g = 57 + (g - 57) * K.top; if (g < 11) g = 0; } }
-    if (n < 1 && f < 3 && !(g > 0)) return v; const mix = .8 * n + .2 * f, w = o * on, bl = w ? (1 - w) * n + w * (mix > .5 ? back(mix) : 0) : n; return Math.max(bl, g) * U; };
+    if (n < 1 && f < 3 && !(g > 0)) return v; const mix = .8 * n + .2 * f, w = o * ease((lead - K.from) / 60), bl = w ? (1 - w) * n + w * (mix > .5 ? Math.min(back(mix), Math.max(n, f)) : 0) : n; return Math.max(bl, g) * U; };
 }
