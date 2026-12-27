@@ -5,13 +5,14 @@ import { severe, soundings, soundingStatus, soundingsLate } from './nowcast-seve
 import { image, flashes, stability, cumulus, terrain, sunUp } from './nowcast-sat.js?v=91';
 import * as SH from './nowcast-showers.js?v=91';
 import * as CL from './nowcast-clouds.js?v=98';
-import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=28';
+import { zaps, room, bend, life, leant } from './radar-nowcast.js?v=29';
 import * as TU from './nowcast-tune.js?v=12';
-import * as GR from './nowcast-grow.js?v=7';
-import * as MV from './nowcast-main.js?v=101';
+import * as GR from './nowcast-grow.js?v=8';
+import * as MV from './nowcast-main.js?v=102';
+import * as LK from './nowcast-luck.js?v=1';
 import * as CF from './nowcast-field.js?v=89';
 import * as SE from './nowcast-second.js?v=11';
-import * as LN from './nowcast-learn.js?v=3';
+import * as LN from './nowcast-learn.js?v=4';
 import * as MS from './nowcast-strikes.js?v=1';
 const FS = 'https://firestore.googleapis.com/v1/projects/hoco-3b23e/databases/(default)/documents', ST = 'https://firebasestorage.googleapis.com/v0/b/hoco-3b23e.firebasestorage.app/o/', UKWX = 'https://ukwx.duckdns.org/lightning';
 const pad = (n) => String(n).padStart(2, '0'), iso = (s) => new Date(s * 1000).toISOString(), val = (f) => f == null ? null : f.stringValue ?? f.timestampValue ?? f.booleanValue ?? f.integerValue ?? f.doubleValue ?? null;
@@ -181,7 +182,9 @@ function versions(E, n = 19) { if (E.out) return E.out; const out = [];
     const m = { z, s: +(1 + SPREAD.speed * g()).toFixed(3), a: +(SPREAD.turn * g() * Math.PI / 180).toFixed(3), dz: +(SPREAD.dz * g()).toFixed(2), f: +Math.exp(SPREAD.fade * g()).toFixed(2), w: [rnd(), rnd(), rnd(), rnd()].map(v => +(6.2832 * v).toFixed(2)), go: +Math.exp(SPREAD.go * g() - SPREAD.go ** 2 / 2).toFixed(2), late: Math.round(SPREAD.late * g()), e: +(SPREAD.e * g()).toFixed(1), l: +Math.exp(SPREAD.lone * g()).toFixed(2), q: [rnd(), rnd(), rnd()].map(v => +(6.2832 * v).toFixed(2)) }, o = OLDER[z]; if (o) { m.how = o[0]; if (o[1].keep) m.f = .1; if (o[1].turn) m.a = +(m.a + .17).toFixed(3); }
     m.rain = MV.start(E.grow(z, o?.[1]), m, E.wide).map(s => { const [c, k] = bend(m, s.la, s.lo); return { ...s, vx: s.vx * c - s.vy * k, vy: s.vx * k + s.vy * c, k: Math.min(2, (s.k ?? .6) * m.f) }; }); if (E.near) m.rain = m.rain.concat(E.near(m.rain, m).map(s => { const [c, k] = bend(m, s.la, s.lo); return { ...s, vx: s.vx * c - s.vy * k, vy: s.vx * k + s.vy * c }; })); m.rain = leant(m.rain, E.air); out.push(m); }
   return E.out = out; }
-function members({ id, slot = 'a' }) { const E = ENS[slot]; postMessage({ id, slot, ens: E && E.id === id ? versions(E) : null }); }
+// the luck of each version: which of the storms that could form in new places do (nowcast-luck.js). The main version does not use it
+function fated(E) { const L = versions(E), F = E.fate; if (!F) return L; return E.dealt ??= L.map(m => { try { return { ...m, rain: LK.lucky(F.G, m.z, F.T, F.P(), F.fresh, m.rain, F.mot) }; } catch { return m; } }); }
+function members({ id, slot = 'a' }) { const E = ENS[slot]; postMessage({ id, slot, ens: E && E.id === id ? fated(E) : null }); }
 onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = q.slot || 'a', id = jobs[slot] = (jobs[slot] || 0) + 1, dead = () => id !== jobs[slot], tm = {}; let asked = 0, got = 0; const tk = (p) => { asked++; const f = () => { got++; if (!dead()) postMessage({ id: q.id, slot, prog: q.retry || q.again ? .92 : Math.min(.86, .06 + .8 * got / Math.max(34, asked)) }); }; Promise.resolve(p).then(f, f); return p; }, rest = []; try {
   if (!W) { const [a, c, f] = await Promise.all([fetch('data/nowcast/weights.json?v=20').then(r => r.json()), fetch('data/nowcast/clutter.json?v=19').then(r => r.json()), fetch('data/nowcast/new-storms.json?v=5').then(r => r.json()).catch(() => null)]); W = a; W.fresh = f; [W.showers, W.clouds, W.rain, W.daylight, W.field, W.tune] = await Promise.all(['showers', 'clouds', 'rain', 'daylight', 'field', 'tune'].map(n => fetch(`data/nowcast/${n}.json?v=3`).then(r => r.ok ? r.json() : null).catch(() => null))); W.echoes = Object.keys(c).filter(g => Array.isArray(c[g])).flatMap(g => { const from = N.makeGrid(g === 'England' ? N.LEGACY_ENGLAND : g, 1); return c[g].map(k => [from.lat((k / from.NC) | 0), from.lon(k % from.NC)]); }); } const { region, fine } = q, GW = gridW(region), G = grid(region); if (!GW.clutter) { const m = new Uint8Array(GW.n); for (const [la, lo] of W.echoes) { const k = GW.cell(la, lo); if (k >= 0) m[k] = 1; } GW.clutter = gridW(region, 2).clutter = m; } uk = ['England', 'Scotland', 'Ireland'].includes(region); const live = q.t == null; say(q.id, 'Loading lightning…', slot);
   let T, P = [], strikeSrcs = new Set(); const nowS = Date.now() / 1000; if (live) { const metSoon = uk ? MS.recent(nowS - 9900, nowS) : null, c = await dayStrikes('live', true).catch(async e => { if (!(await metSoon)?.length) throw e; return { p: [], to: Date.now() / 1000 - 60, src: '' }; }); T = Math.floor(c.to / 300) * 300; P = c.p; if (c.src) strikeSrcs.add(c.src); const st = Math.floor((T - 21600) / 86400) * 86400 + 21600; if (T - st < 9000) { const c2 = await dayStrikes(iso(st - 86400).slice(0, 10)); P = P.concat(c2.p); if (c2.src) strikeSrcs.add(c2.src); } const met = await metSoon; if (met?.length && !MS.late(P, met, T + 60)) { P = MS.join(P, met); strikeSrcs.add('Met Office (live)'); } }
@@ -301,7 +304,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
     sat: { liTimes: null, irTimes: stTimes.ir || [] },
     align: alignInfo,
     initiation: init,
-    early: earlyInfo, learned: !!learned, second: second.some(Boolean) ? { run: guide.t0 - 10800 } : null,
+    early: earlyInfo, learned: learned ? 1 + (learned.Q.mix !== learned.J.mix) : 0, second: second.some(Boolean) ? { run: guide.t0 - 10800 } : null,
     radarHung: hang === null ? -1 : hang ? T - lag * 60 : 0, feedGap: gap * 5, late: live && Date.now() / 1000 - T > 1200 ? Math.round((Date.now() / 1000 - T) / 60) : 0,
     soundings: { air: null, asked: null },
   };
@@ -317,6 +320,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
   const wet = grow && GW.blur(Float32Array.from(S.z0, v => v >= 18 ? 1 : 0), 40), wide = (s) => Math.max(0, Math.min(1, (wet[Math.max(0, Math.min(GW.NR - 1, s.r)) * GW.NC + Math.max(0, Math.min(GW.NC - 1, s.q))] - .3) / .2)), GRT = grow && steadyMot ? GR.rate(GW, { z: S.z0, was: N.echo(D, (T - (lag + 30) * 60) * 1000), li, H: HH.filter((_, i) => i % 4 === 0), sun: sunUp(GW, T), mot: steadyMot }) : null, ch = slotsNew && MV.chanceAt(slotsNew, msg.dim, msg.box), near1 = GRT && ((L, m) => MV.lively(GR.ordinary(GW, GRT, L, life, m), ch)), E = grow && { id: q.id, grow, wide, near: near1, air: airNear }; if (E && ch) { const t0 = performance.now(); allNew = MV.agreed(allNew, versions(E).map(m => m.rain.filter(s => !s.o)), ch, wide); if (near1) allNew = allNew.concat(near1(allNew)); allNew = leant(allNew, airNear); tm.agreed = Math.round(performance.now() - t0); }
   msg.air = CL.airOf(GW, li, HH.filter((_, i) => i % 4 === 0)); msg.left = CL.leftOf(GW, P, T);
   msg.flow = S.z0 ? { nc: GW.NC, nr: GW.NR, W: GW.W, yN: GW.yN, dlon: GW.DLON, step: GW.STEP, ...steadyMot, g: N.echoTrend(D, S), t: T - lag * 60, late: hang ? lag : 0, rain: allNew, d: CL.fading(GW, S.z0), b: big && CL.whole(GW, S.z0, big), j: CL.joins(GW, S.z0), k: fade, ...(() => { const fresh = zaps(allNew), n30 = new Array(7).fill(0); for (let i = 2; i < fresh.length; i += 3) if (GW.isIn(GW.cell(fresh[i - 2], fresh[i - 1]))) n30[Math.min(6, Math.floor(fresh[i] / 30))]++; const all = slotsOwn ? CL.many(GW, slotsOwn, G2.NC, near.filter(p => p[2] < T).length, T, li, HH.filter((_, i) => i % 4 === 0)) : () => 0, old = CL.simulate(GW, N.echo(D, (T - lag * 60) * 1000), steadyMot, slotsNew || [], G2.NC, T, big, fade, (m) => Math.max(.4 * all(m), all(m) - n30[Math.min(5, Math.floor((m - 1) / 30))] / 6)); return { simOld: old.length, sim: old.concat(fresh), q: ch ? MV.strength(GW, slotsNew, msg.dim) : null }; })() } : null;   // how the radar picture moves (cells per 15 minutes) and changes (dBZ)
+  if (E) E.fate = { G: GW, T, mot: steadyMot, fresh: LK.untouched(GW, msg.lit), P: () => [0, 4, 8].map(i => hourly[i] && wideOf(GW, G, G2)(hourly[i])) };
   ENS[slot] = E; postMessage(msg); members({ id: q.id, slot }); if (dead()) return;
   // soundings that were still on their way: work it all out again when they are here (everything else is already loaded)
   // radar or satellite pictures that were too slow or got lost: fetch them again quietly, and if any arrive now, work it all out once more with nothing missing
