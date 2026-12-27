@@ -9,7 +9,8 @@
 // 20 km (this one also in the hour before), as it often knows that storms will form but not just where. Fitted on more than 200 000 such places of 186 starts; days left out in turn (a twelfth of them at a time), against the live version of 26 December:
 // hour 3 .238 to .243 (the 7 storm days .274 to .280), better on 52 days and worse on 19, and the area given 10% or more when no lightning came at all .51 to .26%. The same for hours 1 and 2 gave nothing, nor did more weight on active days,
 // not even with how active the day would become known. So here it can lower a chance too.
-// Scotland (WEIGHT: [lift, share of the Nowcast, share of this] in log odds, hour 3 only): 72 starts on 40 days, .036 to .040, too few active ones there for a rule like England's. Without a file, or where it does not reach, the Nowcast is as it was.
+// Scotland follows England's rules together with the trained models (nowcast-learn.js): 90 starts of 46 days there, each scored by models that had not seen the day, live before / so: hour 1 .263 / .297, hour 2 .167 / .180, hour 3 .075 / .086. England's rules
+// alone make hour 3 worse there (.057), so without the models Scotland keeps its own (WEIGHT: [lift, share of the Nowcast, share of this] in log odds, hour 3 only): 72 starts on 40 days, .036 to .040, too few active ones there for a rule like England's. Without a file, or where it does not reach, the Nowcast is as it was.
 export const MAPS = { England: '', Scotland: 'scotland-' }; 
 // The moving radar picture and its simulated strikes (Handry, 26 December: let it start new storms there too, not in a layer of its own). They take new storms from the chances (seeds() in nowcast-clouds.js), and for them it counts more where nothing has
 // developed: a storm in the picture that is 25 km out is still worth showing. How many strikes there are goes on coming from the Nowcast's own chances. On 43 starts of 12 days, picked because this one saw
