@@ -86,7 +86,7 @@ export function createNowcast(X) {
     if ('watch' in m) { R.watch = m.watch; R.watchAt = m.watchAt; }
     if ('severe' in m) { R.severe = m.severe; if (R.meta?.soundings) { R.meta.soundings.air = m.air ?? 0; R.meta.soundings.asked = m.asked ?? 0; } }
   }
-  function redo(r, m) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; }
+  function redo(r, m) { r.hourly = m.hourly; r.steer = m.steer; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; }
   function whole(old, m) { if (old) for (const k of ['flash', 'watch', 'watchAt', 'severe']) if (old[k] !== undefined && m[k] === undefined) m[k] = old[k]; return m; }
   // While another HOCO view is open the last Nowcast is kept (left), so that coming back to the same time and place does not work it all out again; one that was still being made goes on here, unseen.
   const OLD = 1800;   // a live one from longer ago is made anew
@@ -104,7 +104,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=133', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=134', { type: 'module' });
     worker.onerror = () => { left = null; st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (left && !S.nowcast && m.id === left.id) return unseen(m);
