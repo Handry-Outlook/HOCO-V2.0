@@ -2,11 +2,11 @@ name: Nowcast hourly maps
 # Small maps that the Nowcast mixes into its later hours. The script is kept in the secret SECOND_OPINION_PY; the files go to the branch nowcast-data, as one commit.
 on:
   # GitHub starts timed jobs in this repo hours late, so one timer an hour is not enough: it asks often, and also
-  # whenever a forecast batch starts (those come on time). If the newest maps are there already, it stops at once.
+  # whenever a forecast batch starts or the site is updated (those come on time). If the newest maps are there already, it stops at once.
   schedule:
     - cron: "4-54/10 * * * *"
   workflow_run:
-    workflows: ["Forecast runner"]
+    workflows: ["Forecast runner", "pages build and deployment"]
     types: [requested]
   workflow_dispatch:
 permissions:
