@@ -305,7 +305,7 @@ onmessage = async ({ data: q }) => { if (q.ens) return members(q); const slot = 
     radarHung: hang === null ? -1 : hang ? T - lag * 60 : 0, feedGap: gap * 5, late: live && Date.now() / 1000 - T > 1200 ? Math.round((Date.now() / 1000 - T) / 60) : 0,
     soundings: { air: null, asked: null },
   };
-  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
+  const dir = (Math.atan2(S.mot.g[0], -S.mot.g[1]) * 180 / Math.PI + 360) % 360, msg = { id: q.id, slot, T, region, live, lag, leads: LE, maps, hc, starts: N.STARTS, hourly, slots15, hcHour, hitHour, check, strikes: near, lit: [...new Set((heard || []).filter(p => p.t >= T - 3600 && p.t < T).map(p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1)))].map(x => x.split(',').map(Number)), hit, radar: GW.crop(S.z0), radarT: S.z0 ? T - lag * 60 : null, src: h.src, note: h.note, align: alignInfo, init, meta, held: set(T, region) !== 'all', trust: S.trust, speed: S.speed * 60, dir, tm, dim: [G2.NC, G2.NR, G.NC, G.NR], box: [G.W, G.north, G.east, G.south] };
   msg.growing = shown && SH.daytime((T / 3600) % 24) > 0 ? SH.growing(GW, shown) : [];
   msg.alive = CF.card(GW, alive);
   msg.building = day > 0 ? CL.building(GW, cloudy) : [];
