@@ -228,7 +228,7 @@
 <script type="module">
 import { createStormTiming } from "./storm-timing.js?v=15";
 import { createManualOutlook, manualRegion, MANUAL_CATS, MANUAL_SEVERE } from "./manual-outlook.js?v=5";
-import { createNowcast, ukLocal } from "./nowcast-mode.js?v=133";
+import { createNowcast, ukLocal } from "./nowcast-mode.js?v=134";
 import { hourcastRegion, nowcastRegion, traditionalOnlyRegion } from "./products.js?v=4";
 import { decodeSpread, spreadAt, spreadMap, SPREAD_BANDS } from "./model-spread.js?v=1";
 import { fetchSeverityGeo, formatHazards, runHazards, runMaxSeverity, setSeverityUrlResolver, SEVERITY_LEVELS, severityAt, syncSeverityLayers } from "./severity.js?v=9";
@@ -1016,6 +1016,10 @@ let nowWindow = null;
 async function openNowcast(at = {}) {
   if (S.nowcast || EMBED || !nowcastRegion(S.region)) return;
   let t = at.t || null, run = at.run || null, base = null;
+  // back from another view with nothing else chosen there: the Nowcast that was left, not worked out again
+  const left = !t && !run && !at.dur ? nowcast.left() : null, hour = (ms) => Math.floor(ms / 3600000), seen = S.timing && S.current?.validFrom ? S.current.validFrom.toMillis() : 0, shown = seen ? hourBase(timing.runs()) : null, runs = S.byDay[S.day] || [];
+  const back = !!left && !S.custom && (S.archive?.date || null) === (left.live || left.day === dateKey(new Date()) ? null : left.day) && (!seen || (left.live ? !hourPast(S.current) : hour(seen) === hour(left.t * 1000))) && (!shown || shown.id === left.hourcast || (!shown.own && S.idx[S.day] === runs.length - 1));   // an older or an own Hourcast picked there is a wish for a new one
+  if (back) t = left.live ? null : ukLocal(left.t * 1000); else
   if (!t && S.timing && S.current?.validFrom) { base = hourBase(timing.runs()); if (hourPast(S.current)) t = ukLocal(S.current.validFrom.toMillis()); }
   else if (!t && S.archive) {   // an archive day in another product: mid-afternoon, preferring user's manual Hourcast when present
     t = S.archive.date + 'T15:00'; const uid = auth.currentUser?.uid;
@@ -1029,7 +1033,7 @@ async function openNowcast(at = {}) {
   if (S.timing) { timing.reset(); S.timing = false; S.product = fullDayProduct; S.timingBaseline = null; }
   S.current = null; loadSeverityForRun(null, loadToken); setGeo({ type: 'FeatureCollection', features: [] }); clearAiCmp(); $('moDisc').classList.add('hidden'); $('shareBtn').disabled = false;
   document.body.classList.add('nowcast-on'); syncPeriodControls(); syncSpread();
-  nowcast.open({ t, run: run || (base && !base.own ? base.id : null), base, dur: at.dur || null });
+  nowcast.open({ t, run: run || (base && !base.own ? base.id : null), base, dur: at.dur || null, back });
   $('nowcastMode').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 // Leaving it: the product chosen next opens on the same day, and Hourcast on the same hour.

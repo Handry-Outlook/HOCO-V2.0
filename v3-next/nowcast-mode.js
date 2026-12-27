@@ -38,7 +38,7 @@ export function createNowcast(X) {
     id: 0, r: null, timer: null, play: null, playTok: 0, tick: null, marks: [], pops: [], hazCycle: {},
     severe: true, flash: false, loading: false, geo: new Map(), geoDur: 60, fresh: false,
   };
-  let worker = null, shapes = null, gen = 0, last = null, lastPlaying = false, waiters = new Map();
+  let worker = null, left = null, seq = 0, asked = 0, shapes = null, gen = 0, last = null, lastPlaying = false, waiters = new Map();
   const now = () => Date.now() / 1000, today = () => ukLocal(Date.now()).slice(0, 10);
   const dayStart = () => fromUK((st.day || today()) + 'T00:00');
   const nextDay = (d) => new Date(Date.parse(d + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
@@ -79,26 +79,50 @@ export function createNowcast(X) {
     X.syncVerify?.(); dock(); shape();
   }
 
+  // the parts that come on their own, put with the map they belong to
+  function part(R, m) {
+    if ('ens' in m) R.ens = m.ens;
+    if ('flash' in m) { R.flash = m.flash; if (R.meta?.sat) R.meta.sat.liTimes = m.flashTimes || []; }
+    if ('watch' in m) { R.watch = m.watch; R.watchAt = m.watchAt; }
+    if ('severe' in m) { R.severe = m.severe; if (R.meta?.soundings) { R.meta.soundings.air = m.air ?? 0; R.meta.soundings.asked = m.asked ?? 0; } }
+  }
+  function redo(r, m) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; if (m.agree) { r.agree = m.agree; for (const g of r.growing || []) g.agree = m.agree.some(q => Math.abs(q[0] - g.la) < .02 && Math.abs(q[1] - g.lo) < .03); } }
+  function whole(old, m) { if (old) for (const k of ['flash', 'watch', 'watchAt', 'severe']) if (old[k] !== undefined && m[k] === undefined) m[k] = old[k]; return m; }
+  // While another HOCO view is open the last Nowcast is kept (left), so that coming back to the same time and place does not work it all out again; one that was still being made goes on here, unseen.
+  const OLD = 1800;   // a live one from longer ago is made anew
+  function unseen(m) {
+    const L = left, done = L.drawn === L.id ? L.r : null, R = L.pend || done;
+    if ('prog' in m) { L.prog = Math.max(L.prog || 0, m.prog); return; }
+    if (m.error || m.ready) { if (L.pend) { L.r = L.pend; L.pend = null; L.drawn = L.id; if (L.live) L.t = L.r.T; } L.busy = false; if (!L.r || L.drawn !== L.id) left = null; return; }
+    if (m.base || m.step || m.sharp) return;
+    if ('ens' in m || 'flash' in m || 'watch' in m || 'severe' in m) { if (R) part(R, m); return; }
+    if (done && !L.pend) return;
+    if (m.redo) { if (L.pend) redo(L.pend, m); return; }
+    L.pend = whole(L.pend, m);
+  }
+  function kept() { const L = left; if (!L || L.region !== S.region || (L.live && now() - (L.r?.T ?? L.since) > OLD)) return left = null; return { live: L.live, t: L.t, day: L.day, hourcast: L.base?.id || (L.pend || L.r)?.meta?.hourcast?.id || null }; }
+
   function start() {
     if (worker) return;
     worker = new Worker('nowcast-worker.js?v=126', { type: 'module' });
-    worker.onerror = () => { st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
+    worker.onerror = () => { left = null; st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
+      if (left && !S.nowcast && m.id === left.id) return unseen(m);
       if (!S.nowcast || m.id !== st.id) return;
       if (m.base) return;
-      if ('ens' in m) { const r = st.pend || (st.drawn === st.id ? st.r : null); if (r) r.ens = m.ens; if (r && r === st.r) X.extras().onEns?.(m.ens); return; }   // the 19 other versions, for the ensemble view
+      if ('ens' in m) { const r = st.pend || (st.drawn === st.id ? st.r : null); if (r) part(r, m); if (r && r === st.r) X.extras().onEns?.(m.ens); return; }   // the 19 other versions, for the ensemble view
       if ('prog' in m) { if (st.drawn !== st.id) prep(m.prog, stepText(Math.max(st.prog || 0, m.prog))); return; }
       if (m.ready) return commit();
       if (m.step) { if (!st.r) status(m.step); return; }
       if (m.error) { if (st.pend) return commit(); st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status(m.error, true); $('sumPeak').textContent = '–'; $('sumWhere').textContent = 'No Nowcast for this time'; return; }
       const R = st.pend || (st.drawn === st.id ? st.r : null), up = !!R && !st.pend;   // not drawn yet: keep it with the map that is waiting
-      if ('flash' in m) { if (R) { R.flash = m.flash; if (R.meta?.sat) R.meta.sat.liTimes = m.flashTimes || []; } if (up) { info(); extrasDraw(); } return; }
-      if ('watch' in m) { if (R) { R.watch = m.watch; R.watchAt = m.watchAt; } if (up) { info(); extrasDraw(); } return; }
-      if ('severe' in m) { if (R) { R.severe = m.severe; if (R.meta?.soundings) { R.meta.soundings.air = m.air ?? 0; R.meta.soundings.asked = m.asked ?? 0; } } if (up) { info(); extrasDraw(); } return; }
+      if ('flash' in m) { if (R) part(R, m); if (up) { info(); extrasDraw(); } return; }
+      if ('watch' in m) { if (R) part(R, m); if (up) { info(); extrasDraw(); } return; }
+      if ('severe' in m) { if (R) part(R, m); if (up) { info(); extrasDraw(); } return; }
       if (m.sharp) return;
       if (st.drawn === st.id) return;   // already drawn: the next update brings anything that came too late
-      if (m.redo) { const r = st.pend; if (r) { r.hourly = m.hourly; r.slots15 = m.slots15; if (r.meta) r.meta.early = m.early; if (m.agree) { r.agree = m.agree; for (const g of r.growing || []) g.agree = m.agree.some(q => Math.abs(q[0] - g.la) < .02 && Math.abs(q[1] - g.lo) < .03); } } return; }
-      const old = st.pend; st.pend = m; if (old) for (const k of ['flash', 'watch', 'watchAt', 'severe']) if (old[k] !== undefined && m[k] === undefined) m[k] = old[k];
+      if (m.redo) { if (st.pend) redo(st.pend, m); return; }
+      const old = st.pend; st.pend = whole(old, m);
       prep(.93, stepText(.93)); if (!old) st.holdT = setTimeout(commit, 25000);
     };
   }
@@ -113,7 +137,7 @@ export function createNowcast(X) {
       ]);
     }
     if (reqId !== st.id || !S.nowcast) return;
-    worker?.postMessage({
+    asked = reqId; worker?.postMessage({
       id: reqId, slot: 'a', region,
       t: st.live ? null : st.t,
       fine: false, severe: true,
@@ -128,12 +152,15 @@ export function createNowcast(X) {
   // at 1:50, just after the radar picture of 5, and at 8:40, just after the satellite pictures and the radar picture of 0. Before, it was at about 2 and 7 minutes, and 7 was often too early for the satellite.
   const RUNS = [110, 520], nextRun = () => { const n = now() + 60, b = Math.floor(n / 600) * 600; return [...RUNS, ...RUNS.map(r => r + 600)].map(r => b + r).find(t => t >= n); };
   function load(wait = 0) {
-    clearTimeout(st.timer); clearTimeout(st.holdT); st.pend = null; stop(); st.id++; st.loading = true; prepShow();
+    clearTimeout(st.timer); clearTimeout(st.holdT); st.pend = null; stop(); st.id = ++seq; st.loading = true; prepShow();
     $('summary').classList.add('nc-loading');
     dock(); address(); notice(); syncHistToggle(); refreshBaseChoices();
     $('nowPeriods').classList.add('loading');
     st.timer = setTimeout(() => { start(); status(st.r ? 'Updating…' : 'Loading lightning…'); ask(S.region); }, wait);
-    clearInterval(st.tick); st.next = nextRun();
+    st.next = nextRun(); ticking();
+  }
+  function ticking() {
+    clearInterval(st.tick);
     if (st.live) st.tick = setInterval(() => { if (S.nowcast && st.live && !document.hidden && !st.play && now() >= st.next) load(); }, 10000);
   }
 
@@ -670,8 +697,18 @@ export function createNowcast(X) {
   });
   addEventListener('keydown', (e) => { if (S.nowcast && e.key === 'Escape') closeAllPopups(); });
 
+  // back from another view: the map that was there, or the one that was being made
+  function again() {
+    const L = left; left = null; for (const k of ['live', 't', 'day', 'histOpen', 'base', 'run', 'baseId', 'dur', 'step', 'r', 'id', 'drawn', 'pend', 'next']) st[k] = L[k];
+    dock(); address(); notice(); syncHistToggle(); refreshBaseChoices(); ticking();
+    if (L.busy) { st.loading = true; $('summary').classList.add('nc-loading'); $('nowPeriods').classList.add('loading'); prepShow(); prep(L.pend ? .93 : L.prog || 0, stepText(L.pend ? .93 : L.prog || 0)); status(st.r ? 'Updating…' : 'Loading lightning…'); if (st.pend) st.holdT = setTimeout(commit, 25000); }
+    if (!st.r) return; X.syncVerify?.(); shape();
+    if (st.live && !L.busy && now() >= st.next) load();   // newer pictures have come in since: this map stays until the next one is ready
+  }
+
   return {
-    open({ t = null, run = null, base = null, dur = null } = {}) {
+    left: kept,
+    open({ t = null, run = null, base = null, dur = null, back = false } = {}) {
       S.nowcast = true; last = null; lastPlaying = false; st.r = null; st.step = 0; st.geo = new Map(); st.baseKey = '';
       st.dur = DURATIONS.includes(+dur) ? +dur : st.dur || 60;
       st.base = base; st.run = run; st.baseId = base?.id || 'auto';
@@ -683,10 +720,14 @@ export function createNowcast(X) {
       $('sumSev').classList.add('hidden'); $('sumSevDesc').classList.add('hidden'); $('sumHazards').classList.add('hidden'); $('nowInfo').innerHTML = '';
       const hint = $('nowHint');
       hint?.classList.add('hidden'); $('summary').classList.remove('open'); $('sumHead').setAttribute('aria-expanded', 'false');   // the card opens small, so the map is seen
-      load();
+      if (back && kept()) return again();
+      left = null; load();
     },
     close() {
-      stop(); clearTimeout(st.timer); clearInterval(st.tick); clearTimeout(st.holdT); st.pend = null; st.id++; st.loading = false; prepHide();
+      { const busy = st.loading && st.drawn !== st.id && asked === st.id, ok = st.r && st.drawn && (st.live ? st.r.live : !st.r.live && st.r.T === st.t);   // busy: the worker is on it; ok: the map belongs to the time that is chosen
+        left = busy || (ok && st.drawn === st.id) || (ok && st.live) ? { region: S.region, r: ok ? st.r : null, pend: busy ? st.pend : null, id: busy ? st.id : st.drawn, drawn: ok ? st.drawn : 0, busy, prog: st.prog, since: now(), next: !busy && st.drawn !== st.id ? 0 : st.next } : null;
+        if (left) for (const k of ['live', 't', 'day', 'histOpen', 'base', 'run', 'baseId', 'dur', 'step']) left[k] = st[k]; }
+      stop(); clearTimeout(st.timer); clearInterval(st.tick); clearTimeout(st.holdT); st.pend = null; st.id = ++seq; st.loading = false; prepHide();
       $('summary').classList.remove('nc-loading');
       st.marks.forEach(m => m.remove()); st.marks = [];
       st.pops.forEach(p => p.remove()); st.pops = [];
