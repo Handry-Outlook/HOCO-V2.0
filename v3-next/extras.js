@@ -3,9 +3,9 @@
 import { initExport } from './export.js?v=55';
 import { initSat, satSync, satRow, wireSat } from './sat-layer.js?v=3';
 import { strikesAt, LAST as FC_LAST } from './radar-nowcast.js?v=32';
-import * as R2 from './nowcast-radar2.js?v=8';
-import { picture } from './nowcast-paint.js?v=2';
-import { viewOf, ask, ahead, calm, shown } from './nowcast-draw.js?v=2';
+import * as R2 from './nowcast-radar2.js?v=9';
+import { picture } from './nowcast-paint.js?v=3';
+import { viewOf, ask, ahead, calm, shown } from './nowcast-draw.js?v=3';
 import { createEnsemble } from './nowcast-ensemble.js?v=48';
 import { createSplit } from './nowcast-split.js?v=28';
 import { createBar } from './nowcast-bar.js?v=21';

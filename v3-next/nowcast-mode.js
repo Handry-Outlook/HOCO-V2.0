@@ -104,7 +104,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=132', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=133', { type: 'module' });
     worker.onerror = () => { left = null; st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (left && !S.nowcast && m.id === left.id) return unseen(m);

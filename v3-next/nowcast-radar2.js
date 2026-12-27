@@ -4,7 +4,7 @@
 // Its storms have to fit what the Nowcast itself sees (satellite, radar, rain and the forecasts, summed up in its chance of lightning): where that is under 1% only about 1 in 4 came true, above 60% 3 in 4. So they are
 // weakened where little speaks for them. They grow out from their core and shrink back to it, move with the wind, and get the ragged edges and small cells of real radar, which the coarse files do not have.
 // Files (branch nowcast-extra): r<start>.bin, three pictures (1, 2 and 3 hours after the start), 380 points wide, square on the map from the region's north-west corner, two numbers of 4 bits in each byte (240: it does not reach there). Between the hours the storms move with the Nowcast's own movement.
-import { best, dir } from './nowcast-extra.js?v=3';
+import { best, dir } from './nowcast-extra.js?v=4';
 import { REGIONS } from './nowcast-core.js?v=92';
 import { mesh, sprout, meld } from './radar-nowcast.js?v=32';
 const NC = 380, U = 188 / 56;

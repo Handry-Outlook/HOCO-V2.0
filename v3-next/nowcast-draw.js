@@ -2,7 +2,7 @@
 // Where a browser cannot do that, the page draws them itself as before.
 // Pictures that were drawn once stay ready while nothing they depend on changes, so playing them again or going back costs nothing. Kept as numbers (2 bytes a pixel), the colours come last.
 // For the last three views (playing and standing still have their own sharpness), 96 MB at most: when that is full the oldest view goes, and the rest of the present one is drawn each time.
-import { picture } from './nowcast-paint.js?v=2';
+import { picture } from './nowcast-paint.js?v=3';
 export const DRAWN = []; const ROOM = 96e6, NEXT = 6; let nView = 0, nJob = 0, nThing = 0;
 const used = () => DRAWN.reduce((n, d) => n + d.size, 0);
 // on: everything the pictures depend on; make(): what is needed to draw them
@@ -11,7 +11,7 @@ function keep(v, lead, I) { while (used() + I.byteLength > ROOM && DRAWN.length 
 function forget(v) { calm(v); for (const w of crew || []) if (w.views.delete(v.k)) w.postMessage({ gone: v.k }); }
 
 let crew, list = []; const ids = new WeakMap(), idOf = (x) => { if (!x) return 0; if (!ids.has(x)) ids.set(x, ++nThing); return ids.get(x); };
-function helpers() { if (crew === undefined) { crew = null; try { crew = Array.from({ length: (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1 }, () => { const w = new Worker(new URL('./nowcast-painter.js?v=2', import.meta.url), { type: 'module' }); w.has = new Set(); w.views = new Set(); w.job = null; w.onmessage = ({ data: m }) => { const j = w.job; if (!j || j.n !== m.n) return; w.job = null; clearTimeout(j.late); done(j, m.I); next(); }; w.onerror = (e) => { e.preventDefault?.(); quit(); }; return w; }); } catch { crew = null; } } return crew; }
+function helpers() { if (crew === undefined) { crew = null; try { crew = Array.from({ length: (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1 }, () => { const w = new Worker(new URL('./nowcast-painter.js?v=3', import.meta.url), { type: 'module' }); w.has = new Set(); w.views = new Set(); w.job = null; w.onmessage = ({ data: m }) => { const j = w.job; if (!j || j.n !== m.n) return; w.job = null; clearTimeout(j.late); done(j, m.I); next(); }; w.onerror = (e) => { e.preventDefault?.(); quit(); }; return w; }); } catch { crew = null; } } return crew; }
 // the helpers do not work here: the page takes over
 function quit() { const c = crew || [], left = [...c.map(w => w.job).filter(Boolean), ...list]; crew = null; list = []; for (const w of c) w.terminate(); for (const j of left) { clearTimeout(j.late); if (j.now) done(j, null); else { j.v.made.delete(j.lead); j.ok(null); } } }
 function done(j, I) { if (!I) { if (!j.now) { j.v.made.delete(j.lead); return j.ok(null); } I = picture(j.v.d, j.lead); } if (keep(j.v, j.lead, I)) j.v.made.delete(j.lead); if (!DRAWN.includes(j.v)) forget(j.v); j.ok(I); }

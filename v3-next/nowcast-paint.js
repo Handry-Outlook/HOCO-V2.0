@@ -1,6 +1,6 @@
 // One picture of the Radar Nowcast: every pixel is looked up once in the newest radar picture, back along the storm track. It uses nothing of the page, so it can also run in a helper (nowcast-painter.js).
 import { mesh, sprout, meld, wane, tune, MIX, MELT } from './radar-nowcast.js?v=32';
-import * as R2 from './nowcast-radar2.js?v=8';
+import * as R2 from './nowcast-radar2.js?v=9';
 import { joiner } from './nowcast-join.js?v=2';
 const RING = [6, 2, 3, -7, -6, -4, -4, 7, 13, -8, -10, -12, -13, 9, 9, 13, 1, 16, 17, 3], WIDE = [14, 5, 6, -17, -15, -9, -10, 16, 24, -14, -19, 23, -25, -20, 20, 25, 1, 33, -34, 3];   // ten points 4 to 12 km away, and ten 11 to 25 km away, in radar pixels at the sharpest zoom
 // every pixel of one picture of the Radar Nowcast (a function of its own: browsers make it faster)

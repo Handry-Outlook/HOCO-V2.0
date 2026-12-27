@@ -104,7 +104,7 @@ export function createNowcast(X) {
 
   function start() {
     if (worker) return;
-    worker = new Worker('nowcast-worker.js?v=129', { type: 'module' });
+    worker = new Worker('nowcast-worker.js?v=133', { type: 'module' });
     worker.onerror = () => { left = null; st.loading = false; prepHide(); $('summary').classList.remove('nc-loading'); status('This browser is too old for the Nowcast. Try updating it.', true); };
     worker.onmessage = ({ data: m }) => {
       if (left && !S.nowcast && m.id === left.id) return unseen(m);
@@ -441,6 +441,7 @@ export function createNowcast(X) {
       else if (m.initiation?.got > 0) sumParts.push(`${m.initiation.got} init sounding${m.initiation.got === 1 ? '' : 's'}`);
       const earlyRow = m.early ? `<dt>New storms</dt><dd>${m.early.cells > 8 ? 'Growing showers found on radar' : 'No growing showers without lightning'} · satellite instability ${m.early.li ? 'used (© EUMETSAT)' : 'not available'}</dd>` : '';
       const secondRow = m.second ? `<dt>${S.region === 'Scotland' && !m.learned ? 'Hour 3' : 'Hours 2 and 3'}</dt><dd>Also from the ${fmt(m.second.run)} run of the Met Office’s weather model, ${Math.round((r.T - m.second.run) / 360) / 10} hours old at the start of this Nowcast. Contains Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO. The chance maps are shared under the same licence.</dd>` : '';
+      const extraRow = m.extra ? '<dt>New storms</dt><dd>Where nothing has developed yet, the chances also use an extra hourly forecast. In the moving radar it starts new storms where the satellite, the radar and the other forecasts support them, and lone storms that nothing supports fade out.</dd>' : '';
       const learnedRow = m.learned ? '<dt>Past storms</dt><dd>The chances were also corrected by what clouds, rain and strikes looked like before lightning on past days in 2025 and 2026. Its rain pictures contain Met Office data, © British Crown copyright, the Met Office, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.en" target="_blank" rel="noopener">CC BY-SA 4.0</a>, adapted by HOCO.</dd>' : '';
       const initRow = m.initiation
         ? (m.initiation.unavailable
@@ -455,12 +456,12 @@ export function createNowcast(X) {
           <dt>Satellite (MTG)</dt><dd>${satTxt} <small>(display overlay)</small></dd>
           <dt>Base forecast</dt><dd>${hcTxt}</dd>
           
-          ${earlyRow}${secondRow}${learnedRow}${initRow}
+          ${earlyRow}${secondRow}${learnedRow}${extraRow}${initRow}
           <dt>Soundings</dt><dd>${sndTxt} · Open-Meteo</dd>
         </dl>
       </details>`;
     }
-    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + '<p><a href="nowcast-guide.html">How the Nowcast works</a></p>' + prov;
+    $('nowInfo').innerHTML = L.map(x => `<p>${x}</p>`).join('') + '<p><a href="nowcast-guide.html">How the Nowcast works</a>' + (location.pathname.includes('/v3-next/') && ['England', 'Scotland'].includes(S.region) ? `<br><a href="nowcast-compare.html?map=${S.region}">Real lightning, Met Office and HOCO side by side</a>` : '') + '</p>' + prov;
   }
 
   // the radar and lightning bar: on archive runs match the exact active frame window (e.g. 14:00–14:15) so radar sits at the end (14:15) and lightning covers that exact span; otherwise the hour before now

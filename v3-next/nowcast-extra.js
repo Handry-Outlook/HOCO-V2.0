@@ -10,7 +10,10 @@ export async function best(file, T, at = AT) {
   const all = await lists[file]?.p; return [n, ...[3, 4, 5, 6].map(a => `${n}-${a}`)].find(x => all?.includes(x)) || null;
 }
 
-export const load = (T, region) => !dir(region) ? Promise.resolve(null) : soon((async () => {
+// The chances: only where trained models have put them right first (England, Scotland). Elsewhere they run too high, and moving them made hour 3 a little worse (31 starts of 22 days in northern France and western Germany, new storms .170 to .154);
+// there it only helps the moving radar (strong rain within 57 km after 3 hours on the same starts .427 to .495).
+const MOVES = ['England', 'Scotland'];
+export const load = (T, region) => !MOVES.includes(region) ? Promise.resolve(null) : soon((async () => {
   const at = dir(region), m = await best('list', T, at), n = m && at + m; if (!n) return null;
   if (!kept.has(n)) kept.set(n, fetch(`${n}.bin`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()).then(b => b.byteLength ? new Int8Array(b) : null).catch(() => { kept.delete(n); return null; }));
   return kept.get(n);
