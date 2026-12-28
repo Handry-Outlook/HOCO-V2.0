@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>New Year's Day low: where will it go? · HOCO</title>
+<title>New Year Watch: the New Year's Day low · HOCO</title>
 <meta name="description" content="Every member of every open ensemble forecast, sorted by where the New Year's Day low crosses the UK. Updated as each run comes in.">
 <link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/new-year.html">
 <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=2">
+<link rel="stylesheet" href="new-year.css?v=3">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
 <script src="analytics.js?v=1" defer></script>
@@ -23,45 +23,58 @@
 <header class="top">
   <div class="in">
     <div class="say">
-      <p class="when">New Year's Day 2027</p>
-      <h1 id="head">Where will the New Year's Day low go?</h1>
+      <p class="when">HOCO special, 1 and 2 January 2027</p>
+      <h1>New Year Watch</h1>
+      <p id="head" class="head">Where will the New Year's Day low go?</p>
       <p id="lead" class="lead">Loading the newest ensemble runs…</p>
-      <ol id="odds" class="odds" aria-label="Chance of each path"></ol>
       <p id="fresh" class="fresh" role="status"></p>
+      <button id="save" class="btn" type="button">Save as a picture</button>
     </div>
     <figure class="all">
-      <canvas id="tracks" role="img" aria-label="Path of the low in every ensemble member"></canvas>
-      <figcaption id="tracksCap">One line for each ensemble member. Choose a path to pick it out.</figcaption>
-      <div class="tip" id="tip" hidden></div>
+      <figcaption><b>Every member's low</b><b>Where they cross</b></figcaption>
+      <div class="hold"><canvas id="tracks" role="img" aria-label="Path of the low in every ensemble member, and the odds by the latitude where it crosses 2 degrees west"></canvas><div class="tip" id="tip" hidden></div></div>
+      <ol id="odds" class="odds" aria-label="Chance of each path"></ol>
     </figure>
   </div>
 </header>
 
 <main id="main" hidden>
   <section aria-labelledby="h-five">
-    <div class="sechead">
-      <h2 id="h-five">Five ways it could go</h2>
-      <button id="save" class="btn" type="button">Save as a picture</button>
+    <h2 id="h-five">What each path would bring</h2>
+    <p class="sub">Choose a path. The maps are averages over the members that take it.</p>
+    <div class="tools">
+      <div class="seg" id="kinds" role="group" aria-label="What the maps show">
+        <button type="button" data-f="gust" aria-pressed="true">Gusts</button>
+        <button type="button" data-f="snow" aria-pressed="false">Snow</button>
+      </div>
+      <div class="seg" id="views" role="group" aria-label="Time covered">
+        <button type="button" data-v="mean" aria-pressed="true">Both days</button>
+        <button type="button" data-v="hour" aria-pressed="false">Hour by hour</button>
+      </div>
     </div>
-    <p class="sub" id="viewSub">The highest gust and all the snow, averaged over the members that take each path. Not every ensemble gives both.</p>
-    <div class="seg" id="views" role="group" aria-label="What the maps show">
-      <button type="button" class="btn" data-v="mean" aria-pressed="true">Average gust and snow</button>
-      <button type="button" class="btn" data-v="hour" aria-pressed="false">Hour by hour</button>
+    <div class="thumbs" id="thumbs" role="group" aria-label="Path"></div>
+    <div class="focus">
+      <figure class="stage">
+        <figcaption><div><b id="mapName"></b><span id="mapWho"></span></div><div class="key" id="key" aria-label="Map key"></div></figcaption>
+        <div class="clock" id="clock" hidden role="group" aria-label="Time shown on the map">
+          <button id="play" type="button" class="btn icon" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button>
+          <input id="time" type="range" min="0" max="16" step="1" value="4" aria-label="Time">
+          <output id="timeOut" for="time"></output>
+          <button id="near" type="button" class="btn" aria-pressed="true">When the low arrives</button>
+        </div>
+        <div class="hold"><canvas id="big" role="img"></canvas><div class="tip" id="tip3" hidden></div></div>
+        <p class="note" id="mapNote"></p>
+      </figure>
+      <aside class="side" id="side" aria-live="polite"></aside>
     </div>
-    <div class="clock" id="clock" hidden role="group" aria-label="Time shown on the maps">
-      <button id="near" type="button" class="btn" aria-pressed="true">As each low nears the UK</button>
-      <button id="play" type="button" class="btn icon" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button>
-      <input id="time" type="range" min="0" max="16" step="1" value="4" aria-label="Time">
-      <output id="timeOut" for="time"></output>
-    </div>
-    <div id="cards" class="cards"></div>
-    <div class="key" id="key" aria-label="Map key"></div>
+    <h3 class="h3">The paths side by side</h3>
+    <div class="scroll"><table id="compare" class="compare"></table></div>
   </section>
 
   <section aria-labelledby="h-where" class="two">
     <div>
       <h2 id="h-where">Chances where you are</h2>
-      <p class="sub">From 00:00 on 1 January to 00:00 on 3 January, over all five paths together.</p>
+      <p class="sub">From 00:00 on 1 January to 00:00 on 3 January, over all the paths together.</p>
       <div class="seg" id="layers" role="group" aria-label="What the map shows"></div>
       <figure class="chance"><canvas id="chance" role="img" aria-label="Map of the chance"></canvas><div class="tip" id="tip2" hidden></div></figure>
       <div class="ramp" id="ramp"></div>
@@ -92,6 +105,6 @@
   </section>
 </main>
 <footer class="site"></footer>
-<script type="module" src="new-year.js?v=2"></script>
+<script type="module" src="new-year.js?v=3"></script>
 </body>
 </html>

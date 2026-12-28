@@ -1,4 +1,4 @@
-// New Year's Day low: draws what scripts/new-year/build.py makes. The newest files are on the branch new-year-data;
+// New Year Watch: draws what scripts/new-year/build.py makes. The newest files are on the branch new-year-data;
 // the copies in data/new-year/ are only used when that branch cannot be read.
 import { contours } from './vendor-d3-contour.js';
 
@@ -6,25 +6,25 @@ const LIVE = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-yea
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const PATHS = {
-  channel: { n: 1, name: 'Along the Channel', col: '#12a5b8', head: 'along the Channel' },
-  south: { n: 2, name: 'Southern England and Wales', col: '#2459c9', head: 'across southern England and Wales' },
-  north: { n: 3, name: 'Northern England', col: '#e58a1f', head: 'across northern England' },
-  scotland: { n: 4, name: 'Scotland or further north', col: '#a23fb8', head: 'over Scotland or further north' },
-  none: { n: 5, name: 'No clear low', col: '#7d8a99', head: 'nowhere clear' },
+  channel: { name: 'Along the Channel', col: '#e0a100', on: '#16233a', head: 'along the Channel', mid: 49.3 },
+  south: { name: 'Southern England and Wales', col: '#c8443c', on: '#fff', head: 'across southern England and Wales', mid: 51.9 },
+  north: { name: 'Northern England', col: '#2f6db3', on: '#fff', head: 'across northern England', mid: 54.6 },
+  scotland: { name: 'Scotland or further north', col: '#1f9d8a', on: '#fff', head: 'over Scotland or further north', mid: 58 },
+  none: { name: 'No clear low', col: '#7d8a99', on: '#fff', head: 'nowhere clear' },
 };
 const IDS = Object.keys(PATHS);
-const GUST = [[30, '#fdeccb'], [40, '#f9cf94'], [50, '#f0a55f'], [60, '#dd7440'], [70, '#b8442c'], [80, '#7d1f24']];
-const FALL = [[1, '#dbe8f9'], [2, '#b0cdf1'], [5, '#74a3e2'], [10, '#3b6fc6'], [20, '#1b3b86']];
+const GUST = [[30, '#f1dff2'], [40, '#dcb2e0'], [50, '#bd7cc9'], [60, '#9547aa'], [70, '#672381'], [80, '#3b0d4f']];
+const FALL = [[1, '#d3eff6'], [2, '#9bd9ea'], [5, '#4fb8d5'], [10, '#178bb0'], [20, '#0a5270']];
 const MEANS = {      // by: see SCALE in build.py
   gust: { name: 'Highest gust', hour: 'Gusts', k: 'gust', unit: 'mph', by: 2, cols: GUST },
   snow: { name: 'Snowfall', hour: 'Snow so far', k: 'fall', unit: 'cm', by: 5, cols: FALL },
 };
-const SPOTS = [['Plymouth', -4.1, 50.45], ['London', -.1, 51.5], ['Birmingham', -1.9, 52.5], ['Leeds', -1.5, 53.8], ['Belfast', -6, 54.6], ['Glasgow', -4.2, 55.85], ['Inverness', -4.2, 57.45]];
+const SPOTS = [['Plymouth', -4.1, 50.45], ['London', -.1, 51.5], ['Cardiff', -3.2, 51.55], ['Norwich', 1.2, 52.65], ['Birmingham', -1.9, 52.5], ['Leeds', -1.5, 53.8], ['Newcastle', -1.7, 55], ['Dublin', -6.4, 53.35], ['Cork', -8.5, 51.95], ['Belfast', -6, 54.6], ['Glasgow', -4.2, 55.85], ['Aberdeen', -2.3, 57.2], ['Inverness', -4.2, 57.45]];
 const CHANCE = [[5, '#d9e7f8'], [20, '#b3cff0'], [40, '#7fade4'], [60, '#4682d0'], [80, '#1f56a6']];
 const LAYERS = { gust50: ['Gusts 50+ mph', 'gusts of 50 mph or more'], gust60: ['60+ mph', 'gusts of 60 mph or more'], gust70: ['70+ mph', 'gusts of 70 mph or more'], snow2: ['Snow 2+ cm', '2 cm or more of snow falling'], snow5: ['5+ cm', '5 cm or more of snow falling'], rain20: ['Rain 20+ mm', '20 mm or more of rain'] };
 const INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
 
-let D, coast, scenes = null, frame = null, picked = null, layer = 'gust50', timer = 0, mode = 'mean';
+let D, coast, scenes = null, frame = null, picked = null, sel = null, what = 'gust', layer = 'gust50', timer = 0, mode = 'mean';
 const css = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- time ----------
@@ -86,7 +86,7 @@ function part(sc, k, f) {
   const [, , , nx, ny, nt] = D.grid.scene, [, , , ux, uy] = D.grid.uk, n = nx * ny, u = ux * uy, at = sc.hour.at + (k === 'msl' ? f * n : nt * n + (k === 'fall' ? nt * u : 0) + f * u);
   return scenes.subarray(at, at + (k === 'msl' ? n : u));
 }
-function weather(c, v, sc, f, what, s = 1) {
+function weather(c, v, sc, f, what, s = 1, names = true) {
   const [lon0, lat0, st, nx, ny] = D.grid.scene, M = MEANS[what];
   c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h); c.clip();
   shade(c, v, part(sc, M.k, f), M, s);
@@ -108,11 +108,12 @@ function weather(c, v, sc, f, what, s = 1) {
   }
   c.stroke();
   const t = sc.hour.low, low = t.find(a => a[0] === D.frames[f]), L = low && [v.x(low[1]), v.y(low[2])];
-  for (const [x, y, n] of put) if (!L || Math.hypot(x - L[0] - 12 * s, y - L[1]) > 34 * s) halo(c, String(n), x, y, '#27364d', '#fff', 3.5 * s);
+  if (names) for (const [x, y, n] of put) if (!L || Math.hypot(x - L[0] - 12 * s, y - L[1]) > 34 * s) halo(c, String(n), x, y, '#27364d', '#fff', 3.5 * s);
   if (t.length > 1) { c.lineWidth = 3 * s; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = 'rgba(22,35,58,.38)'; curve(c, t.map(a => [v.x(a[1]), v.y(a[2])])); c.stroke(); }
   if (L) {
-    c.font = `900 ${23 * s}px ${FONT}`; halo(c, 'L', L[0], L[1], '#c8202c', '#fff', 5 * s);
-    c.font = `700 ${12 * s}px ${FONT}`; const right = L[0] < v.w - 50 * s; c.textAlign = right ? 'left' : 'right'; halo(c, String(Math.round(low[3])), L[0] + (right ? 10 : -10) * s, L[1] + 12 * s, '#c8202c', '#fff', 4 * s);
+    c.beginPath(); c.arc(L[0], L[1], 11 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = '#fff'; c.stroke();
+    c.font = `800 ${13 * s}px ${FONT}`; c.textAlign = 'center'; c.fillStyle = '#fff'; c.fillText('L', L[0], L[1] + .5 * s);
+    const right = L[0] < v.w - 50 * s; c.textAlign = right ? 'left' : 'right'; halo(c, String(Math.round(low[3])), L[0] + (right ? 15 : -15) * s, L[1], INK, '#fff', 4 * s);
   }
   c.restore();
 }
@@ -125,32 +126,29 @@ function shade(c, v, z, M, s) {
   land(c, v); c.lineWidth = .8 * s; c.strokeStyle = '#7c8798'; c.stroke();
 }
 /** The average over all members of one scenario: the highest gust, or all the snow that falls. */
-function average(c, v, sc, f, s = 1) {
+function average(c, v, sc, f, s = 1, names = true) {
   const M = MEANS[f], z = grids[sc.id + f] ??= bytes(sc.mean[f].grid);
   c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h); c.clip(); shade(c, v, z, M, s);
-  c.font = `800 ${12.5 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const [, lon, lat] of SPOTS) halo(c, String(Math.round(value(z, lon, lat) / M.by)), v.x(lon), v.y(lat), INK, '#fff', 3.5 * s);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  if (names) for (const [n, lon, lat] of SPOTS) { const x = v.x(lon), y = v.y(lat); c.font = `800 ${15 * s}px ${FONT}`; halo(c, String(Math.round(value(z, lon, lat) / M.by)), x, y, INK, '#fff', 4 * s); c.font = `600 ${10.5 * s}px ${FONT}`; halo(c, n, x, y + 13 * s, INK, '#fff', 3 * s); }
   c.restore();
 }
 function value(z, lon, lat) { const [lon0, lat0, st, nx, ny] = D.grid.uk, i = Math.round((lon - lon0) / st), j = Math.round((lat0 - lat) / st); return i < 0 || j < 0 || i >= nx || j >= ny ? null : z[j * nx + i]; }
-const UK = [-10.7, 49.8, 1.9, 59.3], WIDE = [-14, 48.3, 4.5, 60.2], count = (sc, f) => mode === 'mean' ? sc.mean[f]?.n || 0 : sc.hour[MEANS[f].k];
 function curve(c, q) { c.beginPath(); c.moveTo(...q[0]); for (let i = 1; i < q.length - 1; i++) c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); c.lineTo(...q.at(-1)); }
 
 
 // ---------- the top of the page ----------
 function headline() {
   const s = IDS.map(i => [i, D.chance[i]]).sort((a, b) => b[1] - a[1]), n = D.models.reduce((a, m) => a + (m.n || 0), 0), k = D.models.filter(m => m.run).length;
-  const over = Date.now() > +at(D.last), [a, b] = s;
-  $('head').textContent = over ? 'New Year\'s Day low: how the ensembles saw it' : a[1] >= 50 ? `New Year's Day low: most likely ${PATHS[a[0]].head}` : 'New Year\'s Day low: still more than one way to go';
-  $('lead').textContent = a[1] >= 50 ? `${a[1]}% of the odds are on this path. Next is “${PATHS[b[0]].name}” at ${b[1]}%. From ${n} forecasts by ${k} ensembles.`
-    : `No path has better than even odds. “${PATHS[a[0]].name}” leads with ${a[1]}%, then “${PATHS[b[0]].name}” with ${b[1]}%. From ${n} forecasts by ${k} ensembles.`;
+  const over = Date.now() > +at(D.last), [a, b] = s; sel ??= a[0];
+  $('head').textContent = over ? 'How the ensembles saw the New Year\'s Day low' : a[1] >= 50 ? `The New Year's Day low is most likely ${PATHS[a[0]].head}` : 'The path of the New Year\'s Day low is still open';
+  $('lead').textContent = `“${PATHS[a[0]].name}” leads with ${a[1]}%, then “${PATHS[b[0]].name}” with ${b[1]}%. ${a[1] >= 50 ? '' : 'No path has better than even odds. '}Built from ${n} forecasts by ${k} ensembles.`;
   $('odds').replaceChildren(...IDS.map(i => {
-    const btn = el('button', { type: 'button', onclick: () => { picked = picked === i ? null : i; odds(); tracks(); } }), bar = el('i');
-    bar.style.background = PATHS[i].col; bar.style.width = D.chance[i] * 100 / Math.max(...Object.values(D.chance)) + '%'; btn.dataset.id = i;
-    btn.append(el('b', { textContent: D.chance[i] + '%' }), el('span', { textContent: PATHS[i].name }), bar); return el('li', {}, btn);
-  })); odds(); fresh();
+    const btn = el('button', { type: 'button', onclick: () => { picked = picked === i ? null : i; if (picked) sel = i; marks(); tracks(); detail(); draw(); } }), dot = el('i'); dot.style.background = PATHS[i].col; btn.dataset.id = i;
+    btn.append(dot, el('b', { textContent: D.chance[i] + '%' }), PATHS[i].name); return el('li', {}, btn);
+  })); marks(); fresh();
 }
-const odds = () => $('odds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === picked));
+const marks = () => { $('odds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === picked)); $('thumbs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === sel)); };
 function due(m) {      // when the next run should be on the page
   if (!m.run) return null;
   return new Date(Math.ceil((Date.parse(m.next) + 9e5) / 18e5) * 18e5);
@@ -160,85 +158,95 @@ function fresh() {
   const end = +at(D.last), n = next.find(x => +x[1] > now) || next[0];
   $('fresh').textContent = `Updated ${clock(made)}, ${day(made)}. ` + (now > end ? 'The low has passed, so this page no longer updates.' : n ? (+n[1] > now ? `Next expected: ${n[0].name}, about ${clock(n[1])}.` : `A new ${n[0].name} run is due any time now.`) : '');
 }
-let tv, segs = [];
-function tracks() {
-  const [c, w, h] = sheet($('tracks')); tv = view(w, h, [-33, 46.2, 14, 63.5]);
-  c.fillStyle = '#0b1526'; c.fillRect(0, 0, w, h);
-  land(c, tv); c.fillStyle = '#22324d'; c.fill('evenodd'); c.lineWidth = .7; c.strokeStyle = '#48597a'; c.stroke();
-  c.setLineDash([5, 5]); c.lineWidth = 1; c.strokeStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.moveTo(tv.x(-2), 0); c.lineTo(tv.x(-2), h); c.stroke(); c.setLineDash([]);
-  c.font = `600 12px ${FONT}`; c.fillStyle = 'rgba(255,255,255,.75)'; c.textAlign = 'left'; c.fillText('2°W', tv.x(-2) + 6, 18);
-  segs = []; c.lineJoin = c.lineCap = 'round';
-  const order = D.tracks.filter(t => t.t.length > 7).sort((a, b) => (a.s === picked) - (b.s === picked));
-  for (const t of order) {
-    const q = []; for (let i = 0; i < t.t.length; i += 4) q.push([tv.x(t.t[i + 1]), tv.y(t.t[i + 2])]);
-    c.globalAlpha = picked ? (t.s === picked ? .95 : .08) : .55; c.lineWidth = picked === t.s ? 1.7 : 1.3; c.strokeStyle = bright(t.s); curve(c, q); c.stroke(); segs.push([t, q]);
-  }
-  c.globalAlpha = 1;
+/** Where a member's low crosses 2 degrees W, or its last place if it never gets there. */
+function crossing(t) {
+  for (let i = t.length - 4; i >= 4; i -= 4) { const a = t[i - 3], b = t[i + 1]; if (a <= -2 && b > -2) return t[i - 2] + (t[i + 2] - t[i - 2]) * (-2 - a) / (b - a); }
+  return t.at(-2);
 }
-const bright = (s) => ({ channel: '#35c9dc', south: '#6b9bff', north: '#ffad4a', scotland: '#d983ee', none: '#a9b5c4' })[s];
+/** Every member's track, and beside it, on the same latitudes, how much of the odds crosses at each half degree. */
+function paint(c, w, h, s) {
+  const mw = Math.round(w * .7), v = view(mw, h, [2.8 - (my(61.6) - my(47.6)) * mw / h, 47.6, 2.8, 61.6]), segs = [], size = Object.fromEntries(D.models.map(m => [m.id, m.n])), k = D.models.filter(m => m.run).length;
+  c.save(); c.beginPath(); c.rect(0, 0, mw, h); c.clip();
+  c.fillStyle = '#e6eef6'; c.fillRect(0, 0, mw, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
+  c.lineJoin = c.lineCap = 'round';
+  for (const t of D.tracks.filter(t => t.t.length > 7).sort((a, b) => (a.s === picked) - (b.s === picked))) {
+    const q = []; for (let i = 0; i < t.t.length; i += 4) q.push([v.x(t.t[i + 1]), v.y(t.t[i + 2])]);
+    c.globalAlpha = picked ? (t.s === picked ? .9 : .07) : .5; c.lineWidth = (picked === t.s ? 1.7 : 1.25) * s; c.strokeStyle = PATHS[t.s].col; curve(c, q); c.stroke(); segs.push([t, q]);
+  }
+  c.globalAlpha = 1; c.setLineDash([5 * s, 5 * s]); c.lineWidth = 1.2 * s; c.strokeStyle = INK; c.beginPath(); c.moveTo(v.x(-2), 0); c.lineTo(v.x(-2), h); c.stroke(); c.setLineDash([]);
+  c.font = `700 ${11.5 * s}px ${FONT}`; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; halo(c, '2°W', v.x(-2) - 6 * s, 18 * s, INK, '#fff', 3 * s); c.restore();
+  // the odds by latitude
+  const bins = {}; let top = 0;
+  for (const t of D.tracks) if (t.s !== 'none' && t.t.length > 3) { const b = Math.floor(crossing(t.t) * 2) / 2, o = bins[b] ??= {}; o[t.s] = (o[t.s] || 0) + 100 / k / size[t.o]; }
+  for (const o of Object.values(bins)) top = Math.max(top, Object.values(o).reduce((a, b) => a + b, 0));
+  c.save(); c.beginPath(); c.rect(mw, 0, w - mw, h); c.clip(); c.fillStyle = '#fff'; c.fillRect(mw, 0, w - mw, h);
+  const x0 = mw + 10 * s, long = w - x0 - 62 * s;
+  c.strokeStyle = '#d3dde8'; c.lineWidth = s; for (const e of [50.6, 53.2, 56]) { c.beginPath(); c.moveTo(mw, v.y(e)); c.lineTo(w, v.y(e)); c.stroke(); }
+  for (const [b, o] of Object.entries(bins)) { let x = x0; for (const i of IDS) if (o[i]) { const l = long * o[i] / top; c.globalAlpha = picked && picked !== i ? .2 : 1; c.fillStyle = PATHS[i].col; c.fillRect(x, v.y(+b + .5) + s, l, v.y(+b) - v.y(+b + .5) - 2 * s); x += l; } }
+  c.globalAlpha = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (const i of IDS) if (PATHS[i].mid) { c.font = `800 ${21 * s}px ${FONT}`; halo(c, D.chance[i] + '%', w - 10 * s, Math.min(h - 16 * s, v.y(PATHS[i].mid)), INK, '#fff', 4 * s); }
+  c.restore(); return segs;
+}
+let segs = [];
+function tracks() { const [c, w, h] = sheet($('tracks')); segs = paint(c, w, h, w < 480 ? .8 : 1); }
 $('tracks').addEventListener('pointermove', (e) => {
   const r = $('tracks').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 14;
-  for (const [t, q] of segs) if (!picked || t.s === picked) q.forEach((p, i) => { if (!i) return; const o = q[i - 1], l = (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 || 1, k = Math.max(0, Math.min(1, ((x - o[0]) * (p[0] - o[0]) + (y - o[1]) * (p[1] - o[1])) / l)), z = Math.hypot(x - o[0] - k * (p[0] - o[0]), y - o[1] - k * (p[1] - o[1])); if (z < d) { d = z; best = [t, k > .5 ? i : i - 1]; } });
+  if (x < r.width * .7) for (const [t, q] of segs) if (!picked || t.s === picked) q.forEach((p, i) => { if (!i) return; const o = q[i - 1], l = (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 || 1, k = Math.max(0, Math.min(1, ((x - o[0]) * (p[0] - o[0]) + (y - o[1]) * (p[1] - o[1])) / l)), z = Math.hypot(x - o[0] - k * (p[0] - o[0]), y - o[1] - k * (p[1] - o[1])); if (z < d) { d = z; best = [t, k > .5 ? i : i - 1]; } });
   if (!best) return void ($('tip').hidden = true);
   const [t, i] = best; tip($('tip'), x, y, r, el('b', { textContent: member(t.o, t.m) }), `${PATHS[t.s].name}. ${t.t[i * 4 + 3]} hPa at ${stamp(t.t[i * 4])}`);
 });
 $('tracks').addEventListener('pointerleave', () => { $('tip').hidden = true; });
 function tip(t, x, y, r, ...kids) { t.replaceChildren(...kids); t.hidden = false; t.style.left = Math.max(4, Math.min(r.width - t.offsetWidth - 4, x + 14)) + 'px'; t.style.top = (y > r.height / 2 ? y - t.offsetHeight - 12 : y + 16) + 'px'; }
 
-// ---------- the five maps ----------
+// ---------- what each path would bring ----------
 const range = (q, unit) => q[0] === q[2] ? `${q[1]} ${unit}` : `${q[0]} to ${q[2]} ${unit}`;
+const NAMES = ['Crosses the UK', 'Lowest pressure', 'Strongest gusts', 'Most snow', 'Most rain'];
+/** One answer for each of NAMES; null when there is none. */
 function facts(sc) {
-  const out = [], names = D.regions.map(r => r.name), top = (f) => { let b = -1; sc[f]?.forEach((q, i) => { if (q && (b < 0 || q[1] > sc[f][b][1])) b = i; }); return b; };
-  if (sc.cross) out.push(['Crosses the UK', between(sc.cross.hours)]);
-  if (sc.p) out.push(['Lowest pressure', range(sc.p, 'hPa')]);
-  const g = top('gust'); if (g >= 0) out.push(['Strongest gusts', `${names[g]}, ${range(sc.gust[g], 'mph')}`]);
-  const s = top('snow'); if (s >= 0) out.push(['Most snow', sc.snow[s][1] >= 1 ? `${names[s]}, ${range(sc.snow[s], 'cm')}` : 'Little or none']);
-  const w = top('rain'); if (w >= 0 && sc.rain[w][1] >= 5) out.push(['Most rain', `${names[w]}, ${range(sc.rain[w], 'mm')}`]);
-  return out;
+  const names = D.regions.map(r => r.name), top = (f) => { let b = -1; sc[f]?.forEach((q, i) => { if (q && (b < 0 || q[1] > sc[f][b][1])) b = i; }); return b; }, g = top('gust'), s = top('snow'), w = top('rain');
+  return [sc.cross ? between(sc.cross.hours) : null, sc.p ? range(sc.p, 'hPa') : null, g < 0 ? null : `${range(sc.gust[g], 'mph')}, ${names[g]}`,
+    s < 0 ? null : sc.snow[s][1] >= 1 ? `${range(sc.snow[s], 'cm')}, ${names[s]}` : 'Little or none', w < 0 ? null : `${range(sc.rain[w], 'mm')}, ${names[w]}`];
 }
 const frameOf = (sc) => { const h = sc.cross ? sc.cross.hours[1] : 48; return frame ?? D.frames.reduce((b, x, i) => Math.abs(x - h) < Math.abs(D.frames[b] - h) ? i : b, 0); };
 const hourOf = (sc) => D.frames[frameOf(sc)];
-function cards() {
-  $('cards').replaceChildren(...D.scenarios.map(sc => {
-    const P = PATHS[sc.id], n = el('span', { className: 'n', textContent: P.n }); n.style.background = P.col;
-    const card = el('article', { className: 'card' }, el('header', {}, n, el('h3', { textContent: P.name }), el('span', { className: 'pc', textContent: D.chance[sc.id] + '%' }), el('span', { className: 'who' })));
-    card.dataset.id = sc.id;
-    card.append(sc.members ? pair(sc) : el('div', { className: 'empty', textContent: 'No member goes this way in the newest runs.' }));
-    const dl = el('dl'); for (const [a, b] of sc.members ? facts(sc) : []) dl.append(el('dt', { textContent: a }), el('dd', { textContent: b })); if (dl.children.length) card.append(dl);
-    return card;
+const UK = [-10.7, 49.8, 1.9, 59.3], WIDE = [-14, 48.3, 4.5, 60.2], count = (sc, f) => mode === 'mean' ? sc.mean[f]?.n || 0 : scenes ? sc.hour[MEANS[f].k] : 0;
+const current = () => D.scenarios.find(x => x.id === sel), title = (f) => mode === 'mean' ? MEANS[f].name : MEANS[f].hour;
+const plot = (c, w, h, sc, f, s, names) => mode === 'mean' ? average(c, view(w, h, UK, true), sc, f, s, names) : weather(c, view(w, h, WIDE, true), sc, frameOf(sc), f, s, names);
+/** The row of small maps that chooses the path, and the table that puts them side by side. */
+function thumbs() {
+  $('thumbs').replaceChildren(...D.scenarios.map(sc => {
+    const b = el('button', { type: 'button', onclick: () => { sel = sc.id; if (picked) { picked = sel; tracks(); } marks(); detail(); draw(); } }), P = PATHS[sc.id]; b.dataset.id = sc.id; b.style.setProperty('--c', P.col);
+    b.append(el('b', { textContent: D.chance[sc.id] + '%' }), el('span', { textContent: P.name }), el('canvas', { ariaHidden: 'true' })); return b;
   }));
-  const sw = (a) => { const f = document.createDocumentFragment(); a.forEach(([v, col], i) => { const x = el('i'); x.style.background = col; f.append(x, i === a.length - 1 ? `${v}+` : `${v}`); }); return f; };
-  const mean = mode === 'mean';
-  $('key').replaceChildren(el('span', {}, el('b', { textContent: mean ? 'Average highest gust, mph' : 'Average gust in the 3 hours before, mph' }), sw(GUST)), el('span', {}, el('b', { textContent: mean ? 'Average snowfall, cm' : 'Average snow so far, cm' }), sw(FALL)),
-    el('span', { textContent: mean ? 'From 00:00 on 1 January to 00:00 on 3 January. Numbers are the values at seven cities.' : 'Snow counts from 00:00 on 1 January. Black lines are average pressure, every 4 hPa. L is the average place of the low, with its average central pressure in hPa, and the grey line is its path. The members differ in where and when the low passes, so the averaged pressure lines are weaker than in any one member.' }));
+  const th = (t, s) => { const x = el('th', { textContent: t }); x.scope = s; return x; };
+  $('compare').replaceChildren(el('thead', {}, el('tr', {}, th('Path', 'col'), th('Chance', 'col'), ...NAMES.map(n => th(n, 'col')))),
+    el('tbody', {}, ...D.scenarios.map(sc => { const h = th('', 'row'), i = el('i'); i.style.background = PATHS[sc.id].col; h.append(i, PATHS[sc.id].name); return el('tr', {}, h, el('td', { textContent: D.chance[sc.id] + '%', className: 'hot' }), ...(sc.members ? facts(sc) : NAMES.map(() => null)).map(t => el('td', { textContent: t ?? '–' }))); })));
+  marks(); detail();
 }
-function pair(sc) {
-  const mean = mode === 'mean';
-  return el('div', { className: 'pair' }, ...Object.entries(MEANS).map(([f, M]) => {
-    const n = count(sc, f), name = mean ? M.name : M.hour, read = (lon, lat) => { const z = value(mean ? grids[sc.id + f] ??= bytes(sc.mean[f].grid) : part(sc, M.k, frameOf(sc)), lon, lat); return z === null ? null : Math.round(z / M.by); };
-    const fig = el('figure', {}, el('figcaption', {}, el('b', { textContent: `${name}, ${M.unit}` }), n ? `Average of ${n} member${n > 1 ? 's' : ''}` : 'Not given by these members'));
-    if (!n || !(mean || scenes)) return fig;
-    const cv = el('canvas', { role: 'img', ariaLabel: `${PATHS[sc.id].name}: average ${name.toLowerCase()}` + (mean ? '. ' + SPOTS.map(([p, a, b]) => `${p} ${read(a, b)} ${M.unit}`).join(', ') : ', with pressure') }), t = el('div', { className: 'tip', hidden: true });
-    cv.dataset.f = f; fig.append(cv, t);
-    cv.onpointermove = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = view(r.width, r.height, mean ? UK : WIDE, true), z = read(v.lon(x), v.lat(y)); if (z === null) return void (t.hidden = true); tip(t, x, y + cv.offsetTop, r, el('b', { textContent: `${z} ${M.unit}` }), `average ${name.toLowerCase()}`); };
-    cv.onpointerleave = () => { t.hidden = true; };
-    return fig;
-  }));
+function detail() {
+  const sc = current(), P = PATHS[sel], M = MEANS[what], n = count(sc, what), mean = mode === 'mean', dl = el('dl'); $('side').style.setProperty('--c', P.col);
+  (sc.members ? facts(sc) : []).forEach((t, i) => t && dl.append(el('dt', { textContent: NAMES[i] }), el('dd', { textContent: t })));
+  $('side').replaceChildren(el('h3', { textContent: P.name }), el('p', { className: 'big', textContent: D.chance[sel] + '%' }), el('p', { className: 'who', textContent: `${sc.members} of ${D.tracks.length} members take this path` }), dl);
+  $('mapName').textContent = `Average ${title(what).toLowerCase()}, ${M.unit}`; $('big').ariaLabel = `${P.name}: average ${title(what).toLowerCase()}`;
+  $('mapWho').textContent = n ? `From the ${n} members that give it` : sc.members ? 'Not given by the members on this path' : 'No member goes this way in the newest runs';
+  $('key').replaceChildren(...M.cols.map(([v, col], i) => { const x = el('i'); x.style.background = col; return el('span', {}, x, i === M.cols.length - 1 ? `${v}+` : `${v}`); }));
+  $('mapNote').textContent = mean ? 'From 00:00 on 1 January to 00:00 on 3 January.' : (what === 'gust' ? 'Gusts in the 3 hours before. ' : 'Snow since 00:00 on 1 January. ') + 'Black lines: average pressure, every 4 hPa. L: average place of the low, with its average central pressure in hPa. The members differ in where and when the low passes, so the averaged lines are weaker than in any one member.';
 }
-/** One of the two maps of a card, on the page or on the picture. */
-const plot = (c, w, h, sc, f, s) => mode === 'mean' ? average(c, view(w, h, UK, true), sc, f, s) : weather(c, view(w, h, WIDE, true), sc, frameOf(sc), f, s);
-const who = (sc) => `${sc.members} of ${D.tracks.length} members` + (mode === 'mean' || !sc.members ? '' : `, ${brief(hourOf(sc))}`);
-function show(m) { stop(); mode = m; for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === m); $('clock').hidden = m === 'mean'; $('viewSub').textContent = m === 'mean' ? 'The highest gust and all the snow, averaged over the members that take each path. Not every ensemble gives both.' : 'Pressure, gusts and snow so far every three hours, averaged over the members that take each path. Not every ensemble gives gusts and snow.'; cards(); draw(); }
-for (const b of $('views').children) b.onclick = () => D && show(b.dataset.v);
+function show(m, f) { if (m !== mode) stop(); mode = m; what = f; for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === m); for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.f === f); $('clock').hidden = m === 'mean'; detail(); draw(); }
+for (const b of $('views').children) b.onclick = () => D && show(b.dataset.v, what);
+for (const b of $('kinds').children) b.onclick = () => D && show(mode, b.dataset.f);
 function draw() {
   $('near').setAttribute('aria-pressed', frame === null);
-  $('timeOut').textContent = frame === null ? 'Times differ' : stamp(D.frames[frame]); $('time').setAttribute('aria-valuetext', $('timeOut').textContent);
-  if (frame !== null) $('time').value = frame;
-  for (const sc of D.scenarios) {
-    const card = $('cards').querySelector(`[data-id=${sc.id}]`); card.querySelector('.who').textContent = who(sc);
-    for (const cv of card.querySelectorAll('canvas')) { const [c, w, h] = sheet(cv); plot(c, w, h, sc, cv.dataset.f, 1); }
-  }
+  $('timeOut').textContent = stamp(hourOf(current())); $('time').setAttribute('aria-valuetext', $('timeOut').textContent); $('time').value = frameOf(current());
+  for (const cv of $('thumbs').querySelectorAll('canvas')) { const sc = D.scenarios.find(x => x.id === cv.parentNode.dataset.id), [c, w, h] = sheet(cv); if (count(sc, what)) plot(c, w, h, sc, what, .75, false); }
+  const [c, w, h] = sheet($('big')); if (count(current(), what)) plot(c, w, h, current(), what, w < 480 ? .85 : 1.25, true);
 }
+$('big').addEventListener('pointermove', (e) => {
+  const sc = D && current(), M = MEANS[what]; if (!sc || !count(sc, what)) return;
+  const r = $('big').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = view(r.width, r.height, mode === 'mean' ? UK : WIDE, true), z = value(mode === 'mean' ? grids[sel + what] : part(sc, M.k, frameOf(sc)), v.lon(x), v.lat(y));
+  if (z === null) return void ($('tip3').hidden = true); tip($('tip3'), x, y, r, el('b', { textContent: `${Math.round(z / M.by)} ${M.unit}` }), `average ${title(what).toLowerCase()}`);
+});
+$('big').addEventListener('pointerleave', () => { $('tip3').hidden = true; });
 const stop = () => { clearInterval(timer); timer = 0; $('play').ariaLabel = 'Play'; $('play').querySelector('path').setAttribute('d', 'M2 1l11 6-11 6z'); };
 $('near').onclick = () => { stop(); frame = null; draw(); };
 $('time').oninput = (e) => { stop(); frame = +e.target.value; draw(); };
@@ -278,7 +286,7 @@ function regions() {
 }
 
 // ---------- ensembles and trend ----------
-const parts = (share) => IDS.filter(i => Math.round(share[i]) > 0).map(i => { const x = el('span', { title: `${PATHS[i].name}: ${Math.round(share[i])}%` }); x.style.background = PATHS[i].col; x.style.flex = `${share[i]} 1 0`; x.dataset.v = share[i]; return x; });
+const parts = (share) => IDS.filter(i => Math.round(share[i]) > 0).map(i => { const x = el('span', { title: `${PATHS[i].name}: ${Math.round(share[i])}%` }); x.style.background = PATHS[i].col; x.style.color = PATHS[i].on; x.style.flex = `${share[i]} 1 0`; x.dataset.v = share[i]; return x; });
 const names = () => el('div', { className: 'legend' }, ...IDS.map(i => { const x = el('i'); x.style.background = PATHS[i].col; return el('span', {}, x, PATHS[i].name); }));
 function models() {
   const row = (cls, b, s, share, note) => { const st = el('div', { className: 'stack' }, ...parts(share)); st.childNodes.forEach(x => { if (+x.dataset.v >= 7) x.textContent = Math.round(x.dataset.v) + '%'; }); st.role = 'img'; st.ariaLabel = IDS.map(i => `${PATHS[i].name} ${Math.round(share[i])}%`).join(', '); return el('div', { className: 'model ' + cls }, el('div', {}, el('b', { textContent: b }), el('small', { textContent: s })), st, el('small', { textContent: note })); };
@@ -295,34 +303,28 @@ function trend() {
 
 // ---------- the picture ----------
 $('save').onclick = async () => {
-  const mean = mode === 'mean'; if (!D || !(mean || scenes)) return; await document.fonts.ready;
-  const W = 2000, H = 2000, cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), M = 50, F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
-  const box = (x, y, w, h, r, col) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = col; c.fill(); };
+  if (!D) return; await document.fonts.ready;
+  const W = 1600, H = 2000, cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), M = 44, F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
-  const fit = (t, w) => { let s = t; while (c.measureText(s).width > w && s.length > 4) s = s.slice(0, -2).trimEnd() + '…'; return s; };
-  c.fillStyle = '#f4f7fa'; c.fillRect(0, 0, W, H); c.fillStyle = '#111d33'; c.fillRect(0, 0, W, 258);
-  F(800, 62); text('New Year\'s Day low: where will it go?', M, 92, '#fff');
-  const on = D.models.filter(m => m.run); F(500, 27); text(`${on.reduce((a, m) => a + m.n, 0)} forecasts from ${on.length} ensembles. Updated ${clock(new Date(D.made))}, ${day(new Date(D.made))}`, M, 136, '#c3cfe0');
-  F(800, 40); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 24); text('Handry Outlook', W - M, 122, '#c3cfe0', 'right');
-  let x = M; const live = IDS.filter(i => D.chance[i] > 0), wide = W - 2 * M - 4 * (live.length - 1);
-  for (const i of live) { const w = wide * D.chance[i] / 100; box(x, 168, w, 60, 6, PATHS[i].col); F(800, 29); const t = `${PATHS[i].n}: ${D.chance[i]}%`; if (c.measureText(t).width < w - 10) text(t, x + w / 2, 208, '#fff', 'center'); x += w + 4; }
+  const on = D.models.filter(m => m.run);
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = '#2c6092'; c.fillRect(0, 0, W, 196);
+  F(900, 78); text('New Year Watch', M, 100, '#fff'); F(500, 29); text('Where the New Year\'s Day low could go, and what it could bring', M, 152, '#dbe8f5');
+  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(D.made))}, ${day(new Date(D.made))}`, W - M, 152, '#dbe8f5', 'right');
+  c.save(); c.translate(0, 196); const was = picked; picked = null; paint(c, W, 640, 1.75); picked = was; c.restore();
+  F(700, 23); c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#fff'; c.textAlign = 'left'; c.strokeText(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810); text(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810, INK);
+  const gap = 18, cw = (W - 2 * M - 4 * gap) / 5, row = (f, y) => {
+    const Q = MEANS[f]; F(800, 26); text(`Average ${Q.name.toLowerCase()}, ${Q.unit}`, M, y, INK); let x = W - M;
+    for (const [v, col] of Q.cols.slice().reverse()) { F(600, 22); const t = v === Q.cols.at(-1)[0] ? v + '+' : String(v); text(t, x, y, INK, 'right'); x -= c.measureText(t).width + 8; c.fillStyle = col; c.fillRect(x - 36, y - 18, 36, 20); x -= 54; }
+    D.scenarios.forEach((sc, k) => { const x = M + k * (cw + gap); c.save(); c.translate(x, y + 16); if (sc.mean[f]) average(c, view(cw, 390, UK, true), sc, f, 1.2, false); else { F(500, 21); text('Not given', 10, 40, '#5a6b82'); } c.restore(); });
+  };
   D.scenarios.forEach((sc, k) => {
-    const top = k < 3, w = top ? 620 : 940, x = M + (top ? k : k - 3) * (w + 20), y = top ? 282 : 1096, h = 794, P = PATHS[sc.id], mh = 508;
-    box(x, y, w, h, 16, '#fff'); c.beginPath(); c.arc(x + 42, y + 45, 23, 0, 7); c.fillStyle = P.col; c.fill(); F(800, 26); text(P.n, x + 42, y + 54, '#fff', 'center');
-    F(800, 46); const pc = D.chance[sc.id] + '%', pw = c.measureText(pc).width; text(pc, x + w - 24, y + 62, INK, 'right');
-    let fs = 32; do { F(800, fs); fs -= 1; } while (c.measureText(P.name).width > w - 125 - pw); text(P.name, x + 78, y + 45, INK);
-    F(500, 21); text(fit(who(sc), w - 120 - pw), x + 78, y + 75, '#5a6b82');
-    if (sc.members) Object.entries(MEANS).forEach(([f, Q], j) => {
-      const half = w / 2, mx = x + j * half; F(700, 21); text(`Average ${(mean ? Q.name : Q.hour).toLowerCase()}, ${Q.unit}`, mx + 24, y + 116, INK);
-      if (count(sc, f)) { c.save(); c.translate(mx, y + 126); plot(c, half, mh - 32, sc, f, mean ? 1.75 : 1.6); c.restore(); } else { F(500, 21); text('Not given', mx + 24, y + 146, '#5a6b82'); }
-    });
-    (sc.members ? facts(sc) : []).slice(0, 5).forEach(([a, b], j) => { F(500, 22); text(a, x + 24, y + 640 + j * 33, '#5a6b82'); F(700, 22); text(fit(b, w - 236), x + 212, y + 640 + j * 33, INK); });
+    const x = M + k * (cw + gap), P = PATHS[sc.id]; c.fillStyle = P.col; c.fillRect(x, 862, cw, 10); F(900, 56); text(D.chance[sc.id] + '%', x, 930, INK); F(700, 23);
+    const words = P.name.split(' '); let line = '', y = 964; for (const q of words) { if (c.measureText(line + q).width > cw && line) { text(line.trim(), x, y, INK); line = ''; y += 28; } line += q + ' '; } text(line.trim(), x, y, INK);
   });
-  let kx = M; const key = (t, a) => { F(700, 23); text(t, kx, 1922, INK); kx += c.measureText(t).width + 14; a.forEach(([v, col], i) => { c.fillStyle = col; c.fillRect(kx, 1904, 34, 20); F(500, 23); const s = i === a.length - 1 ? v + '+' : String(v); text(s, kx + 41, 1922, INK); kx += 41 + c.measureText(s).width + 14; }); kx += 24; };
-  key(mean ? 'Average highest gust, mph' : 'Average gust, mph', GUST); key('Average snowfall, cm', FALL); if (!mean) { F(500, 23); text('Isobars every 4 hPa', kx, 1922, '#5a6b82'); }
-  F(500, 20); text(`Grouped by where the low crosses 2°W. ${mean ? '1 and 2 January, average' : 'Average pressure, gusts in the 3 hours before and snow since 1 January,'} of the members on each path that give it.`, M, 1958, '#5a6b82');
-  text(`Contains data from ${on.map(m => `${m.name} ${m.run.slice(11, 13)}z`).join(', ')}`, M, 1984, '#5a6b82');
-  cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-low-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
+  row('gust', 1048); row('snow', 1492);
+  F(500, 19.5); text('Averages over the members on each path, 1 and 2 January. Not every ensemble gives gusts and snow. Paths are set by where the low crosses 2°W.', M, 1944, '#5a6b82');
+  const from = `Contains data from ${on.map(m => `${m.name} ${m.run.slice(11, 13)}z`).join(', ')}`; F(500, 19.5 * Math.min(1, (W - 2 * M) / c.measureText(from).width)); text(from, M, 1974, '#5a6b82');
+  cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-watch-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
 };
 
 // ---------- loading ----------
@@ -338,7 +340,7 @@ async function load() {
   coast ??= await open('coast.json', 'json', HERE);
   const maps = await open(d.scenes, 'gzip', base).catch(() => null);
   D = d; scenes = maps; grids = {}; $('main').hidden = false; $('time').max = D.frames.length - 1;
-  headline(); cards(); regions(); models(); trend(); all();
+  headline(); thumbs(); regions(); models(); trend(); all();
   $('credit').textContent = 'Contains data from ECMWF (CC BY 4.0), NOAA' + (D.models.some(m => m.id === 'mogreps' && m.run) ? ', the Met Office (© Crown copyright, CC BY-SA 4.0)' : '') + (D.models.some(m => m.id === 'geps' && m.run) ? ', Environment and Climate Change Canada' : '') + (D.models.some(m => m.id === 'icon' && m.run) ? ', Deutscher Wetterdienst (CC BY 4.0)' : '') + '. Changed by HOCO. Coastlines: Natural Earth.';
 }
 const all = () => { tracks(); draw(); chance(); };

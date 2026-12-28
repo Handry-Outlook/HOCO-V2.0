@@ -1,23 +1,26 @@
-/* New Year's Day low: a one-off page. Colours: one for each path, the same everywhere on the page. */
-.ny{--ink:#16233a;--soft:#5a6b82;--rule:#d9e3ef;--night:#111d33;--p1:#12a5b8;--p2:#2459c9;--p3:#e58a1f;--p4:#a23fb8;--p5:#7d8a99;color:var(--ink)}
+/* New Year Watch: a one-off page. Colours: one for each path, the same everywhere on the page. */
+.ny{--ink:#16233a;--soft:#5a6b82;--rule:#d9e3ef;--night:#111d33;color:var(--ink)}
 .ny *{box-sizing:border-box}
 .ny h1,.ny h2,.ny h3,.ny p{margin:0}
-.ny .top{background:var(--night);color:#fff}
-.ny .top .in{max-width:1240px;margin:0 auto;padding:34px 20px 30px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px;align-items:center}
-.ny .when{font-size:15px;font-weight:600;color:#ffd27a}
-.ny h1{margin-top:8px;font-size:clamp(28px,3.5vw,44px);line-height:1.08;font-weight:800;letter-spacing:-.022em;text-wrap:balance}
-.ny .lead{margin-top:12px;font-size:16px;line-height:1.5;color:#cfd9e8;max-width:52ch}
-.ny .odds{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:2px}
-.ny .odds button{width:100%;display:grid;grid-template-columns:62px minmax(0,1fr);column-gap:12px;align-items:center;text-align:left;padding:7px 10px 8px;border:0;border-radius:8px;background:transparent;color:#fff;font:inherit;cursor:pointer}
-.ny .odds button:hover{background:rgba(255,255,255,.07)}
-.ny .odds button[aria-pressed=true]{background:rgba(255,255,255,.14)}
-.ny .odds b{font-size:25px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1;grid-row:span 2}
-.ny .odds span{font-size:15px;font-weight:600;line-height:1.25}
-.ny .odds i{display:block;height:6px;margin-top:5px;border-radius:0 3px 3px 0;min-width:2px}
-.ny .fresh{margin-top:16px;font-size:13.5px;line-height:1.5;color:#a9b8cd}
-.ny .all{margin:0;position:relative}
-.ny .all canvas{width:100%;aspect-ratio:7/5;display:block;border-radius:10px}
-.ny .all figcaption{font-size:13px;color:#a9b8cd;margin-top:8px}
+.ny .top{background:#2c6092;color:#fff}
+.ny .top .in{max-width:1240px;margin:0 auto;padding:34px 20px 36px;display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:34px;align-items:center}
+.ny .when{font-size:14.5px;font-weight:600;color:#dbe8f5}
+.ny h1{margin-top:6px;font-size:clamp(36px,4.4vw,56px);line-height:1;font-weight:900;letter-spacing:-.03em}
+.ny .head{margin-top:14px;font-size:20px;line-height:1.3;font-weight:700;text-wrap:balance}
+.ny .lead{margin-top:10px;font-size:15.5px;line-height:1.5;color:#e4eef8;max-width:52ch}
+.ny .fresh{margin:14px 0 16px;font-size:13.5px;line-height:1.5;color:#dbe8f5}
+.ny .all{margin:0;background:#fff;color:var(--ink);border-radius:12px;overflow:hidden;min-width:0}
+.ny .all figcaption{display:grid;grid-template-columns:7fr 3fr;font-size:14px;padding:11px 0 9px}
+.ny .all figcaption b{padding:0 14px}
+.ny .all figcaption b+b{padding-left:10px}
+.ny .hold{position:relative}
+.ny .all canvas{width:100%;aspect-ratio:16/9;display:block}
+.ny .odds{list-style:none;margin:0;padding:8px;display:flex;flex-wrap:wrap;gap:4px}
+.ny .odds button{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--ink);font:500 13.5px Inter,system-ui,sans-serif;cursor:pointer}
+.ny .odds button:hover{background:#eef3f8}
+.ny .odds button[aria-pressed=true]{background:#e4edf6;border-color:#2c6092}
+.ny .odds b{font-weight:800;font-variant-numeric:tabular-nums}
+.ny .odds i{width:12px;height:12px;border-radius:3px}
 .ny .tip{position:absolute;pointer-events:none;background:#fff;color:var(--ink);border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.35;box-shadow:0 6px 20px rgba(9,18,34,.28);max-width:230px;z-index:3}
 .ny .tip b{display:block}
 
@@ -32,33 +35,43 @@
 .ny .btn[aria-pressed=true]{background:var(--night);border-color:var(--night);color:#fff}
 .ny .btn.icon{width:44px;padding:0;display:grid;place-items:center}
 .ny button:focus-visible,.ny input:focus-visible,.ny summary:focus-visible{outline:3px solid #f2a600;outline-offset:2px}
-.ny .clock{position:sticky;top:var(--navh);z-index:5;margin:14px -8px 14px;padding:8px;display:flex;align-items:center;gap:10px;background:#f4f7fa}
-.ny .clock input{flex:1;min-width:80px;accent-color:#2c6092;height:40px;margin:0}
-.ny .clock output{min-width:118px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
-.ny .cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
-.ny .card{grid-column:span 2;background:#fff;border-radius:12px;border:1px solid var(--rule);overflow:hidden;display:flex;flex-direction:column}
-.ny .card:nth-child(n+4){grid-column:span 3}
-.ny .card header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:13px 15px 11px}
-.ny .card .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:800;color:#fff;grid-row:span 2}
-.ny .card h3{font-size:17.5px;font-weight:800;letter-spacing:-.012em;line-height:1.2}
-.ny .card .pc{font-size:27px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1;grid-row:span 2}
-.ny .card .who{min-height:1.35em;font-size:13px;color:var(--soft);line-height:1.35}
-.ny .card canvas{width:100%;display:block;aspect-ratio:1/1}
-.ny .card:nth-child(n+4) canvas{aspect-ratio:3/2}
-.ny .card .empty{aspect-ratio:3/2;display:grid;place-items:center;text-align:center;padding:20px;background:#eef3f8;color:var(--soft);font-size:14.5px}
+.ny .clock{display:flex;align-items:center;gap:10px;padding:0 14px 10px}
 .ny .clock[hidden]{display:none}
-.ny .pair{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-block:1px solid var(--rule)}
-.ny .pair figure{margin:0;position:relative;min-width:0}
-.ny .pair figcaption{padding:9px 6px 7px 15px;font-size:12.5px;line-height:1.35;color:var(--soft)}
-.ny .pair b{display:block;font-size:14px;color:var(--ink)}
-.ny .card .pair canvas,.ny .card:nth-child(n+4) .pair canvas,.ny .card:nth-child(5) .pair canvas{aspect-ratio:4/5}
-.ny .card dl{margin:0;padding:12px 15px 15px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;font-size:14px;line-height:1.4}
-.ny .card dt{color:var(--soft)}
-.ny .card dd{margin:0;font-weight:600}
-.ny .key{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:13.5px;color:var(--soft)}
-.ny .key span{display:inline-flex;align-items:center;gap:6px}
-.ny .key b{color:var(--ink);font-weight:700}
-.ny .key i{width:22px;height:12px;display:inline-block}
+.ny .clock input{flex:1;min-width:80px;accent-color:#2c6092;height:40px;margin:0}
+.ny .clock output{min-width:122px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.ny .tools{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 14px}
+.ny .tools .seg{display:inline-flex;gap:0;margin:0;padding:3px;border-radius:999px;background:#dfe8f1}
+.ny .tools .seg button{min-height:38px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:#40536b;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.ny .tools .seg button[aria-pressed=true]{background:#2c6092;color:#fff}
+.ny .thumbs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.ny .thumbs button{display:grid;grid-template-rows:auto 1fr auto;gap:2px;text-align:left;padding:11px 12px 0;border:0;border-radius:10px;background:#fff;color:var(--ink);font:inherit;cursor:pointer;overflow:hidden;box-shadow:inset 0 0 0 1px var(--rule)}
+.ny .thumbs button:hover{box-shadow:inset 0 0 0 1px #8fa6bf}
+.ny .thumbs button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--c)}
+.ny .thumbs b{font-size:24px;font-weight:900;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ny .thumbs span{font-size:13.5px;font-weight:600;line-height:1.3;min-height:2.6em}
+.ny .thumbs canvas{width:100%;aspect-ratio:1/1;display:block;margin-bottom:6px}
+.ny .focus{display:grid;grid-template-columns:minmax(0,1fr) 330px;margin-top:12px;background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.ny .stage{margin:0;min-width:0;border-right:1px solid var(--rule)}
+.ny .stage figcaption{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;padding:14px 16px 12px}
+.ny .stage figcaption b{display:block;font-size:17px;font-weight:800}
+.ny .stage figcaption div>span{font-size:13.5px;color:var(--soft)}
+.ny #big{width:100%;aspect-ratio:5/4;display:block}
+.ny .stage .note{padding:0 16px 14px;max-width:none}
+.ny .key{display:flex;gap:2px;font-size:12.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.ny .key span{width:40px}
+.ny .key i{display:block;height:11px;margin-bottom:3px}
+.ny .side{padding:20px 20px 22px;box-shadow:inset 0 8px 0 var(--c);padding-top:28px}
+.ny .side h3{margin:0;font-size:20px;font-weight:800;line-height:1.2;letter-spacing:-.012em}
+.ny .side .big{margin-top:8px;font-size:60px;font-weight:900;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.ny .side .who{margin-top:6px;font-size:14px;color:var(--soft)}
+.ny .side dl{margin:20px 0 0}
+.ny .side dt{font-size:13.5px;color:var(--soft)}
+.ny .side dd{margin:1px 0 13px;font-size:15.5px;font-weight:700;line-height:1.35}
+.ny .h3{margin:28px 0 6px;font-size:18px;font-weight:800}
+.ny .compare{min-width:900px}
+.ny .compare th,.ny .compare td{text-align:left}
+.ny .compare tbody th{white-space:nowrap}
+.ny .compare i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
 
 .ny .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;align-items:start}
 .ny .seg{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 12px}
@@ -102,27 +115,25 @@
 
 @media (max-width:980px){
   .ny .top .in{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:26px}
-  .ny .card,.ny .card:nth-child(n+4){grid-column:span 3}
-  .ny .card:nth-child(5){grid-column:span 6}
-  .ny .card canvas,.ny .card:nth-child(n+4) canvas{aspect-ratio:1/1}
-  .ny .card:nth-child(5) canvas{aspect-ratio:3/2}
+  .ny .focus{grid-template-columns:minmax(0,1fr)}
+  .ny .stage{border-right:0}
+  .ny .thumbs{grid-template-columns:repeat(5,minmax(142px,1fr));overflow-x:auto;padding-bottom:6px}
+  .ny .side dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
   .ny .two{grid-template-columns:minmax(0,1fr)}
   .ny .model{grid-template-columns:minmax(0,1fr) auto;gap:8px 16px}
   .ny .model .stack{grid-column:1/-1;grid-row:2}
   .ny .model>small{text-align:right}
 }
 @media (max-width:640px){
-  .ny .cards{grid-template-columns:minmax(0,1fr)}
   .ny .model{grid-template-columns:minmax(0,1fr);gap:7px}
   .ny .model .stack{grid-row:auto}
   .ny .model>small{text-align:left}
   .ny .model.total>small{display:none}
-  .ny .card,.ny .card:nth-child(n+4),.ny .card:nth-child(5){grid-column:auto}
-  .ny .card canvas,.ny .card:nth-child(n+4) canvas,.ny .card:nth-child(5) canvas{aspect-ratio:1/1}
+  .ny .all canvas{aspect-ratio:1/1}
+  .ny #big{aspect-ratio:5/6}
   .ny .clock{flex-wrap:wrap;gap:8px}
+  .ny .clock input{flex:1 1 60%}
   .ny .clock #near{flex:1}
-  .ny .clock input{order:3;flex:1 1 60%}
-  .ny .clock output{order:4;min-width:104px}
   .ny .top .in,.ny main{padding-left:14px;padding-right:14px}
   .ny main{gap:42px}
   .ny table{font-size:13.5px}
