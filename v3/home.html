@@ -30,10 +30,15 @@ a{color:inherit}
 :focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
 
 /* ---------- one-off link ---------- */
-.special{display:block;background:#ffd23f;color:var(--navy);text-decoration:none;font-size:15px;line-height:1.35}
-.special:hover{background:#ffdc66}
-.special .wrap{display:flex;align-items:center;gap:4px 14px;min-height:48px;padding-top:8px;padding-bottom:8px}
-.special b{font-weight:900;white-space:nowrap}.special .wrap span{font-weight:500}.special i{font-style:normal;font-weight:800;font-size:18px;margin-left:auto}
+.special{display:block;background:#ffd23f;color:var(--navy);text-decoration:none}
+.special:hover{background:#ffd84f}
+.special .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 28px;padding-top:24px;padding-bottom:26px}
+.special b{display:block;font-size:clamp(34px,5vw,56px);font-weight:900;line-height:1;letter-spacing:-.03em}
+.special em{display:block;margin-top:10px;font-style:normal;font-size:19px;font-weight:600;line-height:1.35}
+.special small{display:block;margin-top:4px;font-size:15.5px;font-weight:500;line-height:1.4}
+.special .go{display:inline-flex;align-items:center;min-height:52px;padding:0 24px;border-radius:999px;background:var(--navy);color:#fff;font-size:16px;font-weight:800;white-space:nowrap}
+.special:hover .go{background:#24395c}
+@media (max-width:640px){.special .wrap{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:20px;padding-bottom:20px}.special em{font-size:17.5px;margin-top:8px}.special .go{justify-self:start;min-height:48px}}
 
 /* ---------- storm hero ---------- */
 .hero{position:relative;background:#26313f url('https://images.unsplash.com/photo-1534088568595-a066f410bcda?q=80&w=2400&auto=format&fit=crop') center 40%/cover;color:#fff}
@@ -156,8 +161,19 @@ a.dark.r:hover{background:#1f2630}
 <nav class="site" data-page="home" aria-label="Main"></nav>
 <script src="site.js?v=8"></script>
 <!-- one-off link to New Year Watch: it shows until the end of 3 January 2027, then this block and .special can go -->
-<a class="special" id="special" href="new-year.html" hidden><span class="wrap"><b>New Year Watch</b><span>Where will the New Year's Day low go?</span><i aria-hidden="true">→</i></span></a>
-<script>document.getElementById('special').hidden = Date.now() >= Date.UTC(2027, 0, 4);</script>
+<a class="special" id="special" href="new-year.html" hidden><span class="wrap"><span><b>New Year Watch</b><em>Where will the New Year's Day low go?</em><small id="specialNow">Gusts, snow and the odds for each path, from 7 ensembles.</small></span><span class="go">See the forecast</span></span></a>
+<script>
+(function () {
+  if (Date.now() >= Date.UTC(2027, 0, 4)) return;
+  document.getElementById('special').hidden = false;
+  // the path that leads now; if the odds cannot be read, the line above stays
+  var names = { channel: 'Along the Channel', south: 'Southern England and Wales', north: 'Northern England', scotland: 'Scotland or further north', none: 'No clear low' };
+  fetch('https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-year-data/latest.json').then(function (r) { return r.json(); }).then(function (d) {
+    var top = Object.keys(names).sort(function (a, b) { return d.chance[b] - d.chance[a]; })[0], n = d.models.filter(function (m) { return m.run; }).length;
+    if (d.chance[top] > 0) document.getElementById('specialNow').textContent = 'Leading now: ' + names[top] + ', ' + d.chance[top] + '%, from ' + n + ' ensembles.';
+  }).catch(function () { });
+})();
+</script>
 
 <header class="hero">
   <div class="wrap">
