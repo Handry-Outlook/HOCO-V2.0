@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>New Year's Day low: where will it go? · HOCO</title>
+<meta name="description" content="Every member of every open ensemble forecast, sorted by where the New Year's Day low crosses the UK. Updated as each run comes in.">
+<link rel="canonical" href="https://handry-outlook.github.io/HOCO-V2.0/v3/new-year.html">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Handry-Outlook/Convective-Outlook/refs/heads/main/Handry_outlook_icon_pride_small.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=8">
+<link rel="stylesheet" href="new-year.css?v=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1a2a44">
+<script src="analytics.js?v=1" defer></script>
+</head>
+<body class="site-body ny">
+<nav class="site" data-page="new-year"></nav>
+<script src="site.js?v=8"></script>
+
+<header class="top">
+  <div class="in">
+    <div class="say">
+      <p class="when">New Year's Day 2027</p>
+      <h1 id="head">Where will the New Year's Day low go?</h1>
+      <p id="lead" class="lead">Loading the newest ensemble runs…</p>
+      <ol id="odds" class="odds" aria-label="Chance of each path"></ol>
+      <p id="fresh" class="fresh" role="status"></p>
+    </div>
+    <figure class="all">
+      <canvas id="tracks" role="img" aria-label="Path of the low in every ensemble member"></canvas>
+      <figcaption id="tracksCap">One line for each ensemble member. Choose a path to pick it out.</figcaption>
+      <div class="tip" id="tip" hidden></div>
+    </figure>
+  </div>
+</header>
+
+<main id="main" hidden>
+  <section aria-labelledby="h-five">
+    <div class="sechead">
+      <h2 id="h-five">Five ways it could go</h2>
+      <button id="save" class="btn" type="button">Save as a picture</button>
+    </div>
+    <div class="clock" role="group" aria-label="Time shown on the maps">
+      <button id="near" type="button" class="btn" aria-pressed="true">As each low nears the UK</button>
+      <button id="play" type="button" class="btn icon" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button>
+      <input id="time" type="range" min="0" max="28" step="1" value="12" aria-label="Time">
+      <output id="timeOut" for="time"></output>
+    </div>
+    <div id="cards" class="cards"></div>
+    <div class="key" id="key" aria-label="Map key"></div>
+  </section>
+
+  <section aria-labelledby="h-where" class="two">
+    <div>
+      <h2 id="h-where">Chances where you are</h2>
+      <p class="sub">From 00:00 on 1 January to 00:00 on 3 January, over all five paths together.</p>
+      <div class="seg" id="layers" role="group" aria-label="What the map shows"></div>
+      <figure class="chance"><canvas id="chance" role="img" aria-label="Map of the chance"></canvas><div class="tip" id="tip2" hidden></div></figure>
+      <div class="ramp" id="ramp"></div>
+      <p class="note" id="from"></p>
+    </div>
+    <div class="scroll"><table id="regions"></table>
+      <p class="note">A region counts when its worst-hit tenth gets there, so exposed coasts and hills lead the number. Snow is snow falling, at 1 cm for each millimetre of water. Less will settle, above all on low ground.</p></div>
+  </section>
+
+  <section aria-labelledby="h-models">
+    <h2 id="h-models">What each ensemble says</h2>
+    <p class="sub">Each one counts the same in the total, however many members it has.</p>
+    <div id="models" class="models"></div>
+  </section>
+
+  <section aria-labelledby="h-trend">
+    <h2 id="h-trend">How the odds have moved</h2>
+    <p class="sub">The total after each run time. Each column uses the newest run that every ensemble had by then.</p>
+    <div id="trend" class="trend"></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="trendTable"></table></div></details>
+  </section>
+
+  <section class="how" aria-labelledby="h-how">
+    <h2 id="h-how">How this works</h2>
+    <p>For every member, HOCO follows the low that arrives from the Atlantic after 31 December. The path is set by where it crosses 2°W, a line from Dorset to Aberdeenshire. A low that is still further west when the maps end is placed by its last position. If there is no low at least 4 hPa deeper than its surroundings, the member counts as “no clear low”.</p>
+    <p>Each map shows one real member, the one nearest the middle of its group. It is an example, not a forecast. The chances are the plain share of members and have not been corrected for past errors. For warnings, use the <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings">Met Office</a>.</p>
+    <p class="credit" id="credit"></p>
+  </section>
+</main>
+<footer class="site"></footer>
+<script type="module" src="new-year.js?v=1"></script>
+</body>
+</html>
