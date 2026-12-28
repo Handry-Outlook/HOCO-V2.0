@@ -31,7 +31,7 @@ def get(url, start=None, length=None, tries=7):
     for k in range(tries):
         try:
             r = http().get(url, headers=h, timeout=60)
-            if r.status_code in (403, 404, 416):
+            if r.status_code in (404, 416) or r.status_code == 403 and "nomads" not in url:      # there 403 means: too fast
                 raise Missing(url)
             if r.status_code in (200, 206):
                 if start is not None and r.status_code == 200:
@@ -453,7 +453,8 @@ def fields(model, run, h, name, members=None):
             if name == "wind":
                 return np.hypot(model.field(run, h, m, "u"), model.field(run, h, m, "v"))
             return model.field(run, h, m, name)
-        except (Missing, RuntimeError):       # build.py leaves the member out, or stops when there are too many
+        except (Missing, RuntimeError) as e:       # build.py leaves the member out, or stops when there are too many
+            print(f"no {name} for {model.id} {m} +{h}: {type(e).__name__} {str(e)[:60]}", flush=True)
             uk = name in ("gust", "rain", "snow")
             return np.full((len(UKLAT if uk else LAT), len(UKLON if uk else LON)), np.nan, "f4")
     return np.stack(list(POOL.map(one, ms)))
