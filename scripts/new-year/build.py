@@ -39,6 +39,21 @@ def following(model, run):
     return c + dt.timedelta(hours=model.late)
 
 
+SCALE = {"gust": 2, "snow": 5}                          # how the averages are packed in one byte: mph and cm times this
+pack = lambda a, f: b64(np.clip(np.round(a * SCALE[f]), 0, 255).astype("u1"))
+
+
+def average(data, s, f):
+    """The average over all members of one scenario. A member counts for one part of its ensemble, as it does in the chances."""
+    total, weight, n = 0, 0, 0
+    for d in data.values():
+        x = d.get("means", {}).get(s, {}).get(f)
+        if x:
+            w = x["n"] / len(d["members"])
+            total, weight, n = total + w * np.frombuffer(base64.b64decode(x["grid"]), "u1").astype(float) / SCALE[f], weight + w, n + x["n"]
+    return {"n": n, "grid": pack(total / weight, f)} if n else None
+
+
 def newest(model, now):
     """The newest run that covers all of DAY and whose last map is there."""
     c = now.replace(minute=0, second=0, microsecond=0)
@@ -99,8 +114,17 @@ def build(model, run):
         if len(a) < .8 * len(members):
             raise RuntimeError(f"{model.id}: {f} for only {len(a)} of {len(members)} members")
     chance = {k: b64(np.round(200 * (full[f] >= x).mean(0)).astype("u1")) for k, (f, x) in CHANCES.items() if f in full}
+    # for each scenario: the average over its members of the highest gust and of all the snow, at every point
+    means = {}
+    for f in ("gust", "snow"):
+        if f in got:
+            ok = ~np.isnan(got[f]).any((1, 2))
+            for s in SCENARIOS:
+                rows = got[f][ok & np.array([m["s"] == s for m in members])]
+                if len(rows):
+                    means.setdefault(s, {})[f] = {"n": len(rows), "grid": pack(rows.mean(0), f)}
     print(f"{model.id} {iso(run)}: {len(members)} members, {time.time() - t0:.0f} s", flush=True)
-    return {"id": model.id, "run": iso(run), "made": iso(dt.datetime.now(UTC)), "members": members, "chance": chance}
+    return {"id": model.id, "run": iso(run), "made": iso(dt.datetime.now(UTC)), "members": members, "chance": chance, "means": means}
 
 
 def share(members):
@@ -189,6 +213,7 @@ def publish(out, data, history, now):
             v = [m[f] for m in rows if m.get(f)]
             if v:
                 x[f] = [quart([r[k] for r in v]) for k in range(len(REGIONS["names"]))]
+        x["mean"] = {f: average(data, s, f) for f in SCALE}
         rep = typical(s, data)
         if rep:
             i, m = rep

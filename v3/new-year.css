@@ -46,6 +46,12 @@
 .ny .card canvas{width:100%;display:block;aspect-ratio:1/1}
 .ny .card:nth-child(n+4) canvas{aspect-ratio:3/2}
 .ny .card .empty{aspect-ratio:3/2;display:grid;place-items:center;text-align:center;padding:20px;background:#eef3f8;color:var(--soft);font-size:14.5px}
+.ny .clock[hidden]{display:none}
+.ny .pair{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-block:1px solid var(--rule)}
+.ny .pair figure{margin:0;position:relative;min-width:0}
+.ny .pair figcaption{padding:9px 6px 7px 15px;font-size:12.5px;line-height:1.35;color:var(--soft)}
+.ny .pair b{display:block;font-size:14px;color:var(--ink)}
+.ny .card .pair canvas,.ny .card:nth-child(n+4) .pair canvas,.ny .card:nth-child(5) .pair canvas{aspect-ratio:4/5}
 .ny .card dl{margin:0;padding:12px 15px 15px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;font-size:14px;line-height:1.4}
 .ny .card dt{color:var(--soft)}
 .ny .card dd{margin:0;font-weight:600}

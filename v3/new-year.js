@@ -15,11 +15,15 @@ const PATHS = {
 const IDS = Object.keys(PATHS);
 const WIND = [[30, '#fbe0b4'], [40, '#f5bd78'], [50, '#e58b4c'], [60, '#c95a34']];
 const SNOW = [[1, '#c9dcf6'], [2, '#94b8ec'], [5, '#4f83d6'], [10, '#23479c']];
+const GUST = [[30, '#fdeccb'], [40, '#f9cf94'], [50, '#f0a55f'], [60, '#dd7440'], [70, '#b8442c'], [80, '#7d1f24']];
+const FALL = [[1, '#dbe8f9'], [2, '#b0cdf1'], [5, '#74a3e2'], [10, '#3b6fc6'], [20, '#1b3b86']];
+const MEANS = { gust: { name: 'Highest gust', unit: 'mph', by: 2, cols: GUST }, snow: { name: 'Snowfall', unit: 'cm', by: 5, cols: FALL } };      // by: see SCALE in build.py
+const SPOTS = [['Plymouth', -4.1, 50.45], ['London', -.1, 51.5], ['Birmingham', -1.9, 52.5], ['Leeds', -1.5, 53.8], ['Belfast', -6, 54.6], ['Glasgow', -4.2, 55.85], ['Inverness', -4.2, 57.45]];
 const CHANCE = [[5, '#d9e7f8'], [20, '#b3cff0'], [40, '#7fade4'], [60, '#4682d0'], [80, '#1f56a6']];
 const LAYERS = { gust50: ['Gusts 50+ mph', 'gusts of 50 mph or more'], gust60: ['60+ mph', 'gusts of 60 mph or more'], gust70: ['70+ mph', 'gusts of 70 mph or more'], snow2: ['Snow 2+ cm', '2 cm or more of snow falling'], snow5: ['5+ cm', '5 cm or more of snow falling'], rain20: ['Rain 20+ mm', '20 mm or more of rain'] };
 const INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
 
-let D, coast, scenes = null, frame = null, picked = null, layer = 'gust50', timer = 0;
+let D, coast, scenes = null, frame = null, picked = null, layer = 'gust50', timer = 0, mode = 'mean';
 const css = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- time ----------
@@ -121,6 +125,20 @@ function weather(c, v, sc, f, s = 1) {
   }
   c.restore();
 }
+/** The average over all members of one scenario: the highest gust, or all the snow that falls. */
+function average(c, v, sc, f, s = 1) {
+  const [lon0, lat0, st, nx, ny] = D.grid.uk, M = MEANS[f], z = grids[sc.id + f] ??= bytes(sc.mean[f].grid);
+  c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h); c.clip(); c.fillStyle = '#fff'; c.fillRect(0, 0, v.w, v.h);
+  land(c, v); c.fillStyle = '#eef1f5'; c.fill('evenodd');
+  c.save(); land(c, v, coast.other); c.clip('evenodd');
+  shapes(fine(z, nx, ny, 3), [lon0, lat0, st / 3, (nx - 1) * 3 + 1, (ny - 1) * 3 + 1], M.cols.map(a => a[0] * M.by)).forEach((g, i) => area(c, v, g, M.cols[i][1])); c.restore();
+  land(c, v); c.lineWidth = .8 * s; c.strokeStyle = '#7c8798'; c.stroke();
+  c.font = `800 ${12.5 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const [, lon, lat] of SPOTS) halo(c, String(Math.round(value(z, lon, lat) / M.by)), v.x(lon), v.y(lat), INK, '#fff', 3.5 * s);
+  c.restore();
+}
+function value(z, lon, lat) { const [lon0, lat0, st, nx, ny] = D.grid.uk, i = Math.round((lon - lon0) / st), j = Math.round((lat0 - lat) / st); return i < 0 || j < 0 || i >= nx || j >= ny ? null : z[j * nx + i]; }
+const UK = [-10.7, 49.8, 1.9, 59.3], has = (sc, f) => sc.mean?.[f];
 function curve(c, q) { c.beginPath(); c.moveTo(...q[0]); for (let i = 1; i < q.length - 1; i++) c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); c.lineTo(...q.at(-1)); }
 const position = (sc, h) => sc.rep.t.find(p => p[0] === h) || null;
 
@@ -189,15 +207,37 @@ function cards() {
     const P = PATHS[sc.id], n = el('span', { className: 'n', textContent: P.n }); n.style.background = P.col;
     const card = el('article', { className: 'card' }, el('header', {}, n, el('h3', { textContent: P.name }), el('span', { className: 'pc', textContent: D.chance[sc.id] + '%' }), el('span', { className: 'who' })));
     card.dataset.id = sc.id;
-    if (sc.rep) card.append(el('canvas', { role: 'img', ariaLabel: `Weather map for ${P.name}` })); else card.append(el('div', { className: 'empty', textContent: sc.members ? 'No map: these members come from ensembles without wind and snow maps.' : 'No member goes this way in the newest runs.' }));
+    if (mode === 'mean') card.append(sc.members ? pair(sc) : el('div', { className: 'empty', textContent: 'No member goes this way in the newest runs.' }));
+    else if (sc.rep) card.append(el('canvas', { role: 'img', ariaLabel: `Weather map for ${P.name}` })); else card.append(el('div', { className: 'empty', textContent: sc.members ? 'No map: these members come from ensembles without wind and snow maps.' : 'No member goes this way in the newest runs.' }));
     const dl = el('dl'); for (const [a, b] of sc.members ? facts(sc) : []) dl.append(el('dt', { textContent: a }), el('dd', { textContent: b })); if (dl.children.length) card.append(dl);
     return card;
   }));
   const sw = (a) => { const f = document.createDocumentFragment(); a.forEach(([v, col], i) => { const x = el('i'); x.style.background = col; f.append(x, i === a.length - 1 ? `${v}+` : `${v}`); }); return f; };
-  $('key').replaceChildren(el('span', {}, el('b', { textContent: 'Mean wind, mph' }), sw(WIND)), el('span', {}, el('b', { textContent: 'Snow since 1 January, cm' }), sw(SNOW)), el('span', { textContent: 'Isobars every 4 hPa. The grey line is the path of the low.' }));
+  if (mode === 'mean') $('key').replaceChildren(el('span', {}, el('b', { textContent: 'Average highest gust, mph' }), sw(GUST)), el('span', {}, el('b', { textContent: 'Average snowfall, cm' }), sw(FALL)), el('span', { textContent: 'From 00:00 on 1 January to 00:00 on 3 January. Numbers are the values at seven cities.' }));
+  else $('key').replaceChildren(el('span', {}, el('b', { textContent: 'Mean wind, mph' }), sw(WIND)), el('span', {}, el('b', { textContent: 'Snow since 1 January, cm' }), sw(SNOW)), el('span', { textContent: 'Isobars every 4 hPa. The grey line is the path of the low.' }));
 }
+function pair(sc) {
+  return el('div', { className: 'pair' }, ...Object.entries(MEANS).map(([f, M]) => {
+    const fig = el('figure', {}, el('figcaption', {}, el('b', { textContent: `${M.name}, ${M.unit}` }), has(sc, f) ? `Average of ${sc.mean[f].n} member${sc.mean[f].n > 1 ? 's' : ''}` : 'Not given by these members'));
+    if (!has(sc, f)) return fig;
+    const cv = el('canvas', { role: 'img', ariaLabel: `${PATHS[sc.id].name}: average ${M.name.toLowerCase()}. ` + SPOTS.map(([n, a, b]) => `${n} ${Math.round(value(grids[sc.id + f] ??= bytes(sc.mean[f].grid), a, b) / M.by)} ${M.unit}`).join(', ') }), t = el('div', { className: 'tip', hidden: true });
+    cv.dataset.f = f; fig.append(cv, t);
+    cv.onpointermove = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = view(r.width, r.height, UK, true), z = value(grids[sc.id + f], v.lon(x), v.lat(y)); if (z === null) return void (t.hidden = true); tip(t, x, y + cv.offsetTop, r, el('b', { textContent: `${Math.round(z / M.by)} ${M.unit}` }), `average ${M.name.toLowerCase()}`); };
+    cv.onpointerleave = () => { t.hidden = true; };
+    return fig;
+  }));
+}
+function show(m) { stop(); mode = m; for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === m); $('clock').hidden = m === 'mean'; $('viewSub').textContent = m === 'mean' ? 'The highest gust and all the snow, averaged over the members that take each path. Not every ensemble gives both.' : 'One real member for each path, the one nearest the middle of its group.'; cards(); draw(); }
+for (const b of $('views').children) b.onclick = () => D && show(b.dataset.v);
 const BOX = [-19, 47.6, 8, 61.6];
 function draw() {
+  if (mode === 'mean') {
+    for (const sc of D.scenarios) {
+      const card = $('cards').querySelector(`[data-id=${sc.id}]`); card.querySelector('.who').textContent = `${sc.members} of ${D.tracks.length} members`;
+      for (const cv of card.querySelectorAll('canvas')) { const [c, w, h] = sheet(cv); average(c, view(w, h, UK, true), sc, cv.dataset.f); }
+    }
+    return;
+  }
   $('near').setAttribute('aria-pressed', frame === null);
   $('timeOut').textContent = frame === null ? 'Times differ' : stamp(frame * 3); $('time').setAttribute('aria-valuetext', $('timeOut').textContent);
   if (frame !== null) $('time').value = frame;
@@ -264,7 +304,7 @@ function trend() {
 
 // ---------- the picture ----------
 $('save').onclick = async () => {
-  if (!scenes) return; await document.fonts.ready;
+  const mean = mode === 'mean'; if (!D || !(mean || scenes)) return; await document.fonts.ready;
   const W = 2000, H = 2000, cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), M = 50, F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const box = (x, y, w, h, r, col) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fillStyle = col; c.fill(); };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
@@ -280,13 +320,18 @@ $('save').onclick = async () => {
     box(x, y, w, h, 16, '#fff'); c.beginPath(); c.arc(x + 42, y + 45, 23, 0, 7); c.fillStyle = P.col; c.fill(); F(800, 26); text(P.n, x + 42, y + 54, '#fff', 'center');
     F(800, 46); const pc = D.chance[sc.id] + '%', pw = c.measureText(pc).width; text(pc, x + w - 24, y + 62, INK, 'right');
     let fs = 32; do { F(800, fs); fs -= 1; } while (c.measureText(P.name).width > w - 125 - pw); text(P.name, x + 78, y + 45, INK);
-    F(500, 21); text(sc.rep ? fit(`${member(sc.rep.model, sc.rep.m)}, ${brief(frameOf(sc) * 3)}`, w - 120 - pw) : 'No member', x + 78, y + 75, '#5a6b82');
-    if (sc.rep) { c.save(); c.translate(x, y + 94); weather(c, view(w, mh, BOX), sc, frameOf(sc), 1.6); c.restore(); }
+    F(500, 21); text(mean ? `${sc.members} of ${D.tracks.length} members` : sc.rep ? fit(`${member(sc.rep.model, sc.rep.m)}, ${brief(frameOf(sc) * 3)}`, w - 120 - pw) : 'No member', x + 78, y + 75, '#5a6b82');
+    if (mean) Object.entries(MEANS).forEach(([f, Q], j) => {
+      const half = w / 2, mx = x + j * half; F(700, 21); text(`Average ${Q.name.toLowerCase()}, ${Q.unit}`, mx + 24, y + 116, INK);
+      if (has(sc, f)) { c.save(); c.translate(mx, y + 126); average(c, view(half, mh - 32, UK, true), sc, f, 1.75); c.restore(); } else { F(500, 21); text('Not given', mx + 24, y + 146, '#5a6b82'); }
+    });
+    else if (sc.rep) { c.save(); c.translate(x, y + 94); weather(c, view(w, mh, BOX), sc, frameOf(sc), 1.6); c.restore(); }
     (sc.members ? facts(sc) : []).slice(0, 5).forEach(([a, b], j) => { F(500, 22); text(a, x + 24, y + 640 + j * 33, '#5a6b82'); F(700, 22); text(fit(b, w - 236), x + 212, y + 640 + j * 33, INK); });
   });
-  let kx = M; const key = (t, a) => { F(700, 23); text(t, kx, 1930, INK); kx += c.measureText(t).width + 14; a.forEach(([v, col], i) => { c.fillStyle = col; c.fillRect(kx, 1912, 34, 20); F(500, 23); const s = i === a.length - 1 ? v + '+' : String(v); text(s, kx + 41, 1930, INK); kx += 41 + c.measureText(s).width + 14; }); kx += 24; };
-  key('Mean wind, mph', WIND); key('Snow, cm', SNOW); F(500, 23); text('Isobars every 4 hPa', kx, 1930, '#5a6b82');
-  F(500, 20); text(`Grouped by where the low crosses 2°W. Each map is one typical member. Contains data from ${on.map(m => `${m.name} ${m.run.slice(11, 13)}z`).join(', ')}`, M, 1970, '#5a6b82');
+  let kx = M; const key = (t, a) => { F(700, 23); text(t, kx, 1922, INK); kx += c.measureText(t).width + 14; a.forEach(([v, col], i) => { c.fillStyle = col; c.fillRect(kx, 1904, 34, 20); F(500, 23); const s = i === a.length - 1 ? v + '+' : String(v); text(s, kx + 41, 1922, INK); kx += 41 + c.measureText(s).width + 14; }); kx += 24; };
+  if (mean) { key('Average highest gust, mph', GUST); key('Average snowfall, cm', FALL); } else { key('Mean wind, mph', WIND); key('Snow, cm', SNOW); F(500, 23); text('Isobars every 4 hPa', kx, 1922, '#5a6b82'); }
+  F(500, 20); text(`Grouped by where the low crosses 2°W. ${mean ? '1 and 2 January, average of the members on each path that give it' : 'Each map is one typical member'}.`, M, 1958, '#5a6b82');
+  text(`Contains data from ${on.map(m => `${m.name} ${m.run.slice(11, 13)}z`).join(', ')}`, M, 1984, '#5a6b82');
   cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-low-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
 };
 
