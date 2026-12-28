@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=1">
+<link rel="stylesheet" href="new-year.css?v=2">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
 <script src="analytics.js?v=1" defer></script>
@@ -51,7 +51,7 @@
     <div class="clock" id="clock" hidden role="group" aria-label="Time shown on the maps">
       <button id="near" type="button" class="btn" aria-pressed="true">As each low nears the UK</button>
       <button id="play" type="button" class="btn icon" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button>
-      <input id="time" type="range" min="0" max="28" step="1" value="12" aria-label="Time">
+      <input id="time" type="range" min="0" max="16" step="1" value="4" aria-label="Time">
       <output id="timeOut" for="time"></output>
     </div>
     <div id="cards" class="cards"></div>
@@ -87,11 +87,11 @@
   <section class="how" aria-labelledby="h-how">
     <h2 id="h-how">How this works</h2>
     <p>For every member, HOCO follows the low that arrives from the Atlantic after 31 December. The path is set by where it crosses 2°W, a line from Dorset to Aberdeenshire. A low that is still further west when the maps end is placed by its last position. If there is no low at least 4 hPa deeper than its surroundings, the member counts as “no clear low”.</p>
-    <p>The gust and snow maps take each member's highest gust and total snowfall at every point, then average them over the members on that path that give them. Each ensemble counts the same as it does in the chances. Averages smooth out the extremes, so single places can see more. The hour-by-hour maps show one real member, the one nearest the middle of its group. The chances are the plain share of members and have not been corrected for past errors. For warnings, use the <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings">Met Office</a>.</p>
+    <p>The gust and snow maps take each member's highest gust and total snowfall at every point, then average them over the members on that path that give them. Each ensemble counts the same as it does in the chances. Averages smooth out the extremes, so single places can see more. The hour-by-hour maps are averages in the same way: pressure from every ensemble, and gusts from those that give them every three hours. The chances are the plain share of members and have not been corrected for past errors. For warnings, use the <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings">Met Office</a>.</p>
     <p class="credit" id="credit"></p>
   </section>
 </main>
 <footer class="site"></footer>
-<script type="module" src="new-year.js?v=1"></script>
+<script type="module" src="new-year.js?v=2"></script>
 </body>
 </html>

@@ -114,6 +114,7 @@ class Model:
     falls = ("rain", "snow")
     step = 3             # hours between maps
     longest = 240        # last hour of a run that is read
+    _totals = {}
 
     def reach(self, run):
         """The last hour of this run."""
@@ -125,6 +126,13 @@ class Model:
     def field(self, run, h, m, name):
         """One field of one member: msl, gust, u, v, rain or snow."""
         raise NotImplementedError
+
+    def total(self, run, h, name, members):
+        """Since the start of the run. Kept, because one window ends where the next one starts."""
+        key = (self.id, run, h, name, str(members))
+        if key not in self._totals:
+            self._totals[key] = fields(self, run, h, name, members)
+        return self._totals[key]
 
 
 class Ecmwf(Model):
@@ -183,8 +191,8 @@ class Ecmwf(Model):
 
     def amount(self, run, a, b, name, members=None):
         """Rain or snow in mm of water between the hours a and b of a run."""
-        x = fields(self, run, b, name, members)
-        return np.maximum(0, x - fields(self, run, a, name, members)) if a > 0 else x
+        x = self.total(run, b, name, members)
+        return np.maximum(0, x - self.total(run, a, name, members)) if a > 0 else x
 
 
 class IfsEns(Ecmwf):
@@ -339,8 +347,11 @@ class Geps(Model):
 
     def amount(self, run, a, b, name, members=None):
         what = "APCP_SFC_0" if name == "rain" else "ASNOW_SFC_0"
-        t = self.raw(run, b, what, True)
-        t = np.maximum(0, t - self.raw(run, a, what, True)) if a > 0 else t
+        def total(h):
+            if (run, h, what) not in self._totals:
+                self._totals[run, h, what] = self.raw(run, h, what, True)
+            return self._totals[run, h, what]
+        t = np.maximum(0, total(b) - total(a)) if a > 0 else total(b)
         return t if members is None else t[[self.members.index(m) for m in members]]
 
 

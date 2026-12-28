@@ -4,7 +4,7 @@
   python build.py OUT --only ifs,gefs
   python build.py OUT --history 2026122600 2026122700 ...   adds past runs to the trend only
 OUT holds models/<id>.json (one model's newest run), history.json, latest.json and scenes-<time>.bin.gz (what the page reads)."""
-import argparse, base64, gzip, json, os, sys, time
+import argparse, base64, gzip, json, os, sys, time, zlib
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -17,6 +17,8 @@ DAY = (24, 72)                                          # gusts, rain and snow a
 OLD = 18                                                # a low that is near the UK before this hour is an older one
 STALE = 24                                              # hours: a model whose newest run is this much older than the newest of all is left out
 SCENE = (slice(8, 49), slice(30, 105))                  # rows and columns of the moving maps: 64 to 44 N, 25 W to 12 E
+SHAPE = (41, 75)
+FRAMES = list(range(DAY[0], DAY[1] + 1, 3))             # hours of the moving maps
 HERE = os.path.dirname(os.path.abspath(__file__))
 REGIONS = json.load(open(os.path.join(HERE, "regions.json")))
 RGRID = np.array(REGIONS["grid"])
@@ -43,6 +45,19 @@ SCALE = {"gust": 2, "snow": 5}                          # how the averages are p
 pack = lambda a, f: b64(np.clip(np.round(a * SCALE[f]), 0, 255).astype("u1"))
 
 
+def at_frames(a, hs):
+    """Maps [hour, y, x] at every hour of FRAMES, between two maps in proportion to the time."""
+    j = np.clip(np.searchsorted(hs, FRAMES, side="right") - 1, 0, len(hs) - 2)
+    hs = np.array(hs, float)
+    w = np.clip((np.array(FRAMES) - hs[j]) / (hs[j + 1] - hs[j]), 0, 1)[:, None, None]
+    return (1 - w) * a[j] + w * a[j + 1]
+
+
+BYTE = {"msl": lambda a: (a - 930) * 2, "gust": lambda a: a * SCALE["gust"], "fall": lambda a: a * SCALE["snow"]}
+zipped = lambda a, f: base64.b64encode(zlib.compress(np.clip(np.round(BYTE[f](a)), 0, 255).astype("u1").tobytes(), 9)).decode()
+unzip = lambda z: np.frombuffer(zlib.decompress(base64.b64decode(z)), "u1").astype(float)
+
+
 def average(data, s, f):
     """The average over all members of one scenario. A member counts for one part of its ensemble, as it does in the chances."""
     total, weight, n = 0, 0, 0
@@ -67,8 +82,8 @@ def newest(model, now):
     return None
 
 
-def paths(model, run, step):
-    """The low and the scenario of every member."""
+def paths(model, run, step, maps_too=False):
+    """The low and the scenario of every member, and with maps_too the hours and pressure maps [member, hour, y, x] they come from."""
     hours = [h for h in range(0, LAST + 1, step)]
     def one(h):
         s = (when(h) - run).total_seconds() / 3600
@@ -77,34 +92,42 @@ def paths(model, run, step):
         maps = list(ex.map(one, hours))
     keep = [i for i, a in enumerate(maps) if a is not None and not np.isnan(a).all()]
     hours, maps = [hours[i] for i in keep], np.stack([maps[i] for i in keep], 1)
-    out = []
+    out, used = [], []
     for i, m in enumerate(model.members):
         ok = [k for k in range(len(hours)) if not np.isnan(maps[i, k]).any()]
         if len(ok) < .8 * len(hours):
             continue
         s, t, c = classify(maps[i][ok], [hours[k] for k in ok], LON, LAT, OLD)
         near = [p for p in near_uk(t) if p[0] >= OLD] if t else []
+        used.append(i)
         out.append({"m": m, "s": s, "c": [round(float(c[0]), 1), round(float(c[1]), 2)] if c else None,
                     "p": round(min(p[3] for p in near)) if near else None,
                     "t": [[p[0], round(float(p[1]), 1), round(float(p[2]), 1), round(p[3])] for p in t] if t else []})
     if len(out) < .8 * len(model.members):
         raise RuntimeError(f"{model.id}: only {len(out)} of {len(model.members)} members could be read")
-    return out
+    return (out, hours, maps[used][(slice(None), slice(None)) + SCENE]) if maps_too else out
 
 
 def build(model, run):
     t0 = time.time()
-    members = paths(model, run, model.step)
+    members, mh, maps = paths(model, run, model.step, True)
     has = {m["m"]: i for i, m in enumerate(members)}
     pick = [model.members.index(m) for m in has]
-    got = {}
+    got, steps = {}, {"msl": (mh, maps)}          # steps: the hours and the maps [member, hour, y, x] of what the moving maps show
     if model.gusts:
         hs = range(DAY[0] + model.step, DAY[1] + 1, model.step)
         with ThreadPoolExecutor(6) as ex:
-            got["gust"] = np.max(np.stack(list(ex.map(lambda h: at_time(model, run, when(h), "gust"), hs))), 0)[pick]
-    for name in ("rain", "snow"):
-        if name in model.falls:
-            got[name] = fallen(model, run, when(DAY[0]), when(DAY[1]), name)[pick]
+            a = np.stack(list(ex.map(lambda h: at_time(model, run, when(h), "gust"), hs)), 1)[pick]
+        got["gust"] = a.max(1)
+        if model.step == 3:                       # a gust of the last 6 hours cannot be put next to one of the last 3
+            steps["gust"] = ([DAY[0], *hs], np.concatenate([a[:, :1], a], 1))
+    if "rain" in model.falls:
+        got["rain"] = fallen(model, run, when(DAY[0]), when(DAY[1]), "rain")[pick]
+    if "snow" in model.falls:
+        hs = range(DAY[0], DAY[1] + 1, 6)
+        a = [fallen(model, run, when(h - 6), when(h), "snow")[pick] for h in hs[1:]]
+        a = np.cumsum(np.stack([np.zeros_like(a[0]), *a], 1), 1)
+        got["snow"], steps["fall"] = a[:, -1], (list(hs), a)
     for name, a in got.items():
         for i, m in enumerate(members):
             # the windiest, wettest or snowiest tenth of each region
@@ -123,8 +146,15 @@ def build(model, run):
                 rows = got[f][ok & np.array([m["s"] == s for m in members])]
                 if len(rows):
                     means.setdefault(s, {})[f] = {"n": len(rows), "grid": pack(rows.mean(0), f)}
+    hourly = {}
+    for f, (hs, a) in steps.items():
+        ok = ~np.isnan(a).any((1, 2, 3)) if f != "msl" else np.ones(len(members), bool)
+        for s in SCENARIOS:
+            rows = a[ok & np.array([m["s"] == s for m in members])]
+            if len(rows):
+                hourly.setdefault(s, {})[f] = {"n": len(rows), "z": zipped(at_frames(np.nanmean(rows, 0), hs), f)}
     print(f"{model.id} {iso(run)}: {len(members)} members, {time.time() - t0:.0f} s", flush=True)
-    return {"id": model.id, "run": iso(run), "made": iso(dt.datetime.now(UTC)), "members": members, "chance": chance, "means": means}
+    return {"id": model.id, "run": iso(run), "made": iso(dt.datetime.now(UTC)), "members": members, "chance": chance, "means": means, "hours": hourly}
 
 
 def share(members):
@@ -156,44 +186,34 @@ def trend(history):
     return out
 
 
-def typical(name, data):
-    """The member nearest the middle of its scenario, from the models that have 3-hourly maps with wind and snow."""
-    rows = [(i, m) for i, d in data.items() for m in d["members"] if m["s"] == name]
-    usable = [(i, m) for i, m in rows if MODELS[i].step == 3 and MODELS[i].gusts and "snow" in MODELS[i].falls and m["t"]]
-    if not usable:
-        return None
-    def v(m):
-        c = m["c"] or [LAST, m["t"][-1][2] if m["t"] else 55]
-        return [c[0] / 6, c[1] / .8, (m["p"] or 990) / 6]
-    every = np.array([v(m) for _, m in rows if m["t"]])
-    mid = np.median(every, 0)
-    i, m = min(usable, key=lambda r: float(np.abs(np.array(v(r[1])) - mid).sum()) + (3 if r[1]["c"] is None and name != "none" else 0))
-    return i, m
-
-
 def quart(v):
     v = [x for x in v if x is not None]
     return [round(float(q)) for q in np.percentile(v, [25, 50, 75])] if v else None
 
 
-def scene(model, run, m):
-    """Hourly story of one member for the moving map: pressure, mean wind and snow so far."""
-    hs = list(range(0, LAST + 1, 3))
-    empty = np.full((len(LAT), len(LON)), np.nan)
-    def one(name):
-        a = list(ex.map(lambda h: at_time(model, run, when(h), name, [m]), hs))
-        a = [empty if x is None else x[0] for x in a]
-        for k in range(1, len(a)):               # past the end of the run the last map stays
-            a[k] = a[k - 1] if np.isnan(a[k]).all() else a[k]
-        return a
-    with ThreadPoolExecutor(6) as ex:
-        p, w = one("msl"), one("wind")
-        def fall(h):
-            return fallen(model, run, when(h - 3), when(h), "snow", [m])[0] if DAY[0] < h <= DAY[1] else np.zeros((len(UKLAT), len(UKLON)))
-        s = np.cumsum(np.nan_to_num(np.stack(list(ex.map(fall, hs)))), 0)
-    p = np.clip(np.round((np.stack(p)[(slice(None),) + SCENE] - 930) * 2), 0, 255).astype("u1")
-    w = np.clip(np.round(np.nan_to_num(np.stack(w)[(slice(None),) + SCENE]) * 2), 0, 255).astype("u1")
-    return p.tobytes() + w.tobytes() + np.clip(np.round(s * 5), 0, 255).astype("u1").tobytes()
+def moving(data, s):
+    """The averages of one scenario at every hour of FRAMES: pressure, gust in the 3 hours before, snow so far, and the mean place of the low."""
+    out, blob = {}, b""
+    size = {"msl": (len(FRAMES),) + SHAPE, "gust": (len(FRAMES), len(UKLAT), len(UKLON)), "fall": (len(FRAMES), len(UKLAT), len(UKLON))}
+    for f in size:
+        total, weight, n = np.zeros(size[f]), 0, 0
+        for d in data.values():
+            x = d.get("hours", {}).get(s, {}).get(f)
+            if x:
+                w = x["n"] / len(d["members"])
+                total, weight, n = total + w * unzip(x["z"]).reshape(size[f]), weight + w, n + x["n"]
+        out[f] = n
+        blob += np.round(total / (weight or 1)).astype("u1").tobytes()
+    low = []
+    for h in FRAMES:
+        at = [(1 / len(d["members"]), [np.interp(h, [p[0] for p in m["t"]], [p[k] for p in m["t"]]) for k in (1, 2, 3)])
+              for d in data.values() for m in d["members"] if m["s"] == s and m["t"] and m["t"][0][0] <= h <= m["t"][-1][0]]
+        every = sum(1 / len(d["members"]) for d in data.values() for m in d["members"] if m["s"] == s)
+        w = sum(a[0] for a in at)
+        if s != "none" and at and w >= .6 * every:            # fewer than that and the average would jump
+            low.append([h, *(round(float(sum(a[0] * a[1][k] for a in at) / w), 1) for k in range(3))])
+    out["low"] = low
+    return out, blob
 
 
 def publish(out, data, history, now):
@@ -204,7 +224,7 @@ def publish(out, data, history, now):
     scenarios, blob = [], b""
     for s in SCENARIOS:
         rows = [m for d in data.values() for m in d["members"] if m["s"] == s]
-        x = {"id": s, "chance": chance[s], "members": len(rows), "rep": None}
+        x = {"id": s, "chance": chance[s], "members": len(rows)}
         cross = [m["c"] for m in rows if m["c"]]
         if cross:
             x["cross"] = {"hours": quart([c[0] for c in cross]), "n": len(cross)}
@@ -214,17 +234,9 @@ def publish(out, data, history, now):
             if v:
                 x[f] = [quart([r[k] for r in v]) for k in range(len(REGIONS["names"]))]
         x["mean"] = {f: average(data, s, f) for f in SCALE}
-        rep = typical(s, data)
-        if rep:
-            i, m = rep
-            try:
-                b = scene(MODELS[i], parse(data[i]["run"]), m["m"])
-                near = [p for p in near_uk(m["t"]) if p[0] >= OLD]
-                x["rep"] = {"model": i, "m": m["m"], "at": len(blob), "t": m["t"],
-                            "show": min(near, key=lambda p: abs(p[1] + 2.5) + .02 * abs(p[2] - 54))[0] if near else 42}
-                blob += b
-            except Exception as e:      # the page can do without one moving map
-                print(f"no map for {s}: {type(e).__name__} {e}")
+        x["hour"], b = moving(data, s)
+        x["hour"]["at"] = len(blob)
+        blob += b
         scenarios.append(x)
     layers = {}
     for k in CHANCES:
@@ -241,10 +253,10 @@ def publish(out, data, history, now):
         regions.append(row)
     models = [{"id": i, "name": M.name, "centre": M.centre, "kind": M.kind_, "size": len(M.members),
                **({"run": data[i]["run"], "made": data[i]["made"], "share": shares[i], "n": len(data[i]["members"]), "next": iso(following(M, parse(data[i]["run"])))} if i in data else {"run": None})} for i, M in MODELS.items()]
-    page = {"made": iso(now), "start": iso(START), "last": LAST, "chance": chance, "models": models, "trend": trend(history)[-20:], "scenarios": scenarios,
+    page = {"made": iso(now), "start": iso(START), "last": LAST, "frames": FRAMES, "chance": chance, "models": models, "trend": trend(history)[-20:], "scenarios": scenarios,
             "tracks": [{"o": i, "m": m["m"], "s": m["s"], "p": m["p"], "t": [v for p in m["t"] for v in p]} for i, d in data.items() for m in d["members"]],
             "layers": layers, "regions": regions,
-            "grid": {"scene": [float(LON[SCENE[1]][0]), float(LAT[SCENE[0]][0]), .5, len(LON[SCENE[1]]), len(LAT[SCENE[0]]), LAST // 3 + 1],
+            "grid": {"scene": [float(LON[SCENE[1]][0]), float(LAT[SCENE[0]][0]), .5, len(LON[SCENE[1]]), len(LAT[SCENE[0]]), len(FRAMES)],
                      "uk": [float(UKLON[0]), float(UKLAT[0]), .25, len(UKLON), len(UKLAT)]}}
     # a new name each time, so that a browser never puts new numbers with old maps; the last three stay for pages that are open
     page["scenes"] = f"scenes-{now:%Y%m%d%H%M%S}.bin.gz"
@@ -298,7 +310,7 @@ def main():
             run = newest(MODELS[i], now)
             if run is None:
                 print(f"{i}: no complete run found")
-            elif a.all or i not in data or parse(data[i]["run"]) < run:
+            elif a.all or "hours" not in data.get(i, {}) or parse(data[i]["run"]) < run:
                 data[i] = build(MODELS[i], run)
                 history.setdefault(i, {})[iso(run)] = share(data[i]["members"])
                 write(a.out, f"models/{i}.json", data[i]); write(a.out, "history.json", history); new += 1
