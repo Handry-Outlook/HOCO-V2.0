@@ -176,7 +176,7 @@ a.dark.r:hover{background:#1f2630}
     <div class="side">
       <div class="pills" role="group" aria-label="Forecast type">
         <button class="pill" type="button" data-p="manual" aria-pressed="false">Forecaster</button>
-        <button class="pill" type="button" data-p="traditional" aria-pressed="false">Automatic</button>
+        <button class="pill" type="button" data-p="auto" aria-pressed="false">AI HOCO</button>
         <button class="pill" type="button" data-p="hourcast" aria-pressed="false">Hourcast</button>
       </div>
       <p class="pnote" id="pnote"></p>
@@ -186,7 +186,7 @@ a.dark.r:hover{background:#1f2630}
       <div class="darks">
         <div class="dark" id="severeCard" hidden><b>Severe outline</b><small>Black outline: gusts 50 kt+, hail 2 cm+, tornado or flash flooding</small></div>
         <a class="dark r" id="nowCard" href="map.html?view=nowcast"><b>The next 3 hours: Nowcast →</b><small>Beta · live radar and lightning, and storms that are about to form</small></a>
-        <a class="dark r" id="fullCard" href="./"><b>Open the full map →</b><small>AI HOCO · every run · compare · export · storm alerts</small></a>
+        <a class="dark r" id="fullCard" href="./"><b>Open the full map →</b><small>Every forecast and run · compare · export · storm alerts</small></a>
       </div>
     </div>
 
@@ -226,6 +226,9 @@ a.dark.r:hover{background:#1f2630}
   // The automatic forecast's bands are a chance of lightning; how severe storms get is rated separately (Level 1-3).
   const AUTO_TEXT = ['Isolated storms possible', 'Scattered storms possible', 'Numerous storms possible', 'Widespread storms likely', 'Storms very likely'];
   const GB = ['England', 'Scotland'];
+  // The automatic forecast shown here: AI HOCO where it runs (Great Britain), Traditional HOCO in the other regions.
+  const autoFor = (r) => GB.includes(r) ? 'ai' : 'traditional';
+  const isAuto = (p) => p === 'ai' || p === 'traditional';
   const band = (p) => { let c = null; for (const [m, f] of BANDS) if (p >= m) c = f; return c; };
   const levelOf = (p) => { let l = 0; LEVELS.forEach(([, m], i) => { if (p >= m) l = i + 1; }); return l; };
   const ink = (hex) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 140 ? '#111' : '#fff'; };
@@ -248,9 +251,10 @@ a.dark.r:hover{background:#1f2630}
   let tzRegion = null; try { tzRegion = TZ[Intl.DateTimeFormat().resolvedOptions().timeZone] || null; } catch (e) { }
   const q = new URLSearchParams(location.search);
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('hocoHome') || '{}'); } catch (e) { }
+  const startRegion = okRegion(q.get('region')) ? q.get('region') : okRegion(saved.region) ? saved.region : tzRegion || 'England';
   const want = {
-    region: okRegion(q.get('region')) ? q.get('region') : okRegion(saved.region) ? saved.region : tzRegion || 'England',
-    product: ['manual', 'traditional', 'hourcast'].includes(q.get('view')) ? q.get('view') : 'traditional',
+    region: startRegion,
+    product: ['manual', 'hourcast'].includes(q.get('view')) ? q.get('view') : autoFor(startRegion),
     day: 0
   };
   let userRegion = !!saved.byUser || okRegion(q.get('region'));
@@ -259,7 +263,7 @@ a.dark.r:hover{background:#1f2630}
 
   // ---------- the map: the full HOCO map in its simple "lite" form ----------
   const frame = $('frame'), win = () => frame.contentWindow;
-  const viewParam = (u) => { if (want.product === 'manual') u.searchParams.set('view', 'manual'); if (want.product === 'hourcast') u.searchParams.set('view', 'timing'); };
+  const viewParam = (u) => { if (want.product === 'manual') u.searchParams.set('view', 'manual'); if (want.product === 'hourcast') u.searchParams.set('view', 'timing'); if (want.product === 'ai') u.searchParams.set('view', 'ai'); };
   (() => { const u = new URL('./', location.href);
     ['embed', 'lite'].forEach(k => u.searchParams.set(k, '1')); u.searchParams.set('layers', 'radar,strikes'); u.searchParams.set('theme', 'light');
     u.searchParams.set('region', want.region); u.searchParams.set('day', want.day); viewParam(u); frame.src = u.href; })();
@@ -274,12 +278,14 @@ a.dark.r:hover{background:#1f2630}
     try { localStorage.setItem('hocoHome', JSON.stringify({ region: want.region, byUser: userRegion })); } catch (e) { }
     render(); syncLinks(); send();
   }
-  document.querySelectorAll('.pill').forEach(b => b.onclick = () => choose({ product: b.dataset.p }));
+  document.querySelectorAll('.pill').forEach(b => b.onclick = () => choose({ product: b.dataset.p === 'auto' ? autoFor(want.region) : b.dataset.p }));
   // Region: tap another region's box on the map (the map switches itself and tells this page)
+  // the same kind of forecast in another region: not every region has the forecaster's outlook or AI HOCO
+  const productIn = (r) => isAuto(want.product) || (want.product === 'manual' && !GB.includes(r)) ? autoFor(r) : want.product;
   function mapRegion(r) {
     if (!okRegion(r) || r === want.region) return;
     userRegion = true; if (here && here.region !== r) here = null;
-    choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+    choose({ region: r, product: productIn(r) }, false);
   }
 
   // ---------- near you: the browser asks once; with permission kept, the page finds you on each visit ----------
@@ -293,7 +299,7 @@ a.dark.r:hover{background:#1f2630}
     if (quiet && userRegion && r !== want.region) return;
     if (!quiet) userRegion = false;
     here = { lat, lon, region: r };
-    if (r !== want.region) choose({ region: r, product: !GB.includes(r) && want.product === 'manual' ? 'traditional' : want.product }, false);
+    if (r !== want.region) choose({ region: r, product: productIn(r) }, false);
     send(); render();
   }
   function locate(quiet) {
@@ -320,12 +326,14 @@ a.dark.r:hover{background:#1f2630}
   }
   function render() {
     const gb = GB.includes(want.region), s = current() ? state : null, manual = want.product === 'manual';
-    document.querySelectorAll('.pill').forEach(b => { const p = b.dataset.p; b.setAttribute('aria-pressed', p === want.product);
+    document.querySelectorAll('.pill').forEach(b => { const p = b.dataset.p; b.setAttribute('aria-pressed', p === want.product || (p === 'auto' && isAuto(want.product)));
+      if (p === 'auto') b.textContent = gb ? 'AI HOCO' : 'Automatic';
       b.disabled = (p === 'manual' && !gb) || (p === 'hourcast' && state?.hourcast === false); });
     { const r = want.region === 'Ireland' ? 'England' : want.region, on = ['England', 'Scotland', 'Germany', 'Poland', 'Baltics', 'France'].includes(r); $('nowCard').hidden = !on; if (on) $('nowCard').href = 'map.html?view=nowcast&region=' + r; }
     const issued = state?.manualRegion ? state.days.filter(d => d.manualRank).length : 0;
     $('pnote').textContent = {
       manual: gb ? 'Drawn by our forecaster on thunderstorm days.' : 'Forecaster outlooks cover Great Britain only.',
+      ai: `HOCO blends several weather models and corrects them with what it learned from past lightning, every 3 hours (beta).${issued ? ' A forecaster outlook is out too.' : ''}`,
       traditional: `HOCO blends several weather models, every 3 hours.${gb && issued ? ' A forecaster outlook is out too.' : ''}`,
       hourcast: 'When storms are most likely, one hour at a time (beta).'
     }[want.product];
@@ -373,11 +381,12 @@ a.dark.r:hover{background:#1f2630}
       $('ttlDate').textContent = short + ' · none issued';
       if (want.product === 'manual') {
         $('heroTitle').textContent = `No forecaster outlook ${when}`;
-        $('heroText').textContent = 'Our forecaster draws outlooks on thunderstorm days, mostly in summer. HOCO’s automatic forecast is always on.';
-        $('heroBtn').textContent = 'Show the automatic forecast'; $('heroBtn').onclick = () => choose({ product: 'traditional' }); $('heroAct').hidden = false;
+        $('heroText').textContent = 'Our forecaster draws outlooks on thunderstorm days, mostly in summer. AI HOCO is always on.';
+        $('heroBtn').textContent = 'Show AI HOCO'; $('heroBtn').onclick = () => choose({ product: autoFor(want.region) }); $('heroAct').hidden = false;
       } else {
         $('heroTitle').textContent = `No forecast for ${when} yet`;
         $('heroText').textContent = 'New forecasts arrive every 3 hours. The radar and lightning on the map are live.';
+        if (want.product === 'ai') { $('heroBtn').textContent = 'Show Traditional HOCO'; $('heroBtn').onclick = () => choose({ product: 'traditional' }); $('heroAct').hidden = false; }
       }
       $('chip').textContent = 'Nothing issued'; return;
     }
@@ -401,8 +410,8 @@ a.dark.r:hover{background:#1f2630}
       if (slot) $('ttlDate').textContent = slot;
     } else {
       $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk of thunderstorms ${when}` : `Thunderstorms unlikely ${when}`;
-      $('heroText').textContent = `Highest chance ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. HOCO’s automatic forecast${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}.`;
-      $('chip').textContent = valid ? 'Covers ' + valid : 'Automatic forecast';
+      $('heroText').textContent = `Highest chance ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. ${want.product === 'ai' ? 'AI HOCO' : 'HOCO’s automatic forecast'}${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}.`;
+      $('chip').textContent = valid ? 'Covers ' + valid : want.product === 'ai' ? 'AI HOCO' : 'Automatic forecast';
     }
   }
 
@@ -413,7 +422,7 @@ a.dark.r:hover{background:#1f2630}
     const first = !ready; ready = true; state = e.data;
     if (first && (here || state.product !== want.product || state.day !== want.day || state.region !== want.region)) send();
     // The forecaster's outlook comes first when one is out for today (unless the visitor already chose).
-    if (!picked && state.manualReady && state.manualRegion && state.days[0]?.manualRank && want.product === 'traditional' && want.day === 0) { picked = true; choose({ product: 'manual' }, false); return; }
+    if (!picked && state.manualReady && state.manualRegion && state.days[0]?.manualRank && isAuto(want.product) && want.day === 0) { picked = true; choose({ product: 'manual' }, false); return; }
     render();
   });
   render(); syncLinks();
