@@ -8,3 +8,9 @@ export function level(maps, isNew) {
   return maps.map((p, i) => { if (!p) return p; const h = Math.min(2, i / 4), n = Math.floor(h), f = h - n, [a, b, c, d] = FIT[n].map((v, j) => v * (1 - f) + FIT[Math.min(2, n + 1)][j] * f), o = new Float32Array(p.length);
     for (let k = 0; k < p.length; k++) { if (p[k] < .002) continue; const v = Math.min(.999, p[k]), x = Math.log(v / (1 - v)), w = 1 - isNew[k]; o[k] = 1 / (1 + Math.exp(-(a + b * x + w * (c + d * x)))); } return o; });
 }
+// The UK in the cold half of the year. The Nowcast learned from storm days, so in winter showers its chances were several times too high (181 starts from January to March and October to December 2026, checked by leaving days out).
+// There the log odds x of a chance become a + b x: every chance shrinks, high ones beside real storms least. At full strength from 15 October to 15 March, fading to nothing by 15 April and up to 15 September, so the storm season stays as it was tested.
+const COLD = [[-.84, 1.13], [-.46, 1.22], [-.12, 1.54]];
+export function winter(T) { const t = new Date(T * 1000), d = (T - Date.UTC(t.getUTCFullYear(), 0, 1) / 1000) / 86400, up = (a, b) => Math.min(1, Math.max(0, (d - a) / (b - a))); return Math.max(1 - up(74, 105), up(257, 287)); }
+export function cold(p, i, s) { if (!p || !s) return p; const h = Math.min(2, i / 4), n = Math.floor(h), f = h - n, [a, b] = COLD[n].map((v, j) => v * (1 - f) + COLD[Math.min(2, n + 1)][j] * f), o = new Float32Array(p.length);
+  for (let k = 0; k < p.length; k++) { if (p[k] < .002) { o[k] = p[k] * (1 - s); continue; } const v = Math.min(.999, p[k]), x = Math.log(v / (1 - v)); o[k] = 1 / (1 + Math.exp(-(x + s * Math.min(0, a + (b - 1) * x)))); } return o; }
