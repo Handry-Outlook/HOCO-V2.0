@@ -1,0 +1,28 @@
+#!/bin/bash
+# Looks for new ensemble runs every few minutes and puts the files on the branch new-year-data, as one commit.
+#   watch.sh DATA PUSH_URL SECONDS
+# It ends after SECONDS, or when New Year is over (END, UTC). All of it is in one function, because the update of the code below
+# may replace this file while it runs.
+main() {
+  local data=$1 url=$2 last=$((SECONDS + $3)) wait=${WAIT:-300} end=${END:-2027010400} build=${BUILD:-python scripts/new-year/build.py}
+  put() {
+    [ -f "$data/latest.json" ] || { echo "::warning::No ensemble could be read."; return; }
+    git -C "$data" add -A
+    git -C "$data" diff --cached --quiet && return
+    git -C "$data" checkout -q --orphan next && git -C "$data" commit -q -m "New Year low: newest runs" && git -C "$data" branch -M fresh || return
+    for i in 1 2 3; do git -C "$data" push -q -f "$url" fresh:new-year-data && { echo "$(date -u +%H:%M) published"; return; }; sleep 5; done
+    echo "::warning::The files could not be pushed; the next round tries again."
+    git -C "$data" update-ref -d HEAD          # so that the next round sees them as new
+  }
+  while [ "$(date -u +%Y%m%d%H)" -lt "$end" ]; do
+    git fetch -q --depth 1 origin main && git reset -q --hard FETCH_HEAD || echo "::warning::The newest code could not be read."
+    # AIGEFS takes minutes, because NOAA limits requests, so it does not hold up the others
+    for ids in ifs,aifs,mogreps,gefs,icon,geps aigefs; do
+      timeout 1500 $build "$data" --only $ids || echo "::warning::The build of $ids failed."
+      put
+    done
+    [ $SECONDS -ge $last ] && break
+    sleep "$wait"
+  done
+}
+main "$@"; exit

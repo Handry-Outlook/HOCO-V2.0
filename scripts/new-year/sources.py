@@ -358,7 +358,7 @@ class Geps(Model):
 class AiGefs(Model):
     """This server blocks whoever asks too often (120 requests a minute), so each file is fetched once and whole, two in a second at most."""
     id, name, centre, kind_ = "aigefs", "NOAA AIGEFS", "NOAA", "ai"
-    late, gusts, falls, step = 7.0, False, ("rain",), 6
+    late, gusts, falls, step = 4.25, False, ("rain",), 6
     members = list(range(0, 31))
     _had, _lock, _next = {}, threading.Lock(), 0.0
 

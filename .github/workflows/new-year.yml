@@ -1,9 +1,9 @@
 name: New Year low
-# The one-off page v3/new-year.html. Each time an ensemble has a new run, scripts/new-year/build.py sorts its members and the files go to
+# The one-off page v3/new-year.html. One job stays on and looks for new runs every 5 minutes; when an ensemble has one, scripts/new-year/build.py sorts its members and the files go to
 # the branch new-year-data, as one commit. It stops by itself after 3 January 2027; then this file can go.
 on:
-  # GitHub starts timed jobs in this repo late, so it asks often, and also whenever a forecast batch starts or the site is updated,
-  # like nowcast-second.yml. If there is no new run, nothing is written.
+  # Timed jobs in this repo start hours late, so this one does not wait for them: a job runs for 5 hours and then starts the next one.
+  # The triggers here only start it again if that chain ever breaks. While a job is on, a second one waits.
   schedule:
     - cron: "2-52/10 * * * *"
   workflow_run:
@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write      # to start the next job
 concurrency:
   group: new-year
   cancel-in-progress: false
@@ -19,7 +20,7 @@ jobs:
   build:
     if: github.repository == 'Handry-Outlook/HOCO-V2.0'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 350
     steps:
       - name: Is it still New Year?
         id: on
@@ -32,24 +33,21 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: scripts/new-year/requirements.txt
-      - name: Sort the new runs
+      - name: Get ready
         if: steps.on.outputs.yes
         run: |
           pip install -q -r scripts/new-year/requirements.txt
           git clone -q --depth 1 --branch new-year-data "https://github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/data" 2>/dev/null \
             || { git init -q -b new-year-data "$RUNNER_TEMP/data"; cp scripts/new-year/seed/history.json "$RUNNER_TEMP/data/"; }
-          python scripts/new-year/build.py "$RUNNER_TEMP/data"
-      - name: Put the files on the branch
+          git config --global user.name "hoco-nowcast[bot]"
+          git config --global user.email "hoco-nowcast@users.noreply.github.com"
+      - name: Watch for new runs
         if: steps.on.outputs.yes
         env:
           TOKEN: ${{ github.token }}
-        run: |
-          cd "$RUNNER_TEMP/data"
-          [ -f latest.json ] || { echo "::error::No ensemble could be read."; exit 1; }
-          git config user.name "hoco-nowcast[bot]"
-          git config user.email "hoco-nowcast@users.noreply.github.com"
-          git add -A
-          git diff --cached --quiet && { echo "Nothing new."; exit 0; }
-          git checkout -q --orphan fresh
-          git commit -q -m "New Year low: newest runs"
-          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" fresh:new-year-data
+        run: bash scripts/new-year/watch.sh "$RUNNER_TEMP/data" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" 18000
+      - name: Start the next job
+        if: steps.on.outputs.yes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/new-year.yml/dispatches" -f ref=main
