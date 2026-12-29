@@ -110,6 +110,7 @@ MPH = 2.236936
 class Model:
     every = 6            # hours between runs
     late = 8             # usual hours from run time to complete files
+    slow = 0             # and this much more for the 06 and 18 UTC runs
     gusts = True
     falls = ("rain", "snow")
     step = 3             # hours between maps
@@ -172,7 +173,9 @@ class Ecmwf(Model):
         return grib(self.fetch(self.path(run, h, kind) + ".grib2", *ix[m, param]), uk)
 
     def ready(self, run, h):
-        return all(any(exists(host + self.path(run, h, self.kind(m)) + ".index") for host in self.HOSTS) for m in (0, 1))
+        """When Google has it: up to 1.6 hours after Amazon for the 06 and 18 UTC runs, but Amazon refuses so many requests
+        that a run cannot be read from there. Amazon only fills in single files."""
+        return all(exists(self.HOSTS[0] + self.path(run, x, self.kind(m)) + ".index") for m in (0, 1) for x in (h, h // 12 * 6))
 
     def field(self, run, h, m, name):
         if name == "msl":
@@ -212,7 +215,7 @@ class IfsEns(Ecmwf):
 
 class AifsEns(Ecmwf):
     id, name, centre, kind_ = "aifs", "ECMWF AIFS ENS", "ECMWF", "ai"
-    sys, late, metres, gusts, step = "aifs-ens", 6.0, False, False, 6
+    sys, late, slow, metres, gusts, step = "aifs-ens", 6.25, 1.25, False, False, 6
     members = list(range(0, 51))
 
     def kind(self, m):

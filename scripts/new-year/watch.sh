@@ -16,9 +16,9 @@ main() {
   }
   while [ "$(date -u +%Y%m%d%H)" -lt "$end" ]; do
     git fetch -q --depth 1 origin main && git reset -q --hard FETCH_HEAD || echo "::warning::The newest code could not be read."
-    # AIGEFS takes minutes, because NOAA limits requests, so it does not hold up the others
-    for ids in ifs,aifs,mogreps,gefs,icon,geps aigefs; do
-      timeout 1500 $build "$data" --only $ids || echo "::warning::The build of $ids failed."
+    # one at a time, so that a centre that is slow or down does not hold up the others; AIGEFS takes minutes, because NOAA limits requests
+    for id in ifs aifs mogreps gefs icon geps aigefs; do
+      timeout 900 $build "$data" --only $id || echo "::warning::The build of $id failed."
       put
     done
     [ $SECONDS -ge $last ] && break

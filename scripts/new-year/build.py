@@ -38,7 +38,7 @@ def following(model, run):
     c = run + dt.timedelta(hours=model.every)
     while not covers(model, c):
         c += dt.timedelta(hours=model.every)
-    return c + dt.timedelta(hours=model.late)
+    return c + dt.timedelta(hours=model.late + (model.slow if c.hour % 12 else 0))
 
 
 SCALE = {"gust": 2, "snow": 5}                          # how the averages are packed in one byte: mph and cm times this
