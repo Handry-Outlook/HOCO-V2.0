@@ -253,7 +253,7 @@ def publish(out, data, history, now):
         regions.append(row)
     models = [{"id": i, "name": M.name, "centre": M.centre, "kind": M.kind_, "size": len(M.members),
                **({"run": data[i]["run"], "made": data[i]["made"], "share": shares[i], "n": len(data[i]["members"]), "next": iso(following(M, parse(data[i]["run"])))} if i in data else {"run": None})} for i, M in MODELS.items()]
-    page = {"made": iso(now), "start": iso(START), "last": LAST, "frames": FRAMES, "chance": chance, "models": models, "trend": trend(history)[-20:], "scenarios": scenarios,
+    page = {"made": iso(now), "start": iso(START), "last": LAST, "frames": FRAMES, "chance": chance, "models": models, "trend": trend(history), "scenarios": scenarios,
             "tracks": [{"o": i, "m": m["m"], "s": m["s"], "p": m["p"], "t": [v for p in m["t"] for v in p]} for i, d in data.items() for m in d["members"]],
             "layers": layers, "regions": regions,
             "grid": {"scene": [float(LON[SCENE[1]][0]), float(LAT[SCENE[0]][0]), .5, len(LON[SCENE[1]]), len(LAT[SCENE[0]]), len(FRAMES)],
@@ -290,12 +290,17 @@ def main():
     a = ap.parse_args()
     now = dt.datetime.now(UTC)
     ids = [i for i in (a.only.split(",") if a.only else MODELS)]
-    history = read(a.out, "history.json", {})
+    history, new = read(a.out, "history.json", {}), 0
+    for i, h in read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed"), "history.json", {}).items():      # past runs added by hand
+        for r in h.keys() - history.get(i, {}).keys():
+            history.setdefault(i, {})[r] = h[r]; new = 1
+    if new and not a.history:
+        write(a.out, "history.json", history)
     if a.history:
         for i in ids:
             for r in a.history:
                 run = dt.datetime.strptime(r, "%Y%m%d%H").replace(tzinfo=UTC)
-                if run.hour % MODELS[i].every or iso(run) in history.get(i, {}):
+                if run.hour % MODELS[i].every or iso(run) in history.get(i, {}) or not covers(MODELS[i], run):      # a run that ends too early misses the low
                     continue
                 try:
                     history.setdefault(i, {})[iso(run)] = share(paths(MODELS[i], run, max(6, MODELS[i].step)))
@@ -304,7 +309,6 @@ def main():
                 except Exception as e:
                     print(f"{i} {r}: {type(e).__name__} {e}", flush=True)
     data = {i: d for i in MODELS if (d := read(a.out, f"models/{i}.json", None))}
-    new = 0
     for i in ids if not (a.again or a.history) else []:
         try:
             run = newest(MODELS[i], now)

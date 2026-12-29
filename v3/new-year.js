@@ -288,28 +288,95 @@ function regions() {
 // ---------- ensembles and trend ----------
 const parts = (share) => IDS.filter(i => Math.round(share[i]) > 0).map(i => { const x = el('span', { title: `${PATHS[i].name}: ${Math.round(share[i])}%` }); x.style.background = PATHS[i].col; x.style.color = PATHS[i].on; x.style.flex = `${share[i]} 1 0`; x.dataset.v = share[i]; return x; });
 const names = () => el('div', { className: 'legend' }, ...IDS.map(i => { const x = el('i'); x.style.background = PATHS[i].col; return el('span', {}, x, PATHS[i].name); }));
-function models() {
-  const row = (cls, b, s, share, note) => { const st = el('div', { className: 'stack' }, ...parts(share)); st.childNodes.forEach(x => { if (+x.dataset.v >= 7) x.textContent = Math.round(x.dataset.v) + '%'; }); st.role = 'img'; st.ariaLabel = IDS.map(i => `${PATHS[i].name} ${Math.round(share[i])}%`).join(', '); return el('div', { className: 'model ' + cls }, el('div', {}, el('b', { textContent: b }), el('small', { textContent: s })), st, el('small', { textContent: note })); };
-  const on = D.models.filter(m => m.run);
-  $('models').replaceChildren(row('total', 'All together', `${on.length} ensembles, ${on.reduce((a, m) => a + m.n, 0)} members`, D.chance, ''),
-    ...on.map(m => { const n = due(m); return row('', m.name, `${m.n} members, ${m.kind === 'ai' ? 'AI model' : 'physics model'}`, m.share, `Run ${runName(m.run)}. Next about ${clock(n)}, ${day(n)}`); }), names());
+let past = {}, when = '', who = '';      // past: the odds of every run kept, by ensemble; when: '' for the newest runs; who: '' for all together
+const say = (share) => IDS.map(i => `${PATHS[i].name} ${Math.round(share[i])}%`).join(', ');
+/** What the ensembles said at a run time: the newest run each had then, no more than 12 hours older, as in trend() in build.py. */
+function rows() {
+  const on = D.models.filter(m => m.run), kind = (m) => m.kind === 'ai' ? 'AI model' : 'physics model';
+  if (!when) return [{ name: 'All together', small: `${on.length} ensembles, ${on.reduce((a, m) => a + m.n, 0)} members`, share: D.chance, note: '' },
+    ...on.map(m => { const n = due(m); return { id: m.id, name: m.name, small: `${m.n} members, ${kind(m)}`, share: m.share, run: m.run, note: `Run ${runName(m.run)}. Next about ${clock(n)}, ${day(n)}` }; })];
+  const t = D.trend.find(x => x.run === when);
+  return [{ name: 'All together', small: `${t.models} ensembles`, share: t.chance, note: '' }, ...D.models.filter(m => past[m.id]).map(m => {
+    const run = Object.keys(past[m.id]).filter(r => r <= when && Date.parse(when) - Date.parse(r) <= 432e5).sort().at(-1);
+    return { id: m.id, name: m.name, small: kind(m), share: run && past[m.id][run], run, note: run ? `Run ${runName(run)}` : 'No run kept from this time' };
+  })];
 }
+function models() {
+  const row = (r, k) => {
+    const st = el('div', { className: 'stack' }, ...(r.share ? parts(r.share) : [])); st.childNodes.forEach(x => { if (+x.dataset.v >= 7) x.textContent = Math.round(x.dataset.v) + '%'; });
+    if (r.share) { st.role = 'img'; st.ariaLabel = say(r.share); } else st.classList.add('empty');
+    const more = el('button', { type: 'button', className: 'more', textContent: 'Past runs', ariaLabel: `Past runs of ${k ? r.name : 'all together'}` });
+    more.onclick = () => { who = r.id || ''; trend(); $('h-trend').scrollIntoView({ behavior: css.matches ? 'auto' : 'smooth' }); };
+    return el('div', { className: 'model' + (k ? '' : ' total') }, el('div', {}, el('b', { textContent: r.name }), el('small', { textContent: r.small })), st, el('div', { className: 'foot' }, ...(r.note ? [el('small', { textContent: r.note })] : []), more));
+  };
+  const times = D.trend.map(t => t.run).reverse(); if (when && !times.includes(when)) when = '';
+  $('when').replaceChildren(el('option', { value: '', textContent: 'Newest runs' }), ...times.map(t => el('option', { value: t, textContent: `As of ${runName(t)}` }))); $('when').value = when;
+  $('older').disabled = $('when').selectedIndex >= times.length; $('newer').disabled = !when;
+  $('models').replaceChildren(...rows().map(row), names());
+}
+const go = (d) => { $('when').selectedIndex += d; when = $('when').value; models(); };
+$('when').onchange = () => go(0); $('older').onclick = () => go(1); $('newer').onclick = () => go(-1);
+
+/** The columns of the trend: the total, or one ensemble's own runs. */
+const steps = () => who ? Object.keys(past[who]).sort().map(run => ({ run, chance: past[who][run] })) : D.trend;
+const whose = () => who ? D.models.find(m => m.id === who).name : 'All together';
+const about = () => who ? `Each column is one run of ${whose()}, by itself.` : 'The total after each run time. Each column uses the newest run that every ensemble had by then.';
 function trend() {
-  $('trend').replaceChildren(...D.trend.map(t => { const bar = el('div', { className: 'bar' }, ...parts(t.chance)); bar.childNodes.forEach(x => { if (+x.dataset.v >= 8) x.textContent = x.dataset.v; }); return el('div', { className: 'col' }, bar, el('span', {}, t.run.slice(11, 13) + 'z', el('br'), day(new Date(t.run)))); }));
+  if (who && !past[who]) who = '';
+  $('who').replaceChildren(...[['', 'All together'], ...D.models.filter(m => past[m.id]).map(m => [m.id, m.name])].map(([id, name]) => { const b = el('button', { type: 'button', className: 'btn', textContent: name }); b.setAttribute('aria-pressed', id === who); b.onclick = () => { who = id; trend(); [...$('who').children].find(x => x.getAttribute("aria-pressed") === "true").focus({ preventScroll: true }); }; return b; }));
+  $('trendSub').textContent = about(); const T = steps();
+  $('trend').replaceChildren(...T.map((t, k) => { const bar = el('div', { className: 'bar' }, ...parts(t.chance)); bar.role = 'img'; bar.ariaLabel = `${runName(t.run)}: ${say(t.chance)}`; bar.childNodes.forEach(x => { if (+x.dataset.v >= 8) x.textContent = Math.round(x.dataset.v); }); return el('div', { className: 'col' }, bar, el('span', {}, t.run.slice(11, 13) + 'z', el('br'), k && T[k - 1].run.slice(0, 10) === t.run.slice(0, 10) ? '\u00a0' : day(new Date(t.run)))); }));
   $('trend').scrollLeft = 1e5; $('trend').parentNode.querySelector('.legend')?.remove(); $('trend').after(names());
   const th = (x, s) => { const e = el('th', { textContent: x }); e.scope = s; return e; };
-  $('trendTable').replaceChildren(el('thead', {}, el('tr', {}, th('Run', 'col'), ...IDS.map(i => th(PATHS[i].name, 'col')), th('Ensembles', 'col'))), el('tbody', {}, ...D.trend.slice().reverse().map(t => el('tr', {}, th(runName(t.run), 'row'), ...IDS.map(i => el('td', { textContent: t.chance[i] + '%' })), el('td', { textContent: t.models })))));
+  $('trendTable').replaceChildren(el('thead', {}, el('tr', {}, th('Run', 'col'), ...IDS.map(i => th(PATHS[i].name, 'col')), ...(who ? [] : [th('Ensembles', 'col')]))), el('tbody', {}, ...T.slice().reverse().map(t => el('tr', {}, th(runName(t.run), 'row'), ...IDS.map(i => el('td', { textContent: Math.round(t.chance[i]) + '%' })), ...(who ? [] : [el('td', { textContent: t.models })])))));
 }
 
-// ---------- the picture ----------
+// ---------- the pictures ----------
+const M = 44, SOFT = '#5a6b82';
+function page(W, H, sub) {      // a sheet with HOCO's head on it
+  const cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
+  const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
+  const fit = (w, s, t, room) => { F(w, s); F(w, s * Math.min(1, room / c.measureText(t).width)); };
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = '#2c6092'; c.fillRect(0, 0, W, 196);
+  F(900, 78); text('New Year Watch', M, 100, '#fff'); F(500, 29); text(sub, M, 152, '#dbe8f5');
+  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(D.made))}, ${day(new Date(D.made))}`, W - M, 152, '#dbe8f5', 'right');
+  return { cv, c, F, text, fit };
+}
+const keep = (cv, name) => cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-watch${name}-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
+function colours({ c, F, text }, y) {      // the key, in one line
+  let x = M; F(600, 22); for (const i of IDS) { c.fillStyle = PATHS[i].col; c.beginPath(); c.roundRect(x, y - 18, 20, 20, 4); c.fill(); text(PATHS[i].name, x + 29, y, INK); x += 29 + c.measureText(PATHS[i].name).width + 34; }
+}
+/** One stacked bar. Lying it reads left to right, standing from the bottom up, in the order of PATHS. */
+function stack({ c, F, text }, share, x, y, w, h, up, size, unit = '') {
+  const on = IDS.filter(i => Math.round(share[i]) > 0), sum = on.reduce((a, i) => a + share[i], 0), long = (up ? h : w) - 3 * (on.length - 1); let p = up ? y + h : x;
+  for (const i of on) {
+    const s = long * share[i] / sum, t = Math.round(share[i]) + unit; c.fillStyle = PATHS[i].col; up ? c.fillRect(x, p - s, w, s) : c.fillRect(p, y, s, h); F(700, size);
+    if (up ? s > size * 1.25 && c.measureText(t).width < w - 2 : s > c.measureText(t).width + 12) text(t, up ? x + w / 2 : p + s / 2, (up ? p - s / 2 : y + h / 2) + size * .36, PATHS[i].on, 'center');
+    p += up ? -s - 3 : s + 3;
+  }
+}
+$('saveModels').onclick = async () => {
+  await document.fonts.ready; const R = rows(), W = 1600, H = 366 + R.length * 92 + 74, P = page(W, H, 'Where each ensemble takes the New Year\'s Day low'), { c, F, text } = P;
+  F(800, 34); text('What each ensemble says', M, 256, INK); F(600, 25); text(when ? `As of ${runName(when)}` : 'Newest runs', W - M, 256, INK, 'right'); colours(P, 304);
+  R.forEach((r, k) => {
+    const y = 336 + k * 92 + (k ? 14 : 0); F(k ? 700 : 900, 27); text(r.name, M, y + 30, INK); F(500, 20); text(r.run ? `Run ${runName(r.run)}` : k ? r.note : r.small, M, y + 58, SOFT);
+    if (r.share) stack(P, r.share, 400, y, W - M - 400, 68, false, 26, '%'); else { c.fillStyle = '#eef3f8'; c.fillRect(400, y, W - M - 400, 68); }
+    if (!k) { c.fillStyle = '#b9c8da'; c.fillRect(M, y + 84, W - 2 * M, 3); }
+  });
+  F(500, 19.5); text('Share of each ensemble\'s members. Each one counts the same in the total. Paths are set by where the low crosses 2°W.', M, H - 34, SOFT);
+  keep(P.cv, '-ensembles' + (when ? '-' + when.slice(0, 13).replace('T', '-') + 'z' : ''));
+};
+$('saveTrend').onclick = async () => {
+  await document.fonts.ready; const T = steps(), W = 1600, H = 1000, P = page(W, H, 'How the odds for the New Year\'s Day low have moved'), { F, text } = P;
+  F(800, 34); text(whose(), M, 256, INK); F(600, 25); text(T.length > 1 ? `${runName(T[0].run)} to ${runName(T.at(-1).run)}` : runName(T[0].run), W - M, 256, INK, 'right'); colours(P, 304);
+  const gap = T.length > 24 ? 6 : 12, w = Math.min(150, (W - 2 * M - gap * (T.length - 1)) / T.length), s = Math.min(26, w * .42), x0 = M;
+  T.forEach((t, k) => { const x = x0 + k * (w + gap); stack(P, t.chance, x, 340, w, 520, true, s); F(700, Math.min(22, w * .4)); text(t.run.slice(11, 13) + 'z', x + w / 2, 890, INK, 'center'); if (!k || t.run.slice(0, 10) !== T[k - 1].run.slice(0, 10)) { F(500, 20); text(day(new Date(t.run)), x + (w < 60 ? 0 : w / 2), 918, SOFT, w < 60 ? 'left' : 'center'); } });
+  P.fit(500, 19.5, about(), W - 2 * M); text(`${about()} Numbers are percent.`, M, H - 34, SOFT);
+  keep(P.cv, '-odds' + (who ? '-' + who : ''));
+};
 $('save').onclick = async () => {
   if (!D) return; await document.fonts.ready;
-  const W = 1600, H = 2000, cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), M = 44, F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
-  const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
-  const on = D.models.filter(m => m.run);
-  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = '#2c6092'; c.fillRect(0, 0, W, 196);
-  F(900, 78); text('New Year Watch', M, 100, '#fff'); F(500, 29); text('Where the New Year\'s Day low could go, and what it could bring', M, 152, '#dbe8f5');
-  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(D.made))}, ${day(new Date(D.made))}`, W - M, 152, '#dbe8f5', 'right');
+  const W = 1600, { cv, c, F, text } = page(W, 2000, 'Where the New Year\'s Day low could go, and what it could bring'), on = D.models.filter(m => m.run);
   c.save(); c.translate(0, 196); const was = picked; picked = null; paint(c, W, 640, 1.75); picked = was; c.restore();
   F(700, 23); c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#fff'; c.textAlign = 'left'; c.strokeText(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810); text(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810, INK);
   const gap = 18, cw = (W - 2 * M - 4 * gap) / 5, row = (f, y) => {
@@ -324,7 +391,7 @@ $('save').onclick = async () => {
   row('gust', 1048); row('snow', 1492);
   F(500, 19.5); text('Averages over the members on each path, 1 and 2 January. Not every ensemble gives gusts and snow. Paths are set by where the low crosses 2°W.', M, 1944, '#5a6b82');
   const from = `Contains data from ${on.map(m => `${m.name} ${m.run.slice(11, 13)}z`).join(', ')}`; F(500, 19.5 * Math.min(1, (W - 2 * M) / c.measureText(from).width)); text(from, M, 1974, '#5a6b82');
-  cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-watch-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
+  keep(cv, '');
 };
 
 // ---------- loading ----------
@@ -338,8 +405,9 @@ async function load() {
   try { if (local) throw 0; d = await open('latest.json', 'json', LIVE); if (!d.frames) throw 0; } catch (e) { if (D) return; base = HERE; d = await open('latest.json', 'json', HERE); }
   if (D && D.made === d.made) return fresh();
   coast ??= await open('coast.json', 'json', HERE);
-  const maps = await open(d.scenes, 'gzip', base).catch(() => null);
-  D = d; scenes = maps; grids = {}; $('main').hidden = false; $('time').max = D.frames.length - 1;
+  const [maps, runs] = await Promise.all([open(d.scenes, 'gzip', base).catch(() => null), open('history.json', 'json', base).catch(() => ({}))]);
+  for (const m of d.models) if (m.run) (runs[m.id] ??= {})[m.run] = m.share;
+  past = runs; D = d; scenes = maps; grids = {}; $('main').hidden = false; $('time').max = D.frames.length - 1;
   headline(); thumbs(); regions(); models(); trend(); all();
   $('credit').textContent = 'Contains data from ECMWF (CC BY 4.0), NOAA' + (D.models.some(m => m.id === 'mogreps' && m.run) ? ', the Met Office (© Crown copyright, CC BY-SA 4.0)' : '') + (D.models.some(m => m.id === 'geps' && m.run) ? ', Environment and Climate Change Canada' : '') + (D.models.some(m => m.id === 'icon' && m.run) ? ', Deutscher Wetterdienst (CC BY 4.0)' : '') + '. Changed by HOCO. Coastlines: Natural Earth.';
 }

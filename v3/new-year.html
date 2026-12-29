@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=3">
+<link rel="stylesheet" href="new-year.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
 <script src="analytics.js?v=1" defer></script>
@@ -87,12 +87,24 @@
   <section aria-labelledby="h-models">
     <h2 id="h-models">What each ensemble says</h2>
     <p class="sub">Each one counts the same in the total, however many members it has.</p>
+    <div class="tools past">
+      <div class="step" id="step" role="group" aria-label="Run time">
+        <button type="button" class="btn icon" id="older" aria-label="Earlier runs">‹</button>
+        <select id="when" aria-label="Runs shown"></select>
+        <button type="button" class="btn icon" id="newer" aria-label="Later runs">›</button>
+      </div>
+      <button type="button" class="btn" id="saveModels">Save as a picture</button>
+    </div>
     <div id="models" class="models"></div>
   </section>
 
   <section aria-labelledby="h-trend">
     <h2 id="h-trend">How the odds have moved</h2>
-    <p class="sub">The total after each run time. Each column uses the newest run that every ensemble had by then.</p>
+    <p class="sub" id="trendSub"></p>
+    <div class="tools past">
+      <div class="picks" id="who" role="group" aria-label="Ensemble"></div>
+      <button type="button" class="btn" id="saveTrend">Save as a picture</button>
+    </div>
     <div id="trend" class="trend"></div>
     <details><summary>Show as a table</summary><div class="scroll"><table id="trendTable"></table></div></details>
   </section>
@@ -105,6 +117,6 @@
   </section>
 </main>
 <footer class="site"></footer>
-<script type="module" src="new-year.js?v=3"></script>
+<script type="module" src="new-year.js?v=4"></script>
 </body>
 </html>
