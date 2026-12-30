@@ -1,0 +1,43 @@
+/* Every member, one by one: what new-year.css does not have. */
+.ny .slim .in{display:block;padding-top:26px;padding-bottom:26px}
+.ny .slim .when a{color:#fff}
+.ny .slim h1{font-size:clamp(30px,3.8vw,46px)}
+.ny .ens{display:flex;flex-wrap:wrap;gap:8px}
+.ny .ens button,.ny .chips button{min-height:42px;padding:0 15px;border:1px solid #b9c8da;border-radius:999px;background:#fff;color:var(--ink);font:700 14.5px Inter,system-ui,sans-serif;cursor:pointer}
+.ny .ens button:hover,.ny .chips button:hover{border-color:#2c6092}
+.ny .ens button[aria-pressed=true]{background:#2c6092;border-color:#2c6092;color:#fff}
+.ny #about{margin-top:10px}
+.ny .step{display:inline-flex;gap:6px}
+.ny .tools select{min-height:44px;padding:0 10px;border-radius:8px;border:1px solid #b9c8da;background:#fff;color:var(--ink);font:600 14px Inter,system-ui,sans-serif;max-width:100%}
+.ny .pick{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--soft)}
+.ny .chips{display:flex;flex-wrap:wrap;gap:8px}
+.ny .chips button{display:inline-flex;align-items:center;gap:8px;min-height:38px;font-weight:600;font-size:14px}
+.ny .chips button[aria-pressed=true]{background:#e4edf6;border-color:#2c6092;box-shadow:inset 0 0 0 1px #2c6092}
+.ny .chips i{width:12px;height:12px;border-radius:3px}
+.ny .key span{white-space:nowrap}
+.ny .sum{margin:14px 0 10px;font-size:16px;font-weight:600;line-height:1.45}
+.ny .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(224px,1fr));gap:12px;margin:14px 0}
+.ny .cards button{display:block;width:100%;padding:0;border:0;border-radius:10px;overflow:hidden;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:inset 0 0 0 1px var(--rule)}
+.ny .cards button:hover{box-shadow:0 0 0 2px #8fa6bf}
+.ny .cards canvas{display:block;width:100%;aspect-ratio:1.55}
+.ny .cards .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0;padding:8px 11px 7px;border-top:5px solid var(--c);font-size:14px;color:inherit}
+.ny .cards .head b{font-weight:800}
+.ny .cards .head span{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ny .cards small{display:block;padding:7px 11px 9px;font-size:12.5px;line-height:1.4;color:var(--soft)}
+.ny .one{width:min(1240px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:0;border:0;border-radius:14px;background:#f3f7fb;color:var(--ink)}
+.ny .one::backdrop{background:#0b1424b3}
+.ny .one .bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center;padding:14px 18px;background:#fff;border-bottom:1px solid var(--rule)}
+.ny .one .bar p{font-size:14.5px;line-height:1.45;color:var(--soft)}
+.ny .one .go{display:flex;flex-wrap:wrap;gap:6px}
+.ny .one .two{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:18px;padding:16px 18px 20px}
+.ny .one .two.lone{grid-template-columns:minmax(0,1fr)}
+.ny .one figure{margin:0;min-width:0}
+.ny .one figcaption{margin-bottom:6px;font-size:14px;font-weight:700}
+.ny .one canvas{display:block;width:100%;border-radius:10px;aspect-ratio:1.5}
+.ny .one #low{aspect-ratio:1.35}
+.ny .one .beside{display:grid;gap:14px;align-content:start;min-width:0}
+.ny #spots{width:100%;border-collapse:collapse;font-size:13.5px}
+.ny #spots th,.ny #spots td{padding:3px 6px;border-bottom:1px solid var(--rule);text-align:left;font-weight:600}
+.ny #spots td{text-align:right;font-variant-numeric:tabular-nums}
+.ny .one [hidden]{display:none}
+@media (max-width:860px){.ny .one .two{grid-template-columns:minmax(0,1fr);padding:12px}.ny .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ny .cards .head{display:block;font-size:13px}.ny .cards .head span{display:block}}

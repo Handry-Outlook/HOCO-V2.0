@@ -41,6 +41,8 @@
 .ny .sechead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .ny .btn{min-height:40px;padding:0 15px;border-radius:8px;border:1px solid #b9c8da;background:#fff;color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .ny .btn:hover{border-color:#2c6092}
+.ny .every{margin:0 0 12px}
+.ny a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .ny .btn[aria-pressed=true]{background:var(--night);border-color:var(--night);color:#fff}
 .ny .btn.icon{width:44px;padding:0;display:grid;place-items:center}
 .ny button:focus-visible,.ny input:focus-visible,.ny summary:focus-visible{outline:3px solid #f2a600;outline-offset:2px}

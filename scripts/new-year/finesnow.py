@@ -3,7 +3,7 @@ MOGREPS-UK has cells of 2 km and is only put on the grid. The others have cells 
 the temperature and the share that falls as snow are moved from the height the model has there to the real height of each square.
   python finesnow.py OUT CACHE [--only ids]     reads what is new and writes OUT/snow.json and, for every update, OUT/snow-<time>.json and .bin.gz; CACHE keeps the members
   python finesnow.py OUT CACHE --asof 2026-12-29T17:00     rebuilds what it would have been then, from the runs that were out"""
-import argparse, glob, gzip, io, json, os, shutil
+import argparse, glob, gzip, io, json, os, shutil, sys
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import h5py, numpy as np
@@ -458,3 +458,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if "--asof" not in sys.argv:
+        try:
+            import members; members.main(*sys.argv[1:3])      # the page with every member; it must not stop the snow maps
+        except Exception as e:
+            print(f"::warning::members: {type(e).__name__} {e}", flush=True)
