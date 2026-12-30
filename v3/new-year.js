@@ -143,7 +143,7 @@ function curve(c, q) { c.beginPath(); c.moveTo(...q[0]); for (let i = 1; i < q.l
 function headline() {
   const s = IDS.map(i => [i, D.chance[i]]).sort((a, b) => b[1] - a[1]), n = D.models.reduce((a, m) => a + (m.n || 0), 0), k = D.models.filter(m => m.run).length;
   const over = Date.now() > +at(D.last), [a, b] = s; sel ??= a[0];
-  $('head').textContent = over ? 'How the ensembles saw the New Year\'s Day low' : a[1] >= 50 ? `The New Year's Day low is most likely ${PATHS[a[0]].head}` : 'The path of the New Year\'s Day low is still open';
+  $('head').textContent = over ? 'How the ensembles saw Storm Eric' : a[1] >= 50 ? `Storm Eric is most likely to go ${PATHS[a[0]].head}` : 'The path of Storm Eric is still open';
   $('lead').textContent = `“${PATHS[a[0]].name}” leads with ${a[1]}%, then “${PATHS[b[0]].name}” with ${b[1]}%. ${a[1] >= 50 ? '' : 'No path has better than even odds. '}Built from ${n} forecasts by ${k} ensembles.`;
   $('odds').replaceChildren(...IDS.map(i => {
     const btn = el('button', { type: 'button', onclick: () => { picked = picked === i ? null : i; if (picked) sel = i; marks(); tracks(); detail(); draw(); } }), dot = el('i'); dot.style.background = PATHS[i].col; btn.dataset.id = i;
@@ -361,7 +361,7 @@ function stack({ c, F, text }, share, x, y, w, h, up, size, unit = '') {
   }
 }
 $('saveModels').onclick = async () => {
-  await document.fonts.ready; const R = rows(), W = 1600, H = 366 + R.length * 92 + 74, P = page(W, H, 'Where each ensemble takes the New Year\'s Day low'), { c, F, text } = P;
+  await document.fonts.ready; const R = rows(), W = 1600, H = 366 + R.length * 92 + 74, P = page(W, H, 'Where each ensemble takes Storm Eric'), { c, F, text } = P;
   F(800, 34); text('What each ensemble says', M, 256, INK); F(600, 25); text(when ? `As of ${runName(when)}` : 'Newest runs', W - M, 256, INK, 'right'); colours(P, 304);
   R.forEach((r, k) => {
     const y = 336 + k * 92 + (k ? 14 : 0); F(k ? 700 : 900, 27); text(r.name, M, y + 30, INK); F(500, 20); text(r.run ? `Run ${runName(r.run)}` : k ? r.note : r.small, M, y + 58, SOFT);
@@ -372,7 +372,7 @@ $('saveModels').onclick = async () => {
   keep(P.cv, '-ensembles' + (when ? '-' + when.slice(0, 13).replace('T', '-') + 'z' : ''));
 };
 $('saveTrend').onclick = async () => {
-  await document.fonts.ready; const T = steps(), W = 1600, H = 1000, P = page(W, H, 'How the odds for the New Year\'s Day low have moved'), { F, text } = P;
+  await document.fonts.ready; const T = steps(), W = 1600, H = 1000, P = page(W, H, 'How the odds for Storm Eric have moved'), { F, text } = P;
   F(800, 34); text(whose(), M, 256, INK); F(600, 25); text(T.length > 1 ? `${runName(T[0].run)} to ${runName(T.at(-1).run)}` : runName(T[0].run), W - M, 256, INK, 'right'); colours(P, 304);
   const gap = T.length > 24 ? 6 : 12, w = Math.min(150, (W - 2 * M - gap * (T.length - 1)) / T.length), s = Math.min(26, w * .42), x0 = M;
   T.forEach((t, k) => { const x = x0 + k * (w + gap); stack(P, t.chance, x, 340, w, 520, true, s); F(700, Math.min(22, w * .4)); text(t.run.slice(11, 13) + 'z', x + w / 2, 890, INK, 'center'); if (!k || t.run.slice(0, 10) !== T[k - 1].run.slice(0, 10)) { F(500, 20); text(day(new Date(t.run)), x + (w < 60 ? 0 : w / 2), 918, SOFT, w < 60 ? 'left' : 'center'); } });
@@ -381,7 +381,7 @@ $('saveTrend').onclick = async () => {
 };
 $('save').onclick = async () => {
   if (!D) return; await document.fonts.ready;
-  const W = 1600, { cv, c, F, text } = page(W, 2000, 'Where the New Year\'s Day low could go, and what it could bring'), on = D.models.filter(m => m.run);
+  const W = 1600, { cv, c, F, text } = page(W, 2000, 'Where Storm Eric could go, and what it could bring'), on = D.models.filter(m => m.run);
   c.save(); c.translate(0, 196); const was = picked; picked = null; paint(c, W, 640, 1.75); picked = was; c.restore();
   F(700, 23); c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#fff'; c.textAlign = 'left'; c.strokeText(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810); text(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810, INK);
   const gap = 18, cw = (W - 2 * M - 4 * gap) / 5, row = (f, y) => {

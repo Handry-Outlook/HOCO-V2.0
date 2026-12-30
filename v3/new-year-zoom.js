@@ -26,8 +26,8 @@ function show(Z) {
 }
 
 let hints = 0;
-/** part: how much of the width is map, for a map with a chart beside it. */
-export function zoomable(cv, Z, part = 1) {
+/** part: how much of the width is map, for a map with a chart beside it. free: false while one finger or the mouse draws on the map. */
+export function zoomable(cv, Z, part = 1, free = () => true) {
   const box = cv.parentNode, tip = box.querySelector('.tip'), button = (text, label, go) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.ariaLabel = b.title = label; b.onclick = go; return b; };
   const bar = document.createElement('div'); bar.className = 'zoom'; bar.role = 'group'; bar.ariaLabel = 'Zoom';
   const m = { cv, in: button('+', 'Zoom in', () => at(Z, Z.s * 1.6)), out: button('−', 'Zoom out', () => at(Z, Z.s / 1.6)), all: button('Reset', 'Show the whole map', () => { put(Z, 1, 0, 0); m.in.focus({ preventScroll: true }); }) };
@@ -37,17 +37,17 @@ export function zoomable(cv, Z, part = 1) {
   const grip = () => { const p = [...down.values()], [a, b] = p, r = cv.getBoundingClientRect(); return { n: p.length, x: b ? (a[0] + b[0]) / 2 : a[0], y: b ? (a[1] + b[1]) / 2 : a[1], d: b ? Math.max(12, Math.hypot((a[0] - b[0]) * r.width * part, (a[1] - b[1]) * r.height)) : 0 }; };
   const start = () => { from = down.size ? { ...grip(), s: Z.s, ox: Z.x, oy: Z.y, moved: down.size > 1 } : null; };
   box.addEventListener('pointerdown', (e) => {
-    if (e.target !== cv || (e.pointerType === 'mouse' && e.button)) return; if (e.pointerType === 'mouse' && Z.s === 1) return;
+    if (e.target !== cv || (e.pointerType === 'mouse' && e.button)) return; if (e.pointerType === 'mouse' && (Z.s === 1 || !free())) return;
     down.set(e.pointerId, spot(e)); start(); if (Z.s > 1 || down.size > 1) for (const id of down.keys()) try { cv.setPointerCapture(id); } catch { /* it has just gone */ }
   }, true);
   box.addEventListener('pointermove', (e) => {
-    if (!down.has(e.pointerId) || !from) return; down.set(e.pointerId, spot(e)); const g = grip(); if (g.n === 1 && Z.s === 1) return;
+    if (!down.has(e.pointerId) || !from) return; down.set(e.pointerId, spot(e)); const g = grip(); if (g.n === 1 && (Z.s === 1 || !free())) return;
     const r = cv.getBoundingClientRect(); if (!from.moved && Math.hypot((g.x - from.x) * r.width * part, (g.y - from.y) * r.height) < 4) return;
     from.moved = true; e.stopPropagation(); if (tip) tip.hidden = true; cv.style.cursor = 'grabbing';
     const s = g.n > 1 ? Math.max(1, Math.min(Z.max, from.s * g.d / from.d)) : from.s; put(Z, s, from.ox + from.x / from.s - g.x / s, from.oy + from.y / from.s - g.y / s);
   }, true);
   for (const k of ['pointerup', 'pointercancel']) box.addEventListener(k, (e) => { if (down.delete(e.pointerId)) { start(); show(Z); } }, true);
-  box.addEventListener('dblclick', (e) => { if (e.target === cv) { e.preventDefault(); if (tip) tip.hidden = true; at(Z, e.shiftKey ? Z.s / 2 : Z.s * 2, ...spot(e)); } });
+  box.addEventListener('dblclick', (e) => { if (e.target === cv && free()) { e.preventDefault(); if (tip) tip.hidden = true; at(Z, e.shiftKey ? Z.s / 2 : Z.s * 2, ...spot(e)); } });
   box.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) { if (hints < 2 && Math.abs(e.deltaY) > 3 && !box.querySelector('.hint')) { hints++; const h = document.createElement('div'); h.className = 'hint'; h.textContent = `Hold ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} and scroll to zoom`; box.append(h); setTimeout(() => h.remove(), 1500); } return; }
     e.preventDefault(); if (tip) tip.hidden = true; const d = e.deltaMode ? e.deltaY * 30 : e.deltaY; at(Z, Z.s * Math.exp(-d * (Math.abs(d) < 40 ? .011 : .0028)), ...spot(e));

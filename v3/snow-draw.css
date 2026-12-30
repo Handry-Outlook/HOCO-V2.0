@@ -1,0 +1,33 @@
+/* The snow drawing page. Basics come from new-year.css. */
+.draw main{max-width:1320px;margin:0 auto;padding:20px 20px 48px}
+.draw .bar h1{margin:0;font-size:30px;letter-spacing:-.02em}
+.draw .bar p{margin:6px 0 16px;color:var(--soft);font-size:15px;line-height:1.5;max-width:78ch}
+.draw .desk{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:20px;align-items:start}
+.draw .board{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.draw .tools{display:flex;flex-wrap:wrap;gap:6px;padding:10px}
+.draw .tools button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 13px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.draw .tools i{width:16px;height:16px;border-radius:4px}
+.draw .tools button:hover{background:#eef3f8}
+.draw .tools button[aria-pressed=true],.draw .btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.draw #map{display:block;width:100%;aspect-ratio:20/19;touch-action:none!important;cursor:crosshair!important}
+.draw #map.move{cursor:grab!important}
+.draw .read{margin:0;padding:10px 14px;min-height:44px;font-size:14px;line-height:1.45;color:var(--soft)}
+.draw .panel{display:grid;gap:14px}
+.draw .row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.draw .btn:disabled{opacity:.45;cursor:default}
+.draw fieldset{margin:0;min-width:0;padding:12px 14px 14px;border:1px solid var(--rule);border-radius:12px;background:#fff;display:grid;gap:11px}
+.draw legend{padding:0 6px;font-weight:800;font-size:14.5px}
+.draw label{display:block;font-size:13.5px;font-weight:600}
+.draw label[hidden]{display:none}
+.draw output{float:right;font-weight:700;font-variant-numeric:tabular-nums}
+.draw input[type=text],.draw select,.draw input[type=range]{display:block;width:100%;margin-top:5px}
+.draw input[type=text],.draw select{min-height:40px;padding:0 10px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:500 15px Inter,system-ui,sans-serif}
+.draw input[type=range]{height:26px;accent-color:#2c6092}
+.draw .tick{display:flex;gap:9px;align-items:center;min-height:32px}
+.draw .tick input{width:19px;height:19px;accent-color:#2c6092}
+.draw .panel .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.draw .note{margin:0;font-size:13px;line-height:1.5;color:var(--soft)}
+.draw .main{min-height:46px;background:#2c6092;border-color:#2c6092;color:#fff;font-size:15px}
+.draw .main:hover{background:#244f79}
+.draw :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+@media (max-width:900px){.draw main{padding:14px 12px 40px}.draw .desk{grid-template-columns:minmax(0,1fr)}.draw .tools{display:grid;grid-template-columns:repeat(3,1fr)}.draw .tools button{justify-content:center;padding:0 6px;font-size:13px}.draw input[type=text],.draw select{font-size:16px}}
