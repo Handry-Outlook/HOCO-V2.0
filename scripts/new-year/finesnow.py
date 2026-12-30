@@ -368,7 +368,7 @@ def publish(out, sets, now):
     return page
 
 
-SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "snow")      # updates from before the page had this section
+SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "v3", "data", "new-year")      # the page's own copies; the rebuilt ones are from before it had this section
 note = lambda d: {"made": d["made"], "file": d["file"].replace(".bin.gz", ".json"), "odds": d["odds"], "models": len(d["models"]), **({"rebuilt": 1} if d.get("rebuilt") else {})}
 
 
@@ -393,7 +393,7 @@ def shelve(out, page):
         write(d, out, note(d)["file"]); kept[d["made"]] = note(d)
     for f in glob.glob(os.path.join(SEED, "snow-*.json")):
         d = read(f)
-        if d["form"] == FORM and d["made"] not in kept:
+        if d["form"] == FORM and d.get("rebuilt") and d["made"] not in kept:
             shutil.copy(f, out); shutil.copy(os.path.join(SEED, d["file"]), out); kept[d["made"]] = note(d)
     versions = [kept[k] for k in sorted(kept)][-80:]; stay = {v["file"][:-5] for v in versions}
     for f in glob.glob(os.path.join(out, "snow-*")):
