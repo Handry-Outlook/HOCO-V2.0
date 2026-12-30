@@ -1,4 +1,4 @@
-// The snow map drawn by hand: from what was drawn to the category of every 500 m square, and the map itself.
+// The maps drawn by hand (snow, gusts, thunderstorms): from what was drawn to the category of every 500 m square, and the maps themselves.
 // Used by the drawing page (snow-draw.js) and by the map that visitors open (snow-view.js), so that both give the same.
 // What is drawn is what a place at the usual height of its surroundings gets; higher and lower places move up or down from there,
 // by how marginal the air is at that distance from the low.
@@ -7,6 +7,22 @@ export const KINDS = [null, ['Risk of sleet or snow', '#c9d3ee'], ['Risk of 0–
 // The level behind the kinds goes by the logarithm of the snow: a step is 3.16 times as much, 2 cm is at 2.5 and 4 cm at FOUR. HAND is what each kind is drawn as, and FROM
 // and TO are the levels that the height of the land may move it to: one kind at most.
 export const FOUR = 3.117, HAND = [0, 1, 2, 2.8, 3.55], FROM = [0, 0, .5, 1.5, 2.5], TO = [1.499, 2.499, 3.116, 4, 4], kind = (l) => l >= FOUR ? 4 : Math.min(3, Math.round(l));
+// Gusts: a step of the level is 10 mph, and 40 mph is at .5. In the Met Office's 2 km ensemble for 1 January 2027 (54 fields, inland) the gusts are
+// some 3.5% stronger for each 100 m above the land around, and 10% weaker for each 100 m below it.
+export const GUSTS = [null, ['Risk of 40–50 mph gusts', '#d793bd'], ['Risk of 50–60 mph gusts', '#bd5a99'], ['Risk of 60–70 mph gusts', '#8a286d'], ['Risk of gusts over 70 mph', '#4a0a3a']];
+// Thunderstorms: the categories and colours of HOCO's outlooks (manual-outlook.js). The height of the land does not matter here.
+export const STORMS = [null, ...[['Low', '#67c6ac'], ['Slight', '#ffea00'], ['Enhanced', '#ff7a21'], ['Moderate', '#f91522'], ['High', '#b23cc7']].map(([n, c]) => [n + ' risk of thunderstorms', c])];
+/** The three maps. ops: where D keeps what was drawn; short: the names in a key; none: a place outside every area. */
+export const MAPS = {
+  snow: { name: 'Snow', ops: 'ops', kinds: KINDS, short: ['Sleet or snow', '0–2 cm', '2–4 cm', 'Over 4 cm'], none: 'No snow risk on this map', hand: HAND, from: FROM, to: TO, kind, top: 4 },
+  gust: { name: 'Gusts', ops: 'gust', kinds: GUSTS, short: ['40–50 mph', '50–60 mph', '60–70 mph', 'Over 70 mph'], none: 'No risk of 40 mph gusts on this map', hand: [0, 1, 2, 3, 4], from: [0, .5, .5, 1.5, 2.5], to: [1.499, 2.499, 3.499, 4.4, 4.4], kind: (l) => Math.min(4, Math.round(l)), top: 4.4 },
+  storm: { name: 'Thunderstorms', ops: 'storm', kinds: STORMS, short: ['Low', 'Slight', 'Enhanced', 'Moderate', 'High'], none: 'No thunderstorm risk on this map' },
+};
+export const TORNADO = 'Risk of tornado';
+/** The maps that something was drawn on. */
+export const used = () => Object.keys(MAPS).filter(k => D[MAPS[k].ops].length || (k === 'storm' && D.torn.length));
+/** Black or white, whichever is easier to read on a colour. */
+export const onto = (col) => { const [r, g, b] = [1, 3, 5].map(i => (parseInt(col.slice(i, i + 2), 16) / 255) ** 2.2); return .2126 * r + .7152 * g + .0722 * b > .215 ? INK : '#fff'; };
 export const AREAS = [['England and Wales', [-6.1, 49.95, 2, 55.85]], ['Southern England and Wales', [-5.75, 50, 1.95, 53.6]], ['Northern England and the Midlands', [-4.6, 52, 1, 55.6]], ['Scotland', [-7.8, 54.6, -.6, 60.8]], ['The UK and Ireland', [-10.7, 49.9, 2.1, 60.9]]];
 export const PLACES = [['London', -.12, 51.51], ['Birmingham', -1.9, 52.48], ['Cardiff', -3.18, 51.48], ['Manchester', -2.24, 53.48], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Belfast', -5.93, 54.6], ['Dublin', -6.26, 53.35], ['Newcastle', -1.61, 54.98], ['Bristol', -2.59, 51.45], ['Norwich', 1.3, 52.63], ['Plymouth', -4.14, 50.38], ['Leeds', -1.55, 53.8], ['Inverness', -4.22, 57.48], ['Aberdeen', -2.1, 57.15], ['Oxford', -1.26, 51.75], ['Southampton', -1.4, 50.91], ['Cambridge', .12, 52.2], ['Nottingham', -1.15, 52.95], ['Aberystwyth', -4.08, 52.41], ['Cork', -8.47, 51.9], ['Galway', -9.05, 53.27], ['Exeter', -3.53, 50.72], ['Canterbury', 1.08, 51.28], ['Swansea', -3.94, 51.62], ['Lincoln', -.54, 53.23], ['Carlisle', -2.94, 54.89], ['Brighton', -.14, 50.83], ['Hereford', -2.72, 52.06], ['Swindon', -1.78, 51.56], ['Liverpool', -2.98, 53.41], ['Bangor', -4.13, 53.23], ['York', -1.08, 53.96], ['Ipswich', 1.15, 52.06], ['Stornoway', -6.39, 58.21], ['Brecon', -3.39, 51.95], ['Buxton', -1.91, 53.26], ['Reading', -.97, 51.45], ['Luton', -.42, 51.88], ['Bath', -2.36, 51.38], ['Gloucester', -2.24, 51.86], ['Shrewsbury', -2.75, 52.71], ['Peterborough', -.24, 52.57], ['Taunton', -3.1, 51.02], ['Salisbury', -1.8, 51.07]];
 // Smaller places: where there is room, so more of them as you zoom in.
@@ -15,10 +31,11 @@ export const TOWNS = [['Milton Keynes', -.76, 52.04], ['Northampton', -.9, 52.24
 // ensembles for 1 January 2027 (runs of 00z and 06z, 30 December 2026). SHARP, in metres, fits the Met Office's 2 km
 // ensemble: about twice the snow 100 m above the land around, a quarter to a third of it 100 m below.
 const LINE = [[-125, 690], [-75, 575], [-25, 470], [25, 360], [75, 245], [125, 210]], SHARP = 80, PER_DEGREE = 154, STEP = Math.log(3.16), MOST = 1.4;
-export const FIRST = { ops: [], path: [], runPath: false, over: false, how: 'area', size: 25, force: 100, air: 0, drop: false, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
+export const FIRST = { cur: 'snow', ops: [], gust: [], storm: [], torn: [], lift: 100, path: [], runPath: false, over: false, how: 'area', size: 25, force: 100, air: 0, drop: false, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
 
 export const runs = {};      // AROME's snow by run, once read
-export let G, high, usual, mask, C = null, moved = null, raw = false;      // grid, heights, the usual height around each place, land, what each place gets, how much the height moved
+export let G, high, usual, mask, raw = false;      // grid, heights, the usual height around each place, land
+export const C = {}, moved = {};      // what each place gets on the maps of snow and gusts, and how much the height moved
 let rings, far;      // coasts
 export const D = { ...FIRST }, setRaw = (x) => { raw = x; };
 
@@ -42,7 +59,7 @@ function prepare() {
 }
 export const run = () => D.ops[0]?.run ? D.ops[0] : null;
 /** What was drawn, 0 to 3, on Q: the run of AROME as it is, and soft edges on what is drawn by hand. And where that is. */
-function drawn(ops) {
+function drawn(ops, HAND) {
   const qx = G.nx / 2, qy = G.ny / 2, c = plate(qx, qy); c.fillStyle = '#000'; c.fillRect(0, 0, qx, qy); c.lineCap = c.lineJoin = 'round';
   for (const o of ops) {
     if (o.run) { const m = runs[o.run]; if (m) c.drawImage(m, o.x / G.dx / 2, -o.y / G.dy / 2); continue; }      // red: the level, 60 for each step; green: by hand
@@ -74,24 +91,33 @@ export function away(lon, lat) {
 export function snowline(km) { let i = 1; while (i < LINE.length - 1 && km > LINE[i][0]) i++; const [a, b] = [LINE[i - 1], LINE[i]], t = Math.max(0, Math.min(1, (km - a[0]) / (b[0] - a[0]))); return a[1] + t * (b[1] - a[1]) + D.air * PER_DEGREE; }
 export const has = () => D.path.length > 1;
 
-export function solve() {
-  const { nx, ny } = G, qx = nx / 2, qy = ny / 2, wx = nx / 4, wy = ny / 4, [L, hand] = drawn(D.ops); C ??= new Float32Array(nx * ny); C.fill(0); moved = null;
-  if (!D.ops.length) return;
-  const at = new Float32Array(wx * wy), force = raw ? 0 : D.force / 100, plain = snowline(75);
-  for (let y = 0; y < wy; y++) for (let x = 0; x < wx; x++) at[y * wx + x] = has() ? snowline(away(G.lon + (x * 4 + 1.5) * G.dx, G.lat - (y * 4 + 1.5) * G.dy)) : plain;
+export function solve(which) {
+  if (!which) { solve('snow'); solve('gust'); return; } if (which === 'storm') return; const M = MAPS[which], ops = D[M.ops], F = C[which] ??= new Float32Array(G.nx * G.ny), { kind, from, to } = M, snow = which === 'snow'; F.fill(0); moved[which] = null;
+  if (!ops.length) return; const { nx, ny } = G, qx = nx / 2, qy = ny / 2, wx = nx / 4, wy = ny / 4, [L, hand] = drawn(ops, M.hand);
+  const at = new Float32Array(wx * wy), force = raw ? 0 : (snow ? D.force : D.lift) / 100, plain = snowline(75);
+  if (snow) for (let y = 0; y < wy; y++) for (let x = 0; x < wx; x++) at[y * wx + x] = has() ? snowline(away(G.lon + (x * 4 + 1.5) * G.dx, G.lat - (y * 4 + 1.5) * G.dy)) : plain;
   let up = 0, down = 0, all = 0;
   for (let y = 0; y < ny; y++) {
     const q = Math.min(qy - 1.001, y / 2), j = q | 0, f = q - j, v = Math.max(0, Math.min(wy - 1.001, (y - 1.5) / 4)), m = v | 0, g = v - m;
     for (let x = 0; x < nx; x++) {
       const p = Math.min(qx - 1.001, x / 2), i = p | 0, e = p - i, a = j * qx + i, l = (1 - f) * ((1 - e) * L[a] + e * L[a + 1]) + f * ((1 - e) * L[a + qx] + e * L[a + qx + 1]); if (l < .02) continue;
       const u = Math.max(0, Math.min(wx - 1.001, (x - 1.5) / 4)), n = u | 0, s = u - n, b = m * wx + n, get = (z) => (1 - g) * ((1 - s) * z[b] + s * z[b + 1]) + g * ((1 - s) * z[b + wx] + s * z[b + wx + 1]);
-      const k = y * nx + x, S = get(at), h = high[k] * G.m, r = get(usual), more = Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP * force;
-      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!D.drop && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); if (hand[a] > .5) { const A = kind(l); c = Math.max(FROM[A], Math.min(TO[A], c)); } C[k] = c = Math.max(0, Math.min(4, c));
+      const k = y * nx + x, h = high[k] * G.m, r = get(usual), S = snow ? get(at) : 0, more = !snow ? (35 + 10 * l) / 10 * (Math.exp((h > r ? .00035 : .001) * (h - r)) - 1) * force : Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP * force;
+      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!(snow && D.drop) && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); if (hand[a] > .5) { const A = kind(l); c = Math.max(from[A], Math.min(to[A], c)); } F[k] = c = Math.max(0, Math.min(M.top, c));
       if (!(x & 1) && !(y & 1) && mask[a] && l >= .5) { all++; const A = kind(l), B = kind(c); if (B > A) up++; else if (B < A) down++; }
     }
   }
-  if (all) moved = [Math.round(up / all * 100), Math.round(down / all * 100)];
+  if (all) moved[which] = [Math.round(up / all * 100), Math.round(down / all * 100)];
 }
+
+/** The kind that a point of the grid gets on one of the maps, and whether it is inside a tornado line. */
+const probe = () => plate(1, 1), inQ = (p) => p.map(([a, b]) => [(a - G.lon) / G.dx / 2, (G.lat - b) / G.dy / 2]);
+export function level(which, lon, lat) {
+  if (which !== 'storm') { const x = Math.round((lon - G.lon) / G.dx), y = Math.round((G.lat - lat) / G.dy); return MAPS[which].kind(C[which][y * G.nx + x]); }
+  const c = probe(), [[x, y]] = inQ([[lon, lat]]); let k = 0; c.lineCap = c.lineJoin = 'round';
+  for (const o of D.storm) { trail(c, inQ(o.p), !o.w); if (o.w) c.lineWidth = o.w; if (o.w ? c.isPointInStroke(x, y) : c.isPointInPath(x, y)) k = o.k && !o.r ? Math.max(k, o.k) : o.k; } return k;
+}
+export const twister = (lon, lat) => { const c = probe(), [[x, y]] = inQ([[lon, lat]]); return D.torn.some(o => { trail(c, inQ(o.p), true); return c.isPointInPath(x, y); }); };
 
 // ---------- the map ----------
 export const rad = Math.PI / 180, my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * rad / 2)) / rad;
@@ -101,23 +127,46 @@ export function view(w, h, [lon0, lat0, lon1, lat1]) {
 }
 const land = (c, v, R) => { c.beginPath(); for (const r of R) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } };
 const halo = (c, t, x, y, col, wide) => { c.lineJoin = 'round'; c.lineWidth = wide; c.strokeStyle = '#ffffffe0'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
-const TINT = [[241, 243, 240], ...KINDS.slice(1).map(k => [1, 3, 5].map(i => parseInt(k[1].slice(i, i + 2), 16)))];
-export function paint(c, v, s, sharp) {
+const tint = (kinds) => [[241, 243, 240], ...kinds.slice(1).map(k => [1, 3, 5].map(i => parseInt(k[1].slice(i, i + 2), 16)))], TINTS = { snow: tint(KINDS), gust: tint(GUSTS), storm: tint(STORMS) };
+/** The areas of the thunderstorm map with sharp edges at any zoom: each category over the one below it. */
+function areas(c, v, sharp) {
+  const W = Math.round(v.w * sharp), H = Math.round(v.h * sharp), m = plate(W, H); c.save(); c.globalCompositeOperation = 'multiply'; const flat = plate(W, H);
+  for (let k = 1; k < STORMS.length; k++) {
+    if (!D.storm.some(o => o.k >= k)) break; m.setTransform(1, 0, 0, 1, 0, 0); m.globalCompositeOperation = 'source-over'; m.clearRect(0, 0, W, H); m.setTransform(sharp, 0, 0, sharp, 0, 0); m.lineCap = m.lineJoin = 'round'; m.fillStyle = m.strokeStyle = STORMS[k][1];
+    for (const o of D.storm) {
+      if (o.k < k && o.k && !o.r) continue; m.globalCompositeOperation = o.k < k ? 'destination-out' : 'source-over'; trail(m, o.p.map(([a, b]) => [v.x(a), v.y(b)]), !o.w);
+      if (o.w) { m.lineWidth = o.w / 111.2 * v.k / Math.cos(o.p[0][1] * rad); m.stroke(); } else m.fill();
+    }
+    flat.globalCompositeOperation = 'source-over'; flat.drawImage(m.canvas, 0, 0);
+  }
+  c.drawImage(flat.canvas, 0, 0, v.w, v.h); c.restore();
+}
+export function paint(c, v, s, sharp, which = 'snow') {
+  const F = C[which], TINT = TINTS[which], kind = MAPS[which].kind;
   const W = Math.round(v.w * sharp), H = Math.round(v.h * sharp), im = new ImageData(W, H), { nx, ny } = G, X = Float32Array.from({ length: W }, (_, i) => (v.lon((i + .5) / sharp) - G.lon) / G.dx), light = Math.min(2.4, 60 / v.k + .9);
   for (let j = 0, p = 0; j < H; j++) {
     const y = (G.lat - v.lat((j + .5) / sharp)) / G.dy, b = y | 0, f = y - b; if (y < 1 || y >= ny - 2) { p += W * 4; continue; }
     for (let i = 0; i < W; i++, p += 4) {
-      const x = X[i]; if (x < 1 || x >= nx - 2) continue; const a = x | 0, e = x - a, k = b * nx + a, c0 = (1 - f) * ((1 - e) * C[k] + e * C[k + 1]) + f * ((1 - e) * C[k + nx] + e * C[k + nx + 1]);
-      const slope = (1 - f) * (high[k + 1] - high[k - 1] + high[k + nx] - high[k - nx]) + f * (high[k + nx + 1] - high[k + nx - 1] + high[k + 2 * nx] - high[k]), t = TINT[kind(c0)], q = Math.max(.72, Math.min(1.1, 1 - slope * G.m / 700 * light));
+      const x = X[i]; if (x < 1 || x >= nx - 2) continue; const a = x | 0, e = x - a, k = b * nx + a, c0 = F ? (1 - f) * ((1 - e) * F[k] + e * F[k + 1]) + f * ((1 - e) * F[k + nx] + e * F[k + nx + 1]) : 0;
+      const slope = (1 - f) * (high[k + 1] - high[k - 1] + high[k + nx] - high[k - nx]) + f * (high[k + nx + 1] - high[k + nx - 1] + high[k + 2 * nx] - high[k]), t = TINT[F ? kind(c0) : 0], q = Math.max(.72, Math.min(1.1, 1 - slope * G.m / 700 * light));
       im.data[p] = t[0] * q; im.data[p + 1] = t[1] * q; im.data[p + 2] = t[2] * q; im.data[p + 3] = 255;
     }
   }
   const o = document.createElement('canvas'); o.width = W; o.height = H; o.getContext('2d').putImageData(im, 0, 0);
   c.fillStyle = '#d3e0eb'; c.fillRect(0, 0, v.w, v.h); land(c, v, far); c.fillStyle = '#e4e8e9'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#8b99a8'; c.stroke();
-  c.save(); land(c, v, rings); c.clip('evenodd'); c.drawImage(o, 0, 0, v.w, v.h); c.restore(); land(c, v, rings); c.lineWidth = .9 * s; c.strokeStyle = '#5b6b80'; c.stroke();
+  c.save(); land(c, v, rings); c.clip('evenodd'); c.drawImage(o, 0, 0, v.w, v.h); if (which === 'storm') areas(c, v, sharp); c.restore(); land(c, v, rings); c.lineWidth = .9 * s; c.strokeStyle = '#5b6b80'; c.stroke();
 }
-export function marks(c, v, s, page) {
+/** A dotted line around the areas with a risk of a tornado. */
+export function dots(c, q, s, closed = true) {
+  c.save(); c.lineCap = c.lineJoin = 'round'; trail(c, q, closed); c.setLineDash([.01, 9.5 * s]); c.lineWidth = 7.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 4.8 * s; c.strokeStyle = '#111'; c.stroke(); c.restore();
+}
+export function marks(c, v, s, page, which = 'snow') {
   const used = page ? [[80, 20, 80], [80, 42, 80]] : [], free = (x, y, r) => !used.some(u => Math.abs(u[0] - x) < u[2] + r && Math.abs(u[1] - y) < 17 * s); c.textBaseline = 'middle'; c.textAlign = 'center';
+  if (which === 'storm') for (const o of D.torn) {
+    const q = o.p.map(([a, b]) => [v.x(a), v.y(b)]); dots(c, q, s); c.font = `800 ${15 * s}px ${FONT}`; const wide = c.measureText(TORNADO).width / 2, ys = q.map(p => p[1]), t = q[ys.indexOf(Math.min(...ys))], b = q[ys.indexOf(Math.max(...ys))], mid = [q.reduce((n, p) => n + p[0], 0) / q.length, q.reduce((n, p) => n + p[1], 0) / q.length];
+    const at = [[t[0], t[1] - 17 * s], [b[0], b[1] + 18 * s], mid].map(([x, y]) => [Math.max(wide + 8 * s, Math.min(v.w - wide - 8 * s, x)), y]).find(([x, y]) => y > 14 * s && y < v.h - 14 * s && free(x, y, wide));
+    if (at && q.some(p => p[0] > 0 && p[0] < v.w && p[1] > 0 && p[1] < v.h)) { halo(c, TORNADO, ...at, INK, 5 * s); used.push([...at, wide]); }
+  }
   if (has()) {
     const q = D.path.map(([a, b]) => [v.x(a), v.y(b)]); c.lineCap = 'round'; c.setLineDash([13 * s, 10 * s]); trail(c, q, false); c.lineWidth = 8 * s; c.strokeStyle = '#ffffffe0'; c.stroke(); c.lineWidth = 4 * s; c.strokeStyle = INK; c.stroke(); c.setLineDash([]);
     let n = q.length - 1; while (n > 1 && (q[n][0] > v.w - 14 * s || q[n][0] < 14 * s || q[n][1] < 14 * s || q[n][1] > v.h - 14 * s)) n--; let m = n - 1; while (m > 0 && Math.hypot(q[n][0] - q[m][0], q[n][1] - q[m][1]) < 26 * s) m--;

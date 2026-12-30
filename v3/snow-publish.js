@@ -17,7 +17,7 @@ function show() {
   $('pubOpen').hidden = !!shot || ask && !user; $('pubLogin').hidden = !(shot || ask) || !!user; $('pubCheck').hidden = !shot || !user; $('pubOut').hidden = !user; $('pubWho').textContent = user ? 'Signed in as ' + user.email : '';
 }
 async function out() {
-  try { const g = await window.snowGraphic.current(); $('pubNow').textContent = g ? `On HOCO now: “${g.title}”, published ${window.snowGraphic.clock(g.made)}. It goes away ${window.snowGraphic.clock(g.until)}.` : 'No snow graphic is on HOCO now.'; $('pubDown').hidden = !g; }
+  try { const g = await window.snowGraphic.current(); $('pubNow').textContent = g ? `On HOCO now: “${g.title}”, published ${window.snowGraphic.clock(g.made)}. It goes away ${window.snowGraphic.clock(g.until)}.` : 'No graphic is on HOCO now.'; $('pubDown').hidden = !g; }
   catch { $('pubNow').textContent = 'Could not check what is on HOCO now.'; }
 }
 async function run(label, f) {
@@ -26,7 +26,7 @@ async function run(label, f) {
 }
 /** The picture as text, small enough for one record: that project has no file storage, and a record holds at most 1 MB. */
 function pack(from) {
-  const c = document.createElement('canvas'); c.width = 1280; c.height = Math.round(from.height / from.width * 1280); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, c.width, c.height);
+  const c = document.createElement('canvas'); c.width = Math.min(from.width, Math.round(Math.sqrt(2.05e6 * from.width / from.height))); c.height = Math.round(from.height / from.width * c.width); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, c.width, c.height);
   for (let q = .88; q > .4; q -= .08) { const t = c.toDataURL('image/jpeg', q); if (t.startsWith('data:image/jpeg') && t.length < 56e4) return t; }
   throw Error('The picture could not be made small enough to publish.');
 }
@@ -52,7 +52,7 @@ export function publishing(picture, words, empty, recipe) {
     await fb.setDoc(fb.doc(fb.db, 'forecasts_v2', ID), { kind: 'snow', isActive: false, isDraft: true, live: true, ...shot.words, picture: shot.picture, hasMap: !!shot.map, map: shot.map || '', madeAt: shot.made.toISOString(), showUntil: until.toISOString(), updatedAt: now, authorUid: user.uid });
     drop(); say('Published. It is on the home page and New Year Watch now.'); await out();
   });
-  $('pubDown').onclick = () => { if (confirm('Take the snow graphic off HOCO?')) run('Taking it down…', async () => {
+  $('pubDown').onclick = () => { if (confirm('Take the graphic off HOCO?')) run('Taking it down…', async () => {
     await load(); if (!user) { ask = true; say('Sign in first.'); return; }
     await fb.updateDoc(fb.doc(fb.db, 'forecasts_v2', ID), { live: false, updatedAt: new Date().toISOString() }); say('Taken down.'); await out();
   }); };

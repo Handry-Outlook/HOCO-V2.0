@@ -1,6 +1,6 @@
-// Draw a snow graphic by hand. The map itself is in snow-engine.js.
-import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, KINDS, AREAS, kind, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0 } from './snow-engine.js?v=1';
-import { publishing } from './snow-publish.js?v=4';
+// Draw the maps of snow, gusts and thunderstorms by hand. The maps themselves are in snow-engine.js.
+import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0 } from './snow-engine.js?v=2';
+import { publishing } from './snow-publish.js?v=5';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id);
@@ -14,16 +14,16 @@ const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch
 const cv = $('map'), Z = lens((fast) => draw(fast), 10), seen = () => through(view(cv.clientWidth, cv.clientHeight, AREAS[D.where][1]), Z);
 function draw(fast = false) {
   if (!G) return; const s = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; base ??= document.createElement('canvas'); base.width = w * s; base.height = h * s;
-  const c = base.getContext('2d'); c.setTransform(s, 0, 0, s, 0, 0); paint(c, seen(), 1, fast ? .6 : s); if (cv.width !== base.width || cv.height !== base.height) { cv.width = base.width; cv.height = base.height; } over();
+  const c = base.getContext('2d'); c.setTransform(s, 0, 0, s, 0, 0); paint(c, seen(), 1, fast ? .6 : s, D.cur); if (cv.width !== base.width || cv.height !== base.height) { cv.width = base.width; cv.height = base.height; } over();
 }
 /** The finished map with the line that is being drawn, and the names. */
 function over() {
   const s = cv.width / cv.clientWidth, c = cv.getContext('2d'), v = seen(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(base, 0, 0); c.setTransform(s, 0, 0, s, 0, 0);
-  if (live) {
-    const q = (live.shift ? [live.p[0], live.p.at(-1)] : live.p).map(([a, b]) => [v.x(a), v.y(b)]); c.lineCap = c.lineJoin = 'round'; trail(c, q, !live.w && !live.path && !live.shift); const col = live.path || live.shift ? INK : live.k ? KINDS[live.k][1] : '#fff';
+  if (live && live.torn) dots(c, live.p.map(([a, b]) => [v.x(a), v.y(b)]), 1); else if (live) {
+    const q = (live.shift ? [live.p[0], live.p.at(-1)] : live.p).map(([a, b]) => [v.x(a), v.y(b)]); c.lineCap = c.lineJoin = 'round'; trail(c, q, !live.w && !live.path && !live.shift); const col = live.path || live.shift ? INK : live.k ? MAPS[D.cur].kinds[live.k][1] : '#fff';
     if (live.w) { c.globalAlpha = .75; c.lineWidth = live.w / 111.2 * v.k / Math.cos(v.lat(q[0][1]) * rad); c.strokeStyle = col; c.stroke(); c.globalAlpha = 1; } else { if (!live.path && !live.shift) { c.globalAlpha = .55; c.fillStyle = col; c.fill(); c.globalAlpha = 1; } c.lineWidth = 4.5; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = INK; c.stroke(); }
   }
-  marks(c, v, cv.clientWidth < 520 ? .8 : 1, true);
+  marks(c, v, cv.clientWidth < 520 ? .8 : 1, true, D.cur);
 }
 
 // ---------- drawing ----------
@@ -32,7 +32,7 @@ const down = new Set();
 zoomable(cv, Z, 1, () => tool === 'move');
 cv.addEventListener('pointerdown', (e) => {
   down.add(e.pointerId); if (down.size > 1) { live = null; over(); return; } if (!G || tool === 'move' || (e.pointerType === 'mouse' && e.button)) return;
-  try { cv.setPointerCapture(e.pointerId); } catch { /* it has just gone */ } live = { p: [where(e)], ...(tool === 'path' ? { path: 1 } : tool === 'shift' ? { shift: 1 } : { k: tool, ...(D.how === 'brush' ? { w: D.size } : {}) }), at: [e.clientX, e.clientY], long: 0 }; over();
+  try { cv.setPointerCapture(e.pointerId); } catch { /* it has just gone */ } live = { p: [where(e)], ...(tool === 'path' ? { path: 1 } : tool === 'shift' ? { shift: 1 } : tool === 'torn' ? { torn: 1 } : { k: tool, ...(D.how === 'brush' ? { w: D.size } : {}) }), at: [e.clientX, e.clientY], long: 0 }; over();
 });
 cv.addEventListener('pointermove', (e) => {
   if (!live) return void look(e); const d = Math.hypot(e.clientX - live.at[0], e.clientY - live.at[1]); if (d < 3) return; live.p.push(where(e)); live.long += d; live.at = [e.clientX, e.clientY]; if (live.shift) $('read').textContent = `Let go to shift AROME ${far2(live.p[0], live.p.at(-1))}.`; requestAnimationFrame(() => live && over());
@@ -40,7 +40,8 @@ cv.addEventListener('pointermove', (e) => {
 for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => {
   if (!down.delete(e.pointerId) || !live) return; const o = live; live = null; if (k === 'pointercancel' || (o.long < 14 && !o.w)) return void over();
   if (o.shift) { const x = o.p.at(-1)[0] - o.p[0][0], y = o.p.at(-1)[1] - o.p[0][1], r = run(); if (r) change({ ops: [{ ...r, x: r.x + x, y: r.y + y }, ...D.ops.slice(1)], ...(D.runPath ? { path: D.path.map(([a, b]) => [+(a + x).toFixed(4), +(b + y).toFixed(4)]) } : {}) }); else over(); return; }
-  if (o.path) { let p = thin(o.p, .02); if (p.at(-1)[0] < p[0][0]) p = p.reverse(); change({ path: p, runPath: false }); } else change({ ops: [...D.ops, { k: o.k, p: thin(o.p, .004), ...(o.w ? { w: o.w } : {}), ...(D.over && o.k ? { r: 1 } : {}) }] });
+  if (o.torn) return void change({ torn: [...D.torn, { p: thin(o.p, .004) }] });
+  if (o.path) { let p = thin(o.p, .02); if (p.at(-1)[0] < p[0][0]) p = p.reverse(); change({ path: p, runPath: false }); } else change({ [MAPS[D.cur].ops]: [...D[MAPS[D.cur].ops], { k: o.k, p: thin(o.p, .004), ...(o.w ? { w: o.w } : {}), ...(D.over && o.k ? { r: 1 } : {}) }] });
 });
 /** How far from a to b, in words. */
 function far2(a, b) { const y = (b[1] - a[1]) * 111.2, x = (b[0] - a[0]) * 111.2 * Math.cos(a[1] * Math.PI / 180), w = [[y, 'north', 'south'], [x, 'east', 'west']].filter(q => Math.abs(q[0]) >= 3).map(q => `${Math.round(Math.abs(q[0]))} km ${q[q[0] > 0 ? 1 : 2]}`); return w.join(' and ') || 'less than 3 km'; }
@@ -50,31 +51,43 @@ function thin(p, e) {
   for (let i = 1; i < p.length - 1; i++) { const d = L > 1e-6 ? Math.abs((b[0] - a[0]) * (p[i][1] - a[1]) - (b[1] - a[1]) * (p[i][0] - a[0])) / L : Math.hypot(p[i][0] - a[0], p[i][1] - a[1]); if (d > far) { far = d; at = i; } }
   return far > e ? [...thin(p.slice(0, at + 1), e).slice(0, -1), ...thin(p.slice(at), e)] : [a, b];
 }
-const work = () => ({ ops: D.ops, path: D.path, runPath: D.runPath });
-function change(o) { past.push(work()); next = []; Object.assign(D, o); again(); }
-function again() { keep(); solve(); draw(); say(); }
+const work = (cur = D.cur) => ({ cur, ops: D.ops, gust: D.gust, storm: D.storm, torn: D.torn, path: D.path, runPath: D.runPath });
+function change(o) { past.push(work()); next = []; Object.assign(D, o); again(D.cur); if (o.path && D.cur !== 'snow') solve('snow'); }
+function again(which) { subline(); keep(); solve(which); draw(); say(); }
+/** The second line names the maps that are drawn, until it is changed by hand. */
+const TELL = { snow: 'snow', gust: 'gust', storm: 'thunderstorm' }, OWN = /^(Snow|Gust|Thunderstorm)[a-z, ]* risk for New Year's Day, Friday 1 January 2027$/;
+function subline() {
+  if (!OWN.test(D.sub)) return; const w = used().map(k => TELL[k]); if (!w.length) w.push('snow'); const t = w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w.at(-1) : w[0];
+  D.sub = `${t[0].toUpperCase()}${t.slice(1)} risk for New Year's Day, Friday 1 January 2027`; $('sub').value = D.sub;
+}
 function look(e) {
   if (!G || e.pointerType === 'touch') return; const [lon, lat] = where(e), x = Math.round((lon - G.lon) / G.dx), y = Math.round((G.lat - lat) / G.dy); if (x < 0 || y < 0 || x >= G.nx || y >= G.ny || !mask[(y >> 1) * (G.nx / 2) + (x >> 1)]) return say();
-  const c = kind(C[y * G.nx + x]), u = usual[(y >> 2) * (G.nx / 4) + (x >> 2)], km = has() ? Math.round(away(lon, lat)) : null;
-  $('read').textContent = `${c ? KINDS[c][0] : 'Nothing here'}. About ${high[y * G.nx + x] * G.m} m high; the land around it is about ${Math.round(u / 10) * 10} m.` + (km === null ? '' : ` ${Math.abs(km)} km ${km < 0 ? 'south' : 'north'} of the path.`);
+  const M = MAPS[D.cur], c = level(D.cur, lon, lat), here = c ? M.kinds[c][0] : 'Nothing here'; if (D.cur === 'storm') { $('read').textContent = `${here}.${twister(lon, lat) ? ' Risk of tornado.' : ''}`; return; }
+  const u = usual[(y >> 2) * (G.nx / 4) + (x >> 2)], km = has() && D.cur === 'snow' ? Math.round(away(lon, lat)) : null;
+  $('read').textContent = `${here}. About ${high[y * G.nx + x] * G.m} m high; the land around it is about ${Math.round(u / 10) * 10} m.` + (km === null ? '' : ` ${Math.abs(km)} km ${km < 0 ? 'south' : 'north'} of the path.`);
 }
 function say() {
-  $('undo').disabled = !past.length; $('redo').disabled = !next.length; $('clear').disabled = !D.ops.length && !has(); $('noPath').disabled = !has();
-  $('read').textContent = !D.ops.length ? 'Pick a colour above and draw around an area. Pinch or use + to zoom in.' : raw ? 'This is exactly what you drew, without the height of the land.' : moved ? `The height of the land moved ${moved[0]}% of your area up a step and ${moved[1]}% down a step.` : '';
-  $('sizeOut').textContent = D.size + ' km'; $('forceOut').textContent = D.force ? D.force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush'; $('over').checked = D.over; $('tools').querySelector('[data-t=shift]').hidden = !run(); if (!run() && tool === 'shift') tool = 1; about();
-  const m = (km) => Math.max(0, Math.round(snowline(km) / 10) * 10); $('line').textContent = has() ? `Half of what falls is snow at about ${m(100)} m, 100 km north of the path; ${m(0)} m on it; ${m(-75)} m, 75 km south of it.` : `Draw the path of the low to set where the snow line is. Until then it is about ${m(75)} m everywhere.`;
+  $('undo').disabled = !past.length; $('redo').disabled = !next.length; const M = MAPS[D.cur], mine = D[M.ops], snow = D.cur === 'snow', storm = D.cur === 'storm', up = moved[D.cur]; $('clear').disabled = !mine.length && !(storm && D.torn.length); $('noPath').disabled = !has();
+  $('read').textContent = !mine.length && !(storm && D.torn.length) ? 'Pick a colour above and draw around an area. Pinch or use + to zoom in.' : storm ? 'The height of the land does not change this map.' : raw ? 'This is exactly what you drew, without the height of the land.' : up ? `The height of the land moved ${up[0]}% of your area up a step and ${up[1]}% down a step.` : '';
+  $('sizeOut').textContent = D.size + ' km'; const force = snow ? D.force : D.lift; $('force').value = force; $('forceOut').textContent = force ? force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush'; $('over').checked = D.over; for (const b of $('tabs').children) { b.setAttribute('aria-pressed', b.dataset.m === D.cur); const n = D[MAPS[b.dataset.m].ops].length || (b.dataset.m === 'storm' && D.torn.length); b.classList.toggle('has', !!n); }
+  for (const b of $('tools').children) { const k = +b.dataset.t; if (k) { b.hidden = !M.kinds[k]; if (M.kinds[k]) { b.lastChild.textContent = M.short[k - 1]; b.querySelector('i').style.background = M.kinds[k][1]; } } }
+  $('tools').querySelector('[data-t=shift]').hidden = !run() || !snow; $('tools').querySelector('[data-t=torn]').hidden = !storm; if ($('tools').querySelector(`[data-t="${tool}"]`).hidden) tool = 1;
+  $('fromRun').hidden = !snow; $('land').hidden = storm; for (const id of ['airRow', 'dropRow']) $(id).hidden = !snow; $('noTorn').hidden = !D.torn.length || !storm; const w = used().map(k => MAPS[k].name.toLowerCase());
+  $('what').textContent = w.length > 1 ? `The picture and HOCO will show ${w.length} maps side by side: ${w.slice(0, -1).join(', ')} and ${w.at(-1)}.` : 'Draw on more than one map and the picture shows them side by side. Maps you leave empty are left out.'; about();
+  const m = (km) => Math.max(0, Math.round(snowline(km) / 10) * 10); $('line').textContent = !snow ? 'In the Met Office 2 km ensemble, gusts are about 3.5% stronger for each 100 m above the land around, and 10% weaker for each 100 m below it.' : has() ? `Half of what falls is snow at about ${m(100)} m, 100 km north of the path; ${m(0)} m on it; ${m(-75)} m, 75 km south of it.` : `Draw the path of the low to set where the snow line is. Until then it is about ${m(75)} m everywhere.`;
   for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.t === String(tool)); for (const b of $('how').children) b.setAttribute('aria-pressed', b.dataset.h === D.how); $('raw').setAttribute('aria-pressed', raw); cv.classList.toggle('move', tool === 'move');
 }
-for (const b of $('tools').children) { b.onclick = () => { tool = /\d/.test(b.dataset.t) ? +b.dataset.t : b.dataset.t; say(); }; const i = b.querySelector('i'); if (i) i.style.background = KINDS[b.dataset.t][1]; }
+for (const b of $('tools').children) { b.onclick = () => { tool = /\d/.test(b.dataset.t) ? +b.dataset.t : b.dataset.t; say(); }; }
+for (const b of $('tabs').children) b.onclick = () => { D.cur = b.dataset.m; live = null; keep(); draw(); say(); };
 for (const b of $('how').children) b.onclick = () => { D.how = b.dataset.h; keep(); say(); };
-$('undo').onclick = () => { if (past.length) { next.push(work()); Object.assign(D, past.pop()); again(); } };
-$('redo').onclick = () => { if (next.length) { past.push(work()); Object.assign(D, next.pop()); again(); } };
-$('clear').onclick = () => change({ ops: [], path: [], runPath: false }); $('noPath').onclick = () => change({ path: [], runPath: false });
+$('undo').onclick = () => { if (past.length) { const o = past.pop(); next.push(work(o.cur)); Object.assign(D, o); again(); } };      // it goes to the map that changes
+$('redo').onclick = () => { if (next.length) { const o = next.pop(); past.push(work(o.cur)); Object.assign(D, o); again(); } };
+$('clear').onclick = () => change({ [MAPS[D.cur].ops]: [], ...(D.cur === 'storm' ? { torn: [] } : {}) }); $('noTorn').onclick = () => change({ torn: [] }); $('noPath').onclick = () => change({ path: [], runPath: false });
 $('over').onchange = () => { D.over = $('over').checked; keep(); };
 $('raw').onclick = () => { setRaw(!raw); again(); };
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/^(text|select-one)$/.test(e.target.type || '')) { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
 let wait = 0; const soon = (f, ms) => { clearTimeout(wait); wait = setTimeout(f, ms); };
-for (const id of ['size', 'force', 'air']) { $(id).value = D[id]; $(id).oninput = () => { D[id] = +$(id).value; say(); if (id === 'size') keep(); else soon(again, 60); }; }
+for (const id of ['size', 'force', 'air']) { $(id).value = D[id]; $(id).oninput = () => { D[id === 'force' && D.cur === 'gust' ? 'lift' : id] = +$(id).value; say(); if (id === 'size') keep(); else soon(() => again(D.cur), 60); }; }
 $('drop').checked = D.drop; $('drop').onchange = () => { D.drop = $('drop').checked; again(); };
 for (const id of ['name', 'title', 'sub', 'foot']) { $(id).value = D[id]; $(id).oninput = () => { D[id] = $(id).value; keep(); if (id === 'name' && base) over(); }; }
 $('where').replaceChildren(...AREAS.map(([n], i) => new Option(n, i))); $('where').value = D.where; $('where').onchange = () => { D.where = +$('where').value; keep(); whole(Z); draw(); };
@@ -82,31 +95,38 @@ addEventListener('resize', () => soon(() => draw(), 140));
 
 // ---------- the picture ----------
 const NAVY = '#283673', LOGO = [45, 181, 422, 145], logo = new Image(); logo.src = 'icons/icon-512.png';      // the logo's own background, and the part of the file with the mark on it
-/** The finished picture as a canvas, and when it was made. */
+/** The finished picture as a canvas, and when it was made: one map as a tall picture, or two or three side by side. */
 async function picture() {
-  if (!G) return null; await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const W = 1600, H = 2000, M = 52, top = 190, tall = 1520, o = document.createElement('canvas'); o.width = W; o.height = H; const c = o.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
+  if (!G) return null; await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const show = used().length ? used() : ['snow'], n = show.length, one = n === 1, gap = one ? 0 : 24, M = one ? 52 : 40, wide = one ? 1600 : 757;
+  const W = one ? 1600 : 2 * M + n * wide + (n - 1) * gap, top = one ? 190 : 176, name = one ? 0 : 74, tall = one ? 1520 : 920, H = one ? 2000 : top + name + tall + 86 + (D.foot ? 62 : 18) + 88, o = document.createElement('canvas'); o.width = W; o.height = H;
+  const c = o.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); }, fit = (w, s, t, room) => { F(w, s); F(w, s * Math.min(1, room / Math.max(1, c.measureText(t).width))); };
-  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); const v = through(view(W, tall, AREAS[D.where][1]), Z); c.save(); c.translate(0, top); c.beginPath(); c.rect(0, 0, W, tall); c.clip(); paint(c, v, 1.9, 1); marks(c, v, 1.9, false); c.restore();
-  const lw = 350, lh = lw * LOGO[3] / LOGO[2], room = W - 2 * M - lw - 60; c.fillStyle = NAVY; c.fillRect(0, 0, W, top);
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); const lw = one ? 350 : 320, lh = lw * LOGO[3] / LOGO[2], room = W - 2 * M - lw - 60; c.fillStyle = NAVY; c.fillRect(0, 0, W, top);
   if (logo.naturalWidth) c.drawImage(logo, ...LOGO, W - M - lw, (top - lh) / 2, lw, lh); else { F(700, 40); text('Handry Outlook', W - M, 108, '#fff', 'right'); }
-  F(900, 46); text('HOCO', W - M - lw - 56, 92, '#fff', 'right'); fit(900, 80, D.title, room - 200); text(D.title, M, 98, '#fff'); fit(500, 33, D.sub, room); text(D.sub, M, 154, '#e4eef8');
-  const y = top + tall, gap = 16, cw = (W - 2 * M - 3 * gap) / 4; KINDS.slice(1).forEach(([n, col], i) => { const x = M + i * (cw + gap); c.fillStyle = col; c.beginPath(); c.roundRect(x, y + 34, cw, 84, 14); c.fill(); const t = n; fit(800, 34, KINDS[4][0], cw - 30);      // the longest one, so that all four are the same size
-     c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = i > 1 ? '#fff' : INK; c.fillText(t, x + cw / 2, y + 78); });
-  let q = y + 176; if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, q, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
-  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24); text(raw || !D.force ? 'Land height: Terrain Tiles on AWS' : 'Edges fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
+  F(900, 46); text('HOCO', W - M - lw - 56, one ? 92 : 86, '#fff', 'right'); fit(900, one ? 80 : 76, D.title, room - 200); text(D.title, M, one ? 98 : 92, '#fff'); fit(500, 33, D.sub, room); text(D.sub, M, one ? 154 : 144, '#e4eef8');
+  const y = top + name + tall; show.forEach((k, i) => {
+    const X = one ? 0 : M + i * (wide + gap), m = MAPS[k], s = one ? 1.9 : 1.2, x0 = one ? M : X, all = one ? W - 2 * M : wide, g = one ? 16 : 8, N = m.kinds.length - 1, cw = (all - (N - 1) * g) / N, names = one && k !== 'storm' ? m.kinds.slice(1).map(q => q[0]) : m.short, longest = [...names].sort((a, b) => b.length - a.length)[0];
+    if (!one) { F(800, 40); text(m.name, X, top + 52, INK); }
+    c.save(); c.translate(X, top + name); c.beginPath(); c.rect(0, 0, wide, tall); c.clip(); const v = through(view(wide, tall, AREAS[D.where][1]), Z); paint(c, v, s, 1, k); marks(c, v, s, false, k); c.restore();
+    names.forEach((t, j) => { const x = x0 + j * (cw + g), h = one ? 84 : 58, yy = y + (one ? 34 : 16), col = m.kinds[j + 1][1]; c.fillStyle = col; c.beginPath(); c.roundRect(x, yy, cw, h, one ? 14 : 10); c.fill(); fit(800, one ? 34 : 25, longest, cw - (one ? 30 : 14)); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = onto(col); c.fillText(t, x + cw / 2, yy + h / 2 + 2); });      // the longest one sets the size of them all
+  });
+  if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, one ? y + 176 : y + 122, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
+  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
+  const fitted = !raw && ((show.includes('snow') && D.force) || (show.includes('gust') && D.lift)); text((fitted ? `${one ? 'Edges' : 'Edges of ' + show.filter(k => k !== 'storm' && (k === 'snow' ? D.force : D.lift)).map(k => MAPS[k].name.toLowerCase()).join(' and ')} fitted to the height of the land on 500 m squares. ` : '') + 'Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
   return [o, now];
 }
 $('save').onclick = async () => {
   const got = await picture(); if (!got) return; const [o, now] = got;
-  o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `hoco-snow-${now.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
+  o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `hoco-${used().length > 1 ? 'maps' : used()[0] || 'snow'}-${now.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
 };
 
 /** All that another browser needs to make this map again: see snow-view.js. */
 function recipe() {
-  const m = { v: 1, ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
+  const more = D.gust.length || D.storm.length || D.torn.length;      // version 2: more than the snow
+  const m = { v: more ? 2 : 1, ...(more ? { gust: D.gust, storm: D.storm, torn: D.torn, lift: D.lift } : {}), ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
   if (run()) { let k = null; try { k = JSON.parse(localStorage.getItem(KEY + '-run')); } catch { /* below */ } if (!k || k.id !== run().run) return null; m.run = k; } return JSON.stringify(m);
 }
-publishing(picture, () => ({ title: D.title, sub: D.sub, note: D.foot }), () => !D.ops.length, recipe);
+publishing(picture, () => ({ title: D.title, sub: D.sub, note: D.foot }), () => !used().length, recipe);
 
 // ---------- AROME ----------
 const inUK = (o) => (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), dayOf = inUK({ day: 'numeric', month: 'short' }), timeOf = inUK({ hour: '2-digit', minute: '2-digit', hour12: false });

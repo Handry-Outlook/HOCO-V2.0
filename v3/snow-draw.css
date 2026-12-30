@@ -4,6 +4,11 @@
 .draw .bar p{margin:6px 0 16px;color:var(--soft);font-size:15px;line-height:1.5;max-width:78ch}
 .draw .desk{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:20px;align-items:start}
 .draw .board{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.draw .tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--rule)}
+.draw .tabs button{min-height:48px;border:0;border-bottom:3px solid transparent;background:#fff;color:var(--soft);font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.draw .tabs button:hover{background:#eef3f8}
+.draw .tabs button[aria-pressed=true]{border-color:#2c6092;color:var(--ink)}
+.draw .tabs .has::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:#2c6092}
 .draw .tools{display:flex;flex-wrap:wrap;gap:6px;padding:10px}
 .draw .tools button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 13px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
 .draw .tools i{width:16px;height:16px;border-radius:4px}
@@ -18,7 +23,7 @@
 .draw fieldset{margin:0;min-width:0;padding:12px 14px 14px;border:1px solid var(--rule);border-radius:12px;background:#fff;display:grid;gap:11px}
 .draw legend{padding:0 6px;font-weight:800;font-size:14.5px}
 .draw label{display:block;font-size:13.5px;font-weight:600}
-.draw label[hidden],.draw .tools button[hidden]{display:none}
+.draw :is(label,fieldset,button)[hidden]{display:none!important}
 .draw .note.warn{padding:8px 10px;border-radius:8px;background:#fff3d1;color:#4a3500}
 .draw output{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 .draw input:is([type=text],[type=email],[type=password],[type=datetime-local]),.draw select,.draw input[type=range]{display:block;width:100%;margin-top:5px}
