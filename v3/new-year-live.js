@@ -7,7 +7,7 @@ const NAMES = { ifs: ['ECMWF ENS', 'ECMWF'], aifs: ['ECMWF AIFS', 'AIFS'], mogre
 const IDS = Object.keys(NAMES);
 // One fixed colour a model, wherever it appears. Every pair is far apart for normal and for colour-blind eyes; the lines have a white edge because gold and lilac are light.
 const COL = { ifs: '#0011ff', aifs: '#0088aa', mogreps: '#ee0077', gefs: '#cc8800', aigefs: '#883300', icon: '#8800aa', geps: '#bb77ff' };
-const BOX = { sea: [-46, 44.5, 9, 64], isles: [-19, 47.6, 6, 60.8] }, RAD = [-10.9, 49.6, 2.3, 59.4];
+const BOX = { sea: [-58, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] }, RAD = [-10.9, 49.6, 2.3, 59.4];
 const PLACES = [['Galway', -9.05, 53.27], ['Kerry', -10.2, 52], ['Cork', -8.47, 51.9], ['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.6], ['Land\'s End', -5.71, 50.07], ['Plymouth', -4.14, 50.37], ['Pembroke', -4.91, 51.67], ['Cardiff', -3.18, 51.48], ['Bristol', -2.59, 51.45], ['Southampton', -1.4, 50.9], ['London', -.12, 51.5], ['Dover', 1.31, 51.13], ['Norwich', 1.3, 52.63], ['Birmingham', -1.9, 52.48], ['Aberystwyth', -4.08, 52.42], ['Liverpool', -2.98, 53.4], ['Leeds', -1.55, 53.8], ['Hull', -.33, 53.75], ['Newcastle', -1.61, 54.98], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Aberdeen', -2.1, 57.15], ['Inverness', -4.22, 57.48], ['Stornoway', -6.39, 58.2], ['Lerwick', -1.14, 60.15], ['Brest', -4.49, 48.39], ['Cherbourg', -1.62, 49.64], ['Calais', 1.86, 50.95], ['Amsterdam', 4.9, 52.37]];
 let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'avg', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
 
@@ -149,7 +149,8 @@ function words() {
     $('liveSay').textContent = `${where(p)}${late ? '' : ' now'}. The last analysis is from ${c == null ? 'before the low formed' : stamp(c)}; after that it is a forecast of a few hours.`;
     put(late ? `Position at ${stamp(h)}` : 'Position now', where(p), `Estimate for ${stamp(h)}`);
     put('Pressure in the middle', hpa(p[2]), d == null ? '' : d ? `${Math.abs(d)} hPa ${d < 0 ? 'deeper' : 'weaker'} than 3 hours ago` : 'The same as 3 hours ago');
-    put('Moving', sp > 5 ? `${way(m)[0].toUpperCase() + way(m).slice(1)} at ${Math.round(sp / 5) * 5} mph` : 'Hardly moving', '');
+    const dir = way(m)[0].toUpperCase() + way(m).slice(1);
+    if (sp > 75) put('Moving', dir, 'Too early for a speed: its middle still jumps while it forms'); else put('Moving', sp > 5 ? `${dir} at ${Math.round(sp / 5) * 5} mph` : 'Hardly moving', '');
     const q = O?.hours.filter(q => q.h <= h + .1 && q.h > h - 2.1).at(-1), w = q?.low && pos(real, q.h);
     if (w) put('Middle by measurements alone', hpa(q.low[2]), `${far(w, q.low) < 15 ? 'In the same place' : `${Math.round(far(w, q.low) / 5) * 5} km ${way(from(w, q.low))} of the tracked position`}, ${clock(at(q.h))}`);
     else put('Lowest pressure measured nearby', near ? hpa(near[3]) : 'None yet', near ? `${near[0]}, ${clock(at(near[4] / 60))}` : 'No airport or buoy within 300 km lately');
