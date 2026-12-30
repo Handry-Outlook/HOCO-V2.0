@@ -4,7 +4,7 @@
 # It ends after SECONDS, or when New Year is over (END, UTC). All of it is in one function, because the update of the code below
 # may replace this file while it runs.
 main() {
-  local data=$1 url=$2 last=$((SECONDS + $3)) wait=${WAIT:-300} end=${END:-2027010400} build=${BUILD:-python scripts/new-year/build.py}
+  local data=$1 url=$2 last=$((SECONDS + $3)) wait=${WAIT:-300} end=${END:-2027010400} build=${BUILD:-python scripts/new-year/build.py} snow=${SNOW:-python scripts/new-year/finesnow.py}
   put() {
     [ -f "$data/latest.json" ] || { echo "::warning::No ensemble could be read."; return; }
     git -C "$data" add -A
@@ -21,6 +21,9 @@ main() {
       timeout 900 $build "$data" --only $id || echo "::warning::The build of $id failed."
       put
     done
+    # the 1 km snow maps; the members stay beside the data, not on the branch
+    timeout 1200 $snow "$data" "$data-members" || echo "::warning::The build of the snow maps failed."
+    put
     [ $SECONDS -ge $last ] && break
     sleep "$wait"
   done

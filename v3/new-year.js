@@ -333,13 +333,13 @@ function trend() {
 
 // ---------- the pictures ----------
 const M = 44, SOFT = '#5a6b82';
-function page(W, H, sub) {      // a sheet with HOCO's head on it
+function page(W, H, sub, made = D.made) {      // a sheet with HOCO's head on it
   const cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
   const fit = (w, s, t, room) => { F(w, s); F(w, s * Math.min(1, room / c.measureText(t).width)); };
   c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = '#2c6092'; c.fillRect(0, 0, W, 196);
   F(900, 78); text('New Year Watch', M, 100, '#fff'); F(500, 29); text(sub, M, 152, '#dbe8f5');
-  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(D.made))}, ${day(new Date(D.made))}`, W - M, 152, '#dbe8f5', 'right');
+  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(made))}, ${day(new Date(made))}`, W - M, 152, '#dbe8f5', 'right');
   return { cv, c, F, text, fit };
 }
 const keep = (cv, name) => cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-watch${name}-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
@@ -414,6 +414,7 @@ async function load() {
 const all = () => { tracks(); draw(); chance(); };
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => D && all(), 120); });
 document.fonts?.ready.then(() => D && all());
-load().catch(() => { $('lead').textContent = 'The forecasts could not be loaded. Try again in a few minutes.'; });
+const started = load().catch(() => { $('lead').textContent = 'The forecasts could not be loaded. Try again in a few minutes.'; });
+export { $, el, view, sheet, land, halo, page, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - Date.parse(D.made) > 6e5) load().catch(() => { }); });

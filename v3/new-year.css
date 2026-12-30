@@ -99,6 +99,23 @@
 .ny .model .foot{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
 .ny .more{border:0;background:none;padding:4px 0;color:#2c6092;font:600 13px Inter,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .ny .stack.empty{background:#e3ebf3}
+.ny .split{display:grid;gap:3px;margin-top:18px}
+.ny .split>div{min-width:0;padding-top:14px;box-shadow:inset 0 9px 0 var(--c)}
+.ny .split b{display:block;font-size:44px;font-weight:900;line-height:1.05;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.ny .split strong{display:block;font-size:15.5px;font-weight:700;line-height:1.3;padding-right:10px}
+.ny .split small{display:block;margin-top:3px;font-size:13.5px;line-height:1.4;color:var(--soft);padding-right:12px}
+.ny .routes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.ny .route{margin:0;min-width:0;background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:inset 0 7px 0 var(--c,#1a2a44)}
+.ny .route figcaption{padding:19px 16px 11px}
+.ny .route figcaption b{display:block;font-size:17px;font-weight:800;line-height:1.25}
+.ny .route figcaption span{display:block;margin-top:2px;font-size:13.5px;line-height:1.4;color:var(--soft)}
+.ny .route canvas{width:100%;aspect-ratio:5/4;display:block}
+.ny .route .key{padding:12px 16px 14px}
+.ny .key.wide{margin:12px 0 0}.ny .key.wide span:first-child{width:52px}
+.ny .routes~* .key span,.ny .key.wide span{white-space:nowrap}
+.ny .both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px;margin-top:24px;align-items:start}
+.ny #snowPlaces td,.ny #snowPlaces tbody th{height:35px}
+@media (max-width:760px){.ny .routes,.ny .both{grid-template-columns:minmax(0,1fr)}.ny .split{grid-template-columns:minmax(0,1fr)!important;gap:14px}.ny .split b{font-size:38px}.ny #snow .seg{display:flex;width:100%}.ny #snow .seg button{flex:1 1 auto;padding:0 6px;font-size:13px}.ny #snow .step{flex:1}.ny #snow .step select{width:100%}}
 .ny .models{margin-top:16px;display:grid;gap:0}
 .ny .model{display:grid;grid-template-columns:230px minmax(0,1fr) 210px;gap:20px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
 .ny .model.total{border-bottom:2px solid #b9c8da}

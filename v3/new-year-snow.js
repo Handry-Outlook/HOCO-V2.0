@@ -1,0 +1,130 @@
+// New Year Watch, the two routes left: snow on a 1 km grid, made by scripts/new-year/finesnow.py.
+import { $, el, view, sheet, halo, page, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE } from './new-year.js?v=5';
+
+const ROUTES = {
+  one: { name: 'North of the M4 only', brief: 'Route 1: north of the M4 only', col: '#2f6db3', small: 'Snow for the hills and much of the land north of the M4. Rain in Bristol and Bath.' },
+  two: { name: 'North of the M4, plus Bristol and Bath', brief: 'Route 2: Bristol, Bath too', col: '#c8443c', small: 'The snow reaches over the M4: 1 cm or more falls in both cities.' },
+  none: { name: 'Neither: mostly rain', brief: 'Neither: mostly rain', col: '#7d8a99', small: 'Snow on some hills, but no wide snow on either side of the M4.' },
+};
+const DEPTH = [[.5, '#d5eff6'], [1, '#aedfed'], [2, '#7fcae0'], [4, '#4db0cf'], [6, '#258cb2'], [10, '#106988'], [15, '#083f57']];
+const AREAS = [['All of the area', [-5.2, 50.55, .45, 53]], ['Bristol and Bath', [-3.15, 51.16, -1.95, 51.76]], ['South Wales', [-4.35, 51.3, -2.65, 52.15]], ['Cotswolds and Oxford', [-2.5, 51.4, -.9, 52.2]], ['Along the M4 to London', [-2, 51.1, .1, 52.15]]];
+const WORDS = { likely: 'Most probable snow', over1: 'Chance of 1 cm or more', over5: 'Chance of 5 cm or more' }, KINDS = { fall: 'falling', lie: 'settling' };
+const FORM = 2;
+let S, blob, relief, coast, what = 'likely', kind = 'fall', zoom = 0;
+
+function land(c, v) { c.beginPath(); for (const r of coast.rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } }
+const field = (g, k, w) => { const n = S.grid[4] * S.grid[5], i = S.layers.indexOf(`${g}-${k}-${w}`); return i < 0 ? null : blob.subarray(i * n, (i + 1) * n); };
+const scale = (w) => w === 'likely' ? DEPTH : CHANCE, by = (w) => w === 'likely' ? 10 : 1;
+const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function hills() {      // light from the north-west
+  const [, , , , nx, ny] = S.grid, n = nx * ny, h = blob.subarray((S.layers.length - 1) * n), o = new Float32Array(n).fill(1);
+  for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const i = y * nx + x, d = (h[i + 1] - h[i - 1] + h[i + nx] - h[i - nx]) * 4; o[i] = Math.max(.7, Math.min(1.09, 1 - d / 900)); }
+  return o;
+}
+/** Every pixel by itself: the depth or chance there, in steps, on shaded hills. */
+function ground(c, v, z, w, sharp) {
+  const W = Math.round(v.w * sharp), H = Math.round(v.h * sharp), im = new ImageData(W, H), [lon0, lat0, dx, dy, nx, ny] = S.grid, Q = scale(w).map(([a, b]) => [a * by(w), rgb(b)]);
+  const X = Float32Array.from({ length: W }, (_, i) => Math.max(0, Math.min(nx - 1.001, (v.lon((i + .5) / sharp) - lon0) / dx)));
+  for (let j = 0, p = 0; j < H; j++) {
+    const y = Math.max(0, Math.min(ny - 1.001, (lat0 - v.lat((j + .5) / sharp)) / dy)), b = y | 0, f = y - b;
+    for (let i = 0; i < W; i++, p += 4) {
+      const a = X[i] | 0, e = X[i] - a, k = b * nx + a, mix = (q) => (1 - f) * ((1 - e) * q[k] + e * q[k + 1]) + f * ((1 - e) * q[k + nx] + e * q[k + nx + 1]);
+      const t = mix(z), s = mix(relief); let col = [240, 242, 239]; for (const [q, r] of Q) { if (t >= q) col = r; else break; }
+      im.data[p] = col[0] * s; im.data[p + 1] = col[1] * s; im.data[p + 2] = col[2] * s; im.data[p + 3] = 255;
+    }
+  }
+  const cv = el('canvas', { width: W, height: H }); cv.getContext('2d').putImageData(im, 0, 0);
+  c.fillStyle = '#d3e0eb'; c.fillRect(0, 0, v.w, v.h); c.save(); land(c, v); c.clip('evenodd'); c.drawImage(cv, 0, 0, v.w, v.h); c.restore();
+}
+function read(z, lon, lat) { const [lon0, lat0, dx, dy, nx, ny] = S.grid, i = Math.round((lon - lon0) / dx), j = Math.round((lat0 - lat) / dy); return i < 0 || j < 0 || i >= nx || j >= ny ? null : z[j * nx + i]; }
+const cm = (v) => v < .5 ? '0' : v < 1 ? '<1' : String(Math.round(v)), value = (p, g, k, w) => !p[g] ? '' : w === 'likely' ? cm(p[g][k][0][1]) : p[g][k][w === 'over1' ? 1 : 2] + '%';
+function map(c, v, g, w, k, s = 1, sharp = 2) {
+  const z = field(g, k, w); if (!z) return; c.save(); c.beginPath(); c.rect(0, 0, v.w, v.h); c.clip();
+  ground(c, v, z, w, sharp); land(c, v); c.lineWidth = .9 * s; c.strokeStyle = '#64758b'; c.stroke();
+  const line = (q) => { c.beginPath(); q.forEach(([a, b], i) => c[i ? 'lineTo' : 'moveTo'](v.x(a), v.y(b))); };
+  c.lineJoin = c.lineCap = 'round'; line(S.m4); c.lineWidth = 5 * s; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 2.4 * s; c.strokeStyle = '#1b4fa3'; c.stroke();
+  const T = (S.track[g] || []).map(q => [q[1], q[2]]), used = [], free = (x, y, r) => !used.some(u => Math.abs(u[0] - x) < u[2] + r && Math.abs(u[1] - y) < 17 * s);
+  const seen = T.length > 1 && T.map(q => [v.x(q[0]), v.y(q[1])]);
+  if (seen) { c.setLineDash([9 * s, 7 * s]); line(T); c.lineWidth = 4.5 * s; c.strokeStyle = '#ffffffcc'; c.stroke(); c.lineWidth = 2.2 * s; c.strokeStyle = '#1a2a44'; c.stroke(); c.setLineDash([]); }
+  c.textBaseline = 'middle'; c.textAlign = 'center';
+  const r = S.m4.map(([a, b]) => [v.x(a), v.y(b)]).filter(([x, y]) => x > 24 * s && x < v.w - 24 * s && y > 14 * s && y < v.h - 14 * s), m = r[Math.floor(r.length * .72)] || r[0];
+  if (m) { c.fillStyle = '#1b4fa3'; c.beginPath(); c.roundRect(m[0] - 15 * s, m[1] - 9 * s, 30 * s, 18 * s, 4 * s); c.fill(); c.font = `800 ${11.5 * s}px ${FONT}`; c.fillStyle = '#fff'; c.fillText('M4', m[0], m[1] + .5 * s); used.push([m[0], m[1], 17 * s]); }
+  if (seen) for (let x = v.w * .3; x < v.w * .95; x += v.w * .08) {      // the name of the track, where there is room for it
+    const i = seen.findIndex((q, n) => n && seen[n - 1][0] <= x && q[0] > x); if (i < 1) continue; const [a, b] = [seen[i - 1], seen[i]], y = a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) + 14 * s;
+    if (y > v.h - 12 * s || y < 12 * s || !free(x, y, 40 * s)) continue; c.font = `800 ${11.5 * s}px ${FONT}`; halo(c, 'Path of the low', x, y, '#1a2a44', '#ffffffe6', 4 * s); used.push([x, y, 46 * s]); break;
+  }
+  for (const p of S.places) {
+    const [x, y] = [v.x(p.at[0]), v.y(p.at[1])]; if (x < 34 * s || x > v.w - 34 * s || y < 20 * s || y > v.h - 14 * s) continue;
+    const t = value(p, g, k, w); c.font = `800 ${13 * s}px ${FONT}`; const n = c.measureText(t).width; c.font = `600 ${11.5 * s}px ${FONT}`; const wide = Math.max(n, c.measureText(p.name).width) / 2;
+    if (!free(x, y - 8 * s, wide) || !free(x, y + 8 * s, wide)) continue; used.push([x, y - 8 * s, wide], [x, y + 8 * s, wide]);
+    halo(c, p.name, x, y - 7 * s, INK, '#ffffffd9', 3.5 * s); c.font = `800 ${13 * s}px ${FONT}`; halo(c, t, x, y + 7.5 * s, INK, '#ffffffd9', 3.5 * s);
+  }
+  c.restore();
+}
+const hour = (h) => clock(new Date(Date.parse(S.start) + h * 36e5));
+const cross = (g) => S.cross[g] ? S.cross[g][0] : null;
+const about = (g) => [S.when[g] && `Most of it falls from ${hour(S.when[g][0])} to ${hour(S.when[g][1])} on 1 January.`, cross(g) && `The low crosses 2°W at about ${cross(g).toFixed(1)}°N.`].filter(Boolean).join(' ');
+const key = (w) => scale(w).map(([a, col], i, q) => { const x = el('i'); x.style.background = col; return el('span', {}, x, a + (i === q.length - 1 ? '+' : '') + (i ? '' : w === 'likely' ? ' cm' : '%')); });
+const boxOf = () => AREAS[zoom][1];
+function say() {
+  const a = cross('one'), b = cross('two'), km = a && b ? Math.round((a - b) * 111 / 5) * 5 : 0;
+  return (km >= 20 ? `Two snowy routes are left, and the low's track differs by only about ${km} km between them. ` : 'Two snowy routes are left. ') + `The third outcome is still open too: in ${S.odds.none}% of the forecasts most of this area gets rain.`;
+}
+function draw() {
+  for (const g of ['one', 'two']) { const cv = $('snow-' + g); if (cv) { const [c, w, h] = sheet(cv); map(c, view(w, h, boxOf(), false), g, what, kind); cv.ariaLabel = `${WORDS[what]}, ${KINDS[kind]}: ${ROUTES[g].name}`; } }
+  const w2 = what === 'likely' ? 'over1' : what, [c, w, h] = sheet($('snowAll')); map(c, view(w, h, boxOf(), false), 'all', w2, kind);
+  $('snowAll').ariaLabel = `${WORDS[w2]}, ${KINDS[kind]}, over all forecasts`; $('snowAllSay').textContent = `${WORDS[w2]} ${KINDS[kind]}, the rainy forecasts included`;
+  $('snowKey').replaceChildren(...key(what)); $('snowAllKey').replaceChildren(...key(w2));
+}
+function build() {
+  $('snow').hidden = false; $('snowSay').textContent = say();
+  const ids = ['one', 'two', 'none']; $('snowOdds').style.gridTemplateColumns = ids.map(i => `minmax(150px,${Math.max(S.odds[i], 1)}fr)`).join(' ');
+  $('snowOdds').replaceChildren(...ids.map(i => { const x = el('div', {}, el('b', { textContent: S.odds[i] + '%' }), el('strong', { textContent: ROUTES[i].name }), el('small', { textContent: ROUTES[i].small })); x.style.setProperty('--c', ROUTES[i].col); return x; }));
+  $('snowRoutes').replaceChildren(...ids.slice(0, 2).filter(g => S.layers.includes(`${g}-fall-likely`)).map(g => {
+    const t = el('div', { className: 'tip', hidden: true }), cv = el('canvas', { id: 'snow-' + g }); cv.role = 'img'; point(cv, t, g);
+    const f = el('figure', { className: 'route' }, el('figcaption', {}, el('b', { textContent: `${ROUTES[g].name}: ${S.odds[g]}%` }), el('span', { textContent: about(g) })), el('div', { className: 'hold' }, cv, t)); f.style.setProperty('--c', ROUTES[g].col); return f;
+  }));
+  const th = (x, s) => { const e = el('th', { textContent: x }); e.scope = s; return e; }, td = (x, hot) => el('td', { textContent: x, className: hot ? 'hot' : '' });
+  $('snowPlaces').replaceChildren(el('thead', {}, el('tr', {}, ...['Place', 'If north of the M4 only', 'If Bristol and Bath too', 'Chance 1+ cm falls', 'Chance 1+ cm settles'].map(x => th(x, 'col')))),
+    el('tbody', {}, ...S.places.map(p => el('tr', {}, th(p.name, 'row'), ...['one', 'two'].map(g => td(p[g] ? cm(p[g].fall[0][1]) + ' cm' : '')), td(p.all.fall[1] + '%', p.all.fall[1] >= 40), td(p.all.lie[1] + '%', p.all.lie[1] >= 40)))));
+  $('snowModels').replaceChildren(el('thead', {}, el('tr', {}, ...['Ensemble', 'Run', 'Members', ...ids.map(i => ROUTES[i].name)].map(x => th(x, 'col')))),
+    el('tbody', {}, ...S.models.map(m => el('tr', {}, th(m.name, 'row'), td(`${m.run.slice(11, 13)}z ${day(new Date(m.run))}`), td(m.n), ...ids.map(i => td(m.share[i] + '%'))))));
+  const uk = S.models.find(m => m.id === 'mogrepsuk');
+  $('snowNote').textContent = `From 00:00 on 1 January to 06:00 on 2 January. ${uk ? `${uk.n} of the ${S.members} forecasts come from the Met Office's 2 km ensemble. The other ${S.members - uk.n} are coarser and` : `The ${S.members} forecasts are coarse and`} have been fitted to the height of the land in 1 km squares, so their detail is an estimate. “Most probable” is the middle value: half of the forecasts on that route have more, half less. Snow is counted at 1 cm for each millimetre of water. Each ensemble counts the same. Land heights: Terrain Tiles by Mapzen, with data from the Environment Agency, Copernicus EU-DEM and NASA SRTM. Updated ${clock(new Date(S.made))}, ${day(new Date(S.made))}.`;
+}
+function point(cv, t, g) {
+  cv.onpointermove = cv.onpointerdown = (e) => {
+    if (!S) return; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = view(r.width, r.height, boxOf(), false), lon = v.lon(x), lat = v.lat(y), get = (w) => { const z = field(g, kind, w); return z && read(z, lon, lat); };
+    if (get('over1') === null) { t.hidden = true; return; } const n = S.grid[4] * S.grid[5], up = read(blob.subarray((S.layers.length - 1) * n), lon, lat) * 4;
+    tip(t, x, y, r, el('b', { textContent: `Most probable: ${cm(get('likely') / 10)} cm` }), el('div', { textContent: `1+ cm: ${get('over1')}%, 5+ cm: ${get('over5')}%` }), el('div', { textContent: `About ${up} m high` }));
+  };
+  cv.onpointerleave = () => { t.hidden = true; };
+}
+for (const [id, k, set] of [['snowWhat', 'w', x => { what = x; }], ['snowKind', 'k', x => { kind = x; }]]) $(id).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; set(b.dataset[k]); for (const q of $(id).children) q.setAttribute('aria-pressed', q === b); draw(); };
+$('snowZoom').replaceChildren(...AREAS.map(([n], i) => el('option', { value: i, textContent: n }))); $('snowZoom').onchange = () => { zoom = +$('snowZoom').value; draw(); };
+point($('snowAll'), $('snowAll').parentNode.querySelector('.tip'), 'all');
+
+$('saveSnow').onclick = async () => {
+  await document.fonts.ready; const W = 1600, H = 2000, P = page(W, H, 'How far south will the New Year\'s Day snow get?', S.made), { c, F, text } = P, gap = 24, cw = (W - 2 * M - gap) / 2, ids = ['one', 'two', 'none'];
+  let x = M; const room = W - 2 * M - 12, big = ids.map(i => Math.max(S.odds[i], 22)), sum = big.reduce((a, b) => a + b);
+  ids.forEach((i, k) => { const w = room * big[k] / sum; c.fillStyle = ROUTES[i].col; c.fillRect(x, 226, w, 12); F(900, 62); text(S.odds[i] + '%', x, 302, INK); P.fit(700, 24, ROUTES[i].brief, w - 14); text(ROUTES[i].brief, x, 338, INK); x += w + 6; });
+  const legend = (w, x1, y) => { let q = x1; for (const [v, col] of scale(w).slice().reverse()) { F(600, 20); const t = v + (v === scale(w).at(-1)[0] ? '+' : ''); text(t, q, y, INK, 'right'); q -= c.measureText(t).width + 7; c.fillStyle = col; c.fillRect(q - 30, y - 16, 30, 18); q -= 44; } };
+  F(800, 26); text(`${WORDS[what]}, ${KINDS[kind]}${what === 'likely' ? ' (cm)' : ' (%)'}`, M, 396, INK); legend(what, W - M, 396);
+  const put = (g, w, x0, y0, w0, h0) => { c.save(); c.translate(x0, y0); map(c, view(w0, h0, boxOf(), false), g, w, kind, 1.5, 1); c.restore(); };
+  ['one', 'two'].forEach((g, k) => { const x0 = M + k * (cw + gap); c.fillStyle = ROUTES[g].col; c.fillRect(x0, 416, cw, 8); put(g, what, x0, 424, cw, 620); c.fillStyle = ROUTES[g].col; c.fillRect(x0 + cw - 124, 424, 124, 42); F(800, 24); text('Route ' + (k + 1), x0 + cw - 62, 453, '#fff', 'center'); P.fit(700, 21, about(g), cw); text(about(g), x0, 1074, SOFT); });
+  const w2 = what === 'likely' ? 'over1' : what; F(800, 26); text('All the forecasts together', M, 1140, INK); F(500, 21); text(`${WORDS[w2]} ${KINDS[kind]}`, M, 1170, SOFT); put('all', w2, M, 1186, cw, 620); legend(w2, M + cw, 1840);
+  const tx = M + cw + gap, cols = [tx + 380, tx + 520, W - M]; F(800, 26); text('Place by place', tx, 1140, INK); F(600, 18); ['Route 1, cm', 'Route 2, cm', '1+ cm falls'].forEach((t, k) => text(t, cols[k], 1170, SOFT, 'right'));
+  S.places.forEach((p, k) => { const y = 1206 + k * 32; if (k % 2 === 0) { c.fillStyle = '#f1f5f9'; c.fillRect(tx - 8, y - 23, cw + 8, 32); } F(600, 21); text(p.name, tx, y, INK); F(700, 21); ['one', 'two'].forEach((g, i) => text(p[g] ? cm(p[g].fall[0][1]) : '', cols[i], y, INK, 'right')); text(p.all.fall[1] + '%', cols[2], y, INK, 'right'); });
+  const uk = S.models.find(m => m.id === 'mogrepsuk'); F(500, 19); text(`1 January to 06:00 on 2 January, 1 km squares. ${S.members} forecasts from ${S.models.length} ensembles${uk ? `, ${uk.n} of them at 2 km` : ''}; the rest fitted to the height of the land.`, M, 1912, SOFT);
+  text('Most probable is the middle value on each route. Route 1 is north of the M4 only, route 2 also reaches Bristol and Bath. 1 cm for each mm of water.', M, 1940, SOFT); const from = `Contains data from ${S.models.map(m => m.name).join(', ')}`; P.fit(500, 19, from, W - 2 * M); text(from, M, 1968, SOFT);
+  keep(P.cv, '-snow');
+};
+
+async function load() {
+  await started; let s, base = LIVE; const local = new URLSearchParams(location.search).has('local');
+  try { if (local) throw 0; s = await open('snow.json', 'json', LIVE); if (s.form !== FORM) throw 0; } catch (e) { if (S) return; base = HERE; s = await open('snow.json', 'json', HERE); }
+  if (S && S.made === s.made) return; coast ??= await open('coast-fine.json', 'json', HERE); const b = await open(s.file, 'gzip', base); S = s; blob = b; relief = hills(); build(); draw();
+}
+let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => S && draw(), 140); });
+load().then(() => document.fonts.ready).then(() => S && draw()).catch(() => { });      // without the files the section stays hidden
+setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
