@@ -13,7 +13,8 @@ const AREAS = [['All of the area', [-5.2, 50.25, 1.8, 53.05]], ['South Wales', [
 const FIRST = ['Bristol', 'London', 'Birmingham', 'Cardiff', 'Oxford', 'Norwich', 'Swindon', 'Canterbury', 'Cambridge', 'Reading', 'Brecon', 'Hereford', 'Bath', 'Gloucester'];      // named first where there is little room
 const WORDS = { likely: 'Most probable snow', over1: 'Chance of 1 cm or more', over5: 'Chance of 5 cm or more' }, KINDS = { fall: 'falling', lie: 'settling' };
 const FORM = 4;
-let S, blob, relief, coast, what = 'likely', kind = 'fall', zoom = 0;
+let S, blob, relief, coast, base, news = null, versions = [], seen = '',      // seen: the update that is shown, '' for the newest
+  what = 'likely', kind = 'fall', zoom = 0;
 
 function land(c, v) { c.beginPath(); for (const r of coast.rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } }
 const field = (g, k, w) => { const n = S.grid[4] * S.grid[5], i = S.layers.indexOf(`${g}-${k}-${w}`); return i < 0 ? null : blob.subarray(i * n, (i + 1) * n); };
@@ -93,7 +94,7 @@ function build() {
   $('snowModels').replaceChildren(el('thead', {}, el('tr', {}, ...['Ensemble', 'Run', 'Members', ...IDS.map(i => ROUTES[i].short)].map(x => th(x, 'col')))),
     el('tbody', {}, ...S.models.map(m => el('tr', {}, th(m.name, 'row'), td(`${m.run.slice(11, 13)}z ${day(new Date(m.run))}`), td(m.n), ...ids.map(i => td(m.share[i] + '%'))))));
   const uk = S.models.find(m => m.id === 'mogrepsuk');
-  $('snowNote').textContent = `From 00:00 on 1 January to 06:00 on 2 January. ${uk ? `${uk.n} of the ${S.members} forecasts come from the Met Office's 2 km ensemble. The other ${S.members - uk.n} are coarser and` : `The ${S.members} forecasts are coarse and`} have been fitted to the height of the land in 1 km squares, so their detail is an estimate. “Most probable” is the middle value: half of the forecasts in that scenario have more, half less. Snow is counted at 1 cm for each millimetre of water. Each ensemble counts the same. Land heights: Terrain Tiles by Mapzen, with data from the Environment Agency, Copernicus EU-DEM and NASA SRTM. Updated ${clock(new Date(S.made))}, ${day(new Date(S.made))}.`;
+  $('snowNote').textContent = `From 00:00 on 1 January to 06:00 on 2 January. ${uk ? `${uk.n} of the ${S.members} forecasts come from the Met Office's 2 km ensemble. The other ${S.members - uk.n} are coarser and` : `The ${S.members} forecasts are coarse and`} have been fitted to the height of the land in 1 km squares, so their detail is an estimate. “Most probable” is the middle value: half of the forecasts in that scenario have more, half less. Snow is counted at 1 cm for each millimetre of water. Each ensemble counts the same. Land heights: Terrain Tiles by Mapzen, with data from the Environment Agency, Copernicus EU-DEM and NASA SRTM. ${S.rebuilt ? 'As of' : 'Updated'} ${stamp(S.made)}.`;
 }
 function point(cv, t, g) {
   cv.onpointermove = cv.onpointerdown = (e) => {
@@ -108,7 +109,7 @@ $('snowZoom').replaceChildren(...AREAS.map(([n], i) => el('option', { value: i, 
 point($('snowAll'), $('snowAll').parentNode.querySelector('.tip'), 'all');
 
 $('saveSnow').onclick = async () => {
-  await document.fonts.ready; const W = 1600, H = 2240, P = page(W, H, 'How far south will the New Year\'s Day snow get?', S.made), { c, F, text } = P, gap = 24, cw = (W - 2 * M - gap) / 2, ch = 496;
+  await document.fonts.ready; const W = 1600, H = 2240, P = page(W, H, 'How far south will the New Year\'s Day snow get?' + (seen ? ' (earlier update)' : ''), S.made), { c, F, text } = P, gap = 24, cw = (W - 2 * M - gap) / 2, ch = 496;
   let x = M; const room = W - 2 * M - 18, big = IDS.map(i => Math.max(S.odds[i], 24)), sum = big.reduce((a, b) => a + b);
   IDS.forEach((i, k) => { const w = room * big[k] / sum; c.fillStyle = ROUTES[i].col; c.fillRect(x, 226, w, 12); F(900, 62); text(S.odds[i] + '%', x, 302, INK); P.fit(700, 25, ROUTES[i].name, w - 14); text(ROUTES[i].name, x, 338, INK); x += w + 6; });
   const legend = (w, x1, y) => { let q = x1; for (const [v, col] of scale(w).slice().reverse()) { F(600, 20); const t = v + (v === scale(w).at(-1)[0] ? '+' : ''); text(t, q, y, INK, 'right'); q -= c.measureText(t).width + 7; c.fillStyle = col; c.fillRect(q - 30, y - 16, 30, 18); q -= 44; } };
@@ -129,14 +130,42 @@ $('saveSnow').onclick = async () => {
   foot(`1 January to 06:00 on 2 January, 1 km squares. ${S.members} forecasts from ${S.models.length} ensembles${uk ? `, ${uk.n} of them at 2 km` : ''}; the rest fitted to the height of the land. Most probable: the middle value. 1 cm for each mm of water.`, H - 78);
   foot('Part of the land within 15 km of the M4, Newport to London, that gets 1+ cm: under 20% is strictly north, 20 to 60% in between, 60% or more along the M4.', H - 51);
   foot(`Contains data from ${S.models.map(m => m.name).join(', ')}`, H - 24);
-  keep(P.cv, '-snow');
+  keep(P.cv, '-snow' + (seen ? '-update-' + seen.slice(0, 16).replace(/[T:]/g, '-') : ''));
 };
 
+// ---------- the updates ----------
+const stamp = (t) => `${clock(new Date(t))}, ${day(new Date(t))}`;
+async function show(d) { const b = await open(d.file, 'gzip', base); S = d; blob = b; relief ??= hills(); build(); draw(); updates(); }
 async function load() {
-  await started; let s, base = LIVE; const local = new URLSearchParams(location.search).has('local');
-  try { if (local) throw 0; s = await open('snow.json', 'json', LIVE); if (s.form !== FORM) throw 0; } catch (e) { if (S) return; base = HERE; s = await open('snow.json', 'json', HERE); }
-  if (S && S.made === s.made) return; coast ??= await open('coast-fine.json', 'json', HERE); const b = await open(s.file, 'gzip', base); S = s; blob = b; relief = hills(); build(); draw();
+  await started; let s, from = LIVE; const local = new URLSearchParams(location.search).has('local');
+  try { if (local) throw 0; s = await open('snow.json', 'json', LIVE); if (s.form !== FORM) throw 0; } catch (e) { if (news) return; from = HERE; s = await open('snow.json', 'json', HERE); }
+  if (news && news.made === s.made && versions.length === (s.versions || [s]).length) return;
+  coast ??= await open('coast-fine.json', 'json', HERE); base = from; news = s; versions = s.versions || [{ made: s.made, odds: s.odds, models: s.models.length }];
+  if (seen && !versions.some(v => v.made === seen)) seen = '';
+  if (seen) updates(); else await show(s);
 }
+let turn = 0;
+async function pick(made) {
+  const mine = ++turn, was = seen, v = versions.find(x => x.made === made), last = !v || made === news.made; seen = last ? '' : made; updates();
+  try { const d = last ? news : await open(v.file, 'json', base); if (mine === turn) await show(d); $('snowOld').classList.remove('bad'); }
+  catch (e) { if (mine === turn) { seen = was; updates(); $('snowOld').hidden = false; $('snowOldSay').textContent = 'That update could not be loaded. Try again in a moment.'; } }
+}
+function updates() {
+  const now = seen || news.made, k = versions.findIndex(v => v.made === now), v = versions[k];
+  $('snowWhen').replaceChildren(...versions.slice().reverse().map((x, i) => el('option', { value: x.made, textContent: (i ? '' : 'Newest: ') + stamp(x.made) }))); $('snowWhen').value = now;
+  $('snowOlder').disabled = k <= 0; $('snowNewer').disabled = k >= versions.length - 1; $('snowOld').hidden = !seen;
+  if (seen) $('snowOldSay').textContent = `You are looking at an earlier update, from ${stamp(now)}.` + (v.rebuilt ? ' It was made afterwards, from the runs that were out by then, so it has no path of the low.' : '');
+  $('snowTrend').replaceChildren(...versions.map((x, i) => {
+    const say = IDS.map(g => `${ROUTES[g].short} ${x.odds[g]}%`).join(', '), bar = el('span', { className: 'bar' }, ...IDS.filter(g => x.odds[g] > 0).map(g => { const q = el('span', { textContent: x.odds[g] >= 8 ? x.odds[g] : '' }); q.style.background = ROUTES[g].col; q.style.color = g === 'mid' ? INK : '#fff'; q.style.flex = `${x.odds[g]} 1 0`; return q; }));
+    const d = day(new Date(x.made)), b = el('button', { type: 'button', className: 'col', title: say, ariaLabel: `Show the update of ${stamp(x.made)}: ${say}` }, bar, el('span', {}, clock(new Date(x.made)), el('br'), i && day(new Date(versions[i - 1].made)) === d ? '\u00a0' : d));
+    b.setAttribute('aria-pressed', x.made === now); b.onclick = async () => { await pick(x.made); $('snowTrend').children[i]?.focus({ preventScroll: true }); }; return b;
+  }));
+  const t = $('snowTrend'), c = t.children[k]; if (c) t.scrollLeft = c.offsetLeft - t.offsetLeft - t.clientWidth + c.offsetWidth + (k < versions.length - 1 ? 80 : 0);
+}
+const step = (n) => { const k = versions.findIndex(v => v.made === (seen || news.made)) + n; if (versions[k]) pick(versions[k].made); };
+$('snowOlder').onclick = () => step(-1); $('snowNewer').onclick = () => step(1); $('snowWhen').onchange = () => pick($('snowWhen').value); $('snowBack').onclick = () => pick(news.made);
+$('snowLegend').replaceChildren(...IDS.map(g => { const x = el('i'); x.style.background = ROUTES[g].col; return el('span', {}, x, ROUTES[g].name); }));
+
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => S && draw(), 140); });
 load().then(() => document.fonts.ready).then(() => S && draw()).catch(() => { });      // without the files the section stays hidden
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);

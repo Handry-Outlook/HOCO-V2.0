@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=5">
+<link rel="stylesheet" href="new-year.css?v=6">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
 <script src="analytics.js?v=1" defer></script>
@@ -42,6 +42,8 @@
   <section aria-labelledby="h-snow" id="snow" hidden>
     <h2 id="h-snow">How far south will the snow get?</h2>
     <p class="sub" id="snowSay"></p>
+    <div class="tools snowstep"><div class="step"><button type="button" class="btn" id="snowOlder" aria-label="Earlier update">‹</button><select id="snowWhen" aria-label="Update"></select><button type="button" class="btn" id="snowNewer" aria-label="Later update">›</button></div></div>
+    <p class="old" id="snowOld" role="status" hidden><span id="snowOldSay"></span> <button type="button" class="more" id="snowBack">Back to the newest</button></p>
     <div class="split" id="snowOdds"></div>
     <div class="tools">
       <div class="seg" id="snowWhat" role="group" aria-label="What the snow maps show">
@@ -67,6 +69,10 @@
       <div>
         <h3 class="h3">What each ensemble says</h3>
         <div class="scroll"><table id="snowModels"></table></div>
+        <h3 class="h3">How the snow odds have moved</h3>
+        <p class="note">Each column is one update. Choose one to see its maps and numbers.</p>
+        <div class="trend" id="snowTrend"></div>
+        <div class="legend" id="snowLegend"></div>
         <p class="note" id="snowNote"></p>
       </div>
     </div>
@@ -150,6 +156,6 @@
 </main>
 <footer class="site"></footer>
 <script type="module" src="new-year.js?v=5"></script>
-<script type="module" src="new-year-snow.js?v=1"></script>
+<script type="module" src="new-year-snow.js?v=2"></script>
 </body>
 </html>

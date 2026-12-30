@@ -104,6 +104,14 @@
 .ny .split b{display:block;font-size:44px;font-weight:900;line-height:1.05;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .ny .split strong{display:block;font-size:15.5px;font-weight:700;line-height:1.3;padding-right:10px}
 .ny .split small{display:block;margin-top:3px;font-size:13.5px;line-height:1.4;color:var(--soft);padding-right:12px}
+.ny .old{margin:0 0 4px;padding:10px 14px;border-radius:8px;background:#fff3d6;color:var(--ink);font-size:14.5px;line-height:1.45}
+.ny .old[hidden]{display:none}
+.ny .snowstep{margin:14px 0 10px}
+.ny #snowTrend{grid-auto-columns:54px;gap:4px}
+.ny #snowTrend .col{border:0;padding:4px 4px 6px;border-radius:8px;background:none;font-family:inherit;cursor:pointer}
+.ny #snowTrend .col:hover{background:#e6edf4}
+.ny #snowTrend .col[aria-pressed=true]{background:#d3e0ee;color:var(--ink);font-weight:700}
+.ny #snowTrend .bar{height:200px}
 .ny .routes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .ny .route{margin:0;min-width:0;background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:inset 0 7px 0 var(--c,#1a2a44)}
 .ny .route figcaption{padding:19px 16px 11px}

@@ -1,8 +1,9 @@
 """Snow on a 1 km grid over Wales, the Midlands and southern England, for every member of every ensemble that gives what it takes.
 MOGREPS-UK has cells of 2 km and is only put on the grid. The others have cells of 13 to 50 km and are fitted to the height of the land:
 the temperature and the share that falls as snow are moved from the height the model has there to the real height of each square.
-  python finesnow.py OUT CACHE [--only ids]     reads what is new and writes OUT/snow.json and OUT/snow-<time>.bin.gz; CACHE keeps the members"""
-import argparse, glob, gzip, io, json, os
+  python finesnow.py OUT CACHE [--only ids]     reads what is new and writes OUT/snow.json and, for every update, OUT/snow-<time>.json and .bin.gz; CACHE keeps the members
+  python finesnow.py OUT CACHE --asof 2026-12-29T17:00     rebuilds what it would have been then, from the runs that were out"""
+import argparse, glob, gzip, io, json, os, shutil
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import h5py, numpy as np
@@ -356,8 +357,6 @@ def publish(out, sets, now):
         places.append({"name": name, "at": [lon, lat], "up": int(HEIGHT[at].mean()),      # each group and kind: low, middle and high amount in cm, chance of 1 and of 5 cm
                        **{g: {n: [q(x, on), p(x, on, 1), p(x, on, 5)] for n, x in (("fall", f), ("lie", l))} for g, on in (*((g, route == k) for k, g in enumerate(SNOWY)), ("all", route >= 0)) if on.sum() >= 5}})
     name = f"snow-{now:%Y%m%d%H%M%S}.bin.gz"
-    for f in glob.glob(os.path.join(out, "snow-*.bin.gz")):
-        os.remove(f)
     with open(os.path.join(out, name), "wb") as f:
         f.write(gzip.compress(blob, 9, mtime=0))
     share = lambda r, u: [float(u[r == k].sum() / u.sum()) for k in range(len(IDS))]
@@ -365,18 +364,53 @@ def publish(out, sets, now):
             "odds": dict(zip(IDS, whole(share(route, w)))), "count": {g: int((route == k).sum()) for k, g in enumerate(IDS)}, "members": len(route), "m4": M4.tolist(), "places": places,
             "when": {g: when(route == k) for k, g in enumerate(SNOWY) if (route == k).sum() >= 5}, "track": {g: line[k] for k, g in enumerate(SNOWY)}, "cross": {g: cross[k] for k, g in enumerate(SNOWY)},
             "models": [{"id": s["id"], "name": s["name"], "run": s["run"], "n": len(s["m"]), "share": dict(zip(IDS, whole(share(r, np.ones(len(r))))))} for s, r in zip(sets, np.split(route, cut))]}
-    old = os.path.join(out, "snow.json"); past = json.load(open(old)) if os.path.exists(old) else {}; past = past["past"] if past.get("form") == FORM else []
-    if not past or past[-1]["odds"] != page["odds"]:
-        past.append({"made": page["made"], "odds": page["odds"]})
-    page["past"] = past[-60:]
-    with open(old, "w") as f:
-        json.dump(page, f, separators=(",", ":"))
     print("snow", page["odds"], page["count"], "of", page["members"], [(m["id"], m["n"]) for m in page["models"]], f"{len(blob) >> 10} kB", flush=True)
+    return page
+
+
+SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "snow")      # updates from before the page had this section
+note = lambda d: {"made": d["made"], "file": d["file"].replace(".bin.gz", ".json"), "odds": d["odds"], "models": len(d["models"]), **({"rebuilt": 1} if d.get("rebuilt") else {})}
+
+
+def read(*path):
+    try:
+        with open(os.path.join(*path)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def write(d, *path):
+    with open(os.path.join(*path), "w") as f:
+        json.dump(d, f, separators=(",", ":"))
+
+
+def shelve(out, page):
+    """snow.json is the newest update with a list of all of them; each also keeps its own two files, for the page to go back to."""
+    old = read(out, "snow.json"); old = old if old.get("form") == FORM else {}
+    kept = {v["made"]: v for v in old.pop("versions", [])}
+    for d in [old] * (bool(old) and old["made"] not in kept) + [page] * (page["made"] not in kept):
+        write(d, out, note(d)["file"]); kept[d["made"]] = note(d)
+    for f in glob.glob(os.path.join(SEED, "snow-*.json")):
+        d = read(f)
+        if d["form"] == FORM and d["made"] not in kept:
+            shutil.copy(f, out); shutil.copy(os.path.join(SEED, d["file"]), out); kept[d["made"]] = note(d)
+    versions = [kept[k] for k in sorted(kept)][-80:]; stay = {v["file"][:-5] for v in versions}
+    for f in glob.glob(os.path.join(out, "snow-*")):
+        if os.path.basename(f).split(".")[0] not in stay:
+            os.remove(f)
+    write({**page, "versions": versions}, out, "snow.json")
+    print("snow updates kept:", len(versions), flush=True)
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("cache"); a.add_argument("--only", default=""); a = a.parse_args()
+    a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("cache"); a.add_argument("--only", default=""); a.add_argument("--asof"); a = a.parse_args()
     now, new = dt.datetime.now(UTC), 0; a.cache = os.path.join(a.cache, str(FORM)); os.makedirs(a.cache, exist_ok=True)      # new code never reads old members
+    # how many hours after its time a run is out, for --asof
+    lag = {"mogrepsuk": 2, "iconeu": 4, "ifs": 8, "aifs": 8, "mogreps": 8, "gefs": 6, "geps": 7}
+    if a.asof:
+        now = dt.datetime.fromisoformat(a.asof).replace(tzinfo=UTC)
+    until = lambda model: now - dt.timedelta(hours=lag[model.id]) if a.asof else now
     def keep(model, run, got):
         m, fall, lie, part = got
         f = os.path.join(a.cache, f"{model.id}-{run:%d%H}.npz")
@@ -386,32 +420,40 @@ def main():
         if a.only and model.id not in a.only.split(","):
             continue
         try:
-            top = model.newest(now); runs = [] if top is None else [top - dt.timedelta(hours=k) for k in range(getattr(model, "RUNS", 1))]
+            top = model.newest(until(model)); runs = [] if top is None else [top - dt.timedelta(hours=k) for k in range(getattr(model, "RUNS", 1))]
             for run in runs:
                 if not os.path.exists(os.path.join(a.cache, f"{model.id}-{run:%d%H}.npz")):
                     keep(model, run, model.build(run)); new += 1
-            for f in glob.glob(os.path.join(a.cache, f"{model.id}-*.npz")) if runs else []:
+            for f in glob.glob(os.path.join(a.cache, f"{model.id}-*.npz")) if runs and not a.asof else []:
                 if f[-8:-4] not in {f"{r:%d%H}" for r in runs}:
                     os.remove(f)
         except Exception as e:
             print(f"::warning::snow {model.id}: {type(e).__name__} {e}", flush=True)
-    try:
-        old = json.load(open(os.path.join(a.out, "snow.json")))
-    except FileNotFoundError:
-        old = {}
-    if not new and old.get("form") == FORM:
-        print("no new snow"); return
+    if a.only and a.asof:
+        return
+    old = read(a.out, "snow.json"); old = old if old.get("form") == FORM else {}
+    if not new and old:
+        shelve(a.out, {k: v for k, v in old.items() if k != "versions"}); return
     sets = []
     for model in models():
         fs = sorted(glob.glob(os.path.join(a.cache, f"{model.id}-*.npz")), key=lambda f: f[-8:-4])
+        if a.asof:
+            fs = [f for f in fs if f[-8:-4] <= f"{until(model):%d%H}"][-getattr(model, "RUNS", 1):]
         if fs:
             d = [np.load(f) for f in fs]; r = fs[-1][-8:-4]
             sets.append({"id": model.id, "name": model.name, "run": f"2026-12-{r[:2]}T{r[2:]}:00Z", **{k: np.concatenate([x[k] for x in d]) for k in ("m", "fall", "lie", "spot")}})
     # a job starts without members: if a centre is down just then, the last file with more ensembles stays for up to 6 hours
-    fresh = old.get("form") == FORM and now - dt.datetime.fromisoformat(old["made"].replace("Z", "+00:00")) < dt.timedelta(hours=6)
+    fresh = old and now - dt.datetime.fromisoformat(old["made"].replace("Z", "+00:00")) < dt.timedelta(hours=6)
     if len(sets) < 4 or fresh and len(sets) < len(old["models"]):
         print(f"::warning::snow: only {len(sets)} ensembles, nothing published"); return
-    publish(a.out, sets, now)
+    runs = lambda models: [(m["id"], m["run"], m["n"]) for m in models]
+    if old and runs(old["models"]) == [(x["id"], x["run"], len(x["m"])) for x in sets]:
+        shelve(a.out, {k: v for k, v in old.items() if k != "versions"}); return      # a new job read the same runs again
+    page = publish(a.out, sets, now)
+    if a.asof:
+        write({**page, "rebuilt": 1}, a.out, page["file"].replace(".bin.gz", ".json"))
+    else:
+        shelve(a.out, page)
 
 
 if __name__ == "__main__":
