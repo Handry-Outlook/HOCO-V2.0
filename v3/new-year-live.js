@@ -4,7 +4,9 @@ import { $, el, view, sheet, land, abroad, shapes, soft, finer, halo, page, read
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const NAMES = { ifs: ['ECMWF ENS', 'ECMWF'], aifs: ['ECMWF AIFS', 'AIFS'], mogreps: ['Met Office MOGREPS-G', 'MOGREPS'], gefs: ['NOAA GEFS', 'GEFS'], aigefs: ['NOAA AIGEFS', 'AIGEFS'], icon: ['German ICON-EPS', 'ICON'], geps: ['Canadian GEPS', 'GEPS'] };
-const IDS = Object.keys(NAMES), PICK = '#b0257f', GREY = '#7f91a8';
+const IDS = Object.keys(NAMES);
+// One fixed colour a model, wherever it appears. Every pair is far apart for normal and for colour-blind eyes; the lines have a white edge because gold and lilac are light.
+const COL = { ifs: '#0011ff', aifs: '#0088aa', mogreps: '#ee0077', gefs: '#cc8800', aigefs: '#883300', icon: '#8800aa', geps: '#bb77ff' };
 const BOX = { sea: [-46, 44.5, 9, 64], isles: [-19, 47.6, 6, 60.8] }, RAD = [-10.9, 49.6, 2.3, 59.4];
 const PLACES = [['Galway', -9.05, 53.27], ['Kerry', -10.2, 52], ['Cork', -8.47, 51.9], ['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.6], ['Land\'s End', -5.71, 50.07], ['Plymouth', -4.14, 50.37], ['Pembroke', -4.91, 51.67], ['Cardiff', -3.18, 51.48], ['Bristol', -2.59, 51.45], ['Southampton', -1.4, 50.9], ['London', -.12, 51.5], ['Dover', 1.31, 51.13], ['Norwich', 1.3, 52.63], ['Birmingham', -1.9, 52.48], ['Aberystwyth', -4.08, 52.42], ['Liverpool', -2.98, 53.4], ['Leeds', -1.55, 53.8], ['Hull', -.33, 53.75], ['Newcastle', -1.61, 54.98], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Aberdeen', -2.1, 57.15], ['Inverness', -4.22, 57.48], ['Stornoway', -6.39, 58.2], ['Lerwick', -1.14, 60.15], ['Brest', -4.49, 48.39], ['Cherbourg', -1.62, 49.64], ['Calais', 1.86, 50.95], ['Amsterdam', 4.9, 52.37]];
 let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'avg', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
@@ -69,7 +71,7 @@ const inBox = () => area || (real.length && pos(real, present())?.[0] > -17 ? 'i
 let spots = [];
 
 // ---------- isobars from measurements ----------
-const GREEN = '#1c6b57'; let O = null, isoOn = true; const lines = new Map();      // O: isobars.json
+const LINES = '#5b6878'; let O = null, isoOn = true; const lines = new Map();      // O: isobars.json
 /** The hour of measurements that belongs to a time on the map: the same hour, or for now the newest one of the last 2 hours. */
 function sounding(H) { if (!O) return null; const x = O.hours.filter(q => q.h <= H + .6 && q.h > H - 2.1).at(-1); return x && (hour === null || Math.abs(x.h - H) < .6) ? x : null; }
 function isobars(q) {
@@ -83,7 +85,7 @@ function drawIso(c, v, q, s, free, taken) {
   const all = v.k > 17 * s, sets = isobars(q), put = [], at = Object.keys(q.p).map(i => O.places[i]).filter(Boolean); c.save(); c.beginPath();
   for (const [, lo, la] of at) { const x = v.x(lo), y = v.y(la), rx = 1.8 / Math.cos(la * rad) * v.k, r = Math.abs(rx); c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); } c.clip();
   for (const { p, rings } of sets.sets) {
-    const major = p % 4 === 0; if (!major && !all) continue; c.beginPath(); c.lineWidth = (major ? 1.7 : .9) * s; c.strokeStyle = GREEN + (major ? 'dd' : '99');
+    const major = p % 4 === 0; if (!major && !all) continue; c.beginPath(); c.lineWidth = (major ? 1.7 : .9) * s; c.strokeStyle = LINES + (major ? 'cc' : '80');
     for (const r of rings) { let pen = false, since = 60 * s; r.forEach((a, i) => { if (i && !(sets.edge(a) && sets.edge(r[i - 1]))) { const x = v.x(a[0]), y = v.y(a[1]), x0 = v.x(r[i - 1][0]), y0 = v.y(r[i - 1][1]); if (!pen) c.moveTo(x0, y0); c.lineTo(x, y); pen = true; since += Math.hypot(x - x0, y - y0); if (major && since > 150 * s && x > 14 * s && y > 10 * s && x < v.w - 14 * s && y < v.h - 10 * s && at.some(([, lo, la]) => Math.hypot(v.x(lo) - x, v.y(la) - y) < 1.2 / Math.cos(la * rad) * v.k)) { put.push([x, y, p]); since = 0; } } else pen = false; }); }
     c.stroke();
   }
@@ -95,29 +97,32 @@ function drawLow(c, w, h, s, Z = null) {
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
   const free = (b) => taken.every(t => b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]);
-  const label = (text, x, y, col, bold, size = 12.5, must = false) => {
-    c.font = `${bold ? 800 : 600} ${size * s}px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; const tw = c.measureText(text).width, g = 9 * s, k = size * .62 * s;
+  const label = (text, x, y, col, bold, size = 12.5, must = false, mark = '') => {      // mark: the colour of a short bar before the name
+    const lead = mark ? 14 * s : 0, write = (X, Y) => { if (mark) { c.fillStyle = '#fff'; c.fillRect(X - 1.5 * s, Y - 4 * s, 13 * s, 8 * s); c.fillStyle = mark; c.fillRect(X, Y - 2.5 * s, 10 * s, 5 * s); } halo(c, text, X + lead, Y, col, '#fff', 3.5 * s); };
+    c.font = `${bold ? 800 : 600} ${size * s}px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; const tw = c.measureText(text).width + lead, g = 9 * s, k = size * .62 * s;
     for (const [dx, dy] of [[g, 0], [-g - tw, 0], [-tw / 2, -g - k], [-tw / 2, g + k], [g, -g - k * .4], [g, g + k * .4], [-g - tw, -g - k * .4], [-g - tw, g + k * .4], [g, -2.4 * g - k], [g, 2.4 * g + k], [-g - tw, -2.4 * g - k], [-g - tw, 2.4 * g + k]]) {
-      const b = [x + dx - 2 * s, y + dy - k, x + dx + tw + 2 * s, y + dy + k]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || !free(b)) continue; taken.push(b); halo(c, text, x + dx, y + dy, col, '#fff', 3.5 * s); return true;
+      const b = [x + dx - 2 * s, y + dy - k, x + dx + tw + 2 * s, y + dy + k]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || !free(b)) continue; taken.push(b); write(x + dx, y + dy); return true;
     }
-    if (must) halo(c, text, x + g, y, col, '#fff', 3.5 * s); return false;
+    if (must) write(x + g, y); return false;
   };
   const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s) : [];
-  for (const r of list) if (r.id !== on) line(r.t, GREY + '99', 1.3);
-  const pick = list.find(r => r.id === on); if (pick) line(pick.t, PICK, 2.6);
+  const pick = list.find(r => r.id === on), faint = pick ? '59' : '';
+  for (const r of list) line(r.t, '#ffffffcc', 4); for (const r of list) if (r !== pick) line(r.t, COL[r.id] + faint, 2); if (pick) { line(pick.t, '#fff', 6.5); line(pick.t, COL[on], 3.8); }
+  // the lines answer the pointer too, not only the dots
+  for (const r of list) for (let h = r.t[0][0]; h <= r.t.at(-1)[0]; h += .25) { const q = pos(r.t, h); if (q) spots.push([v.x(q[0]), v.y(q[1]), { ...r, p: q, h }]); }
   if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
   // the low itself first, so that its number is never hidden
   const marks = list.map(r => ({ ...r, p: pos(r.t, H) })).filter(r => r.p).sort((a, b) => (b.id === on) - (a.id === on)), dot = (p, r) => [v.x(p[0]) - r * s, v.y(p[1]) - r * s, v.x(p[0]) + r * s, v.y(p[1]) + r * s];
   if (here) taken.push(dot(here, 12)); for (const m of marks) taken.push(dot(m.p, 4));
-  if (here && pick) { const q = marks.find(m => m.id === on); if (q) { c.beginPath(); c.moveTo(v.x(here[0]), v.y(here[1])); c.lineTo(v.x(q.p[0]), v.y(q.p[1])); c.lineWidth = 2 * s; c.strokeStyle = PICK; c.setLineDash([5 * s, 4 * s]); c.stroke(); c.setLineDash([]); } }
-  for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 6.5 : 4.8) * s, 0, 7); c.fillStyle = m.id === on ? PICK : '#54677f'; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
+  if (here && pick) { const q = marks.find(m => m.id === on); if (q) { c.beginPath(); c.moveTo(v.x(here[0]), v.y(here[1])); c.lineTo(v.x(q.p[0]), v.y(q.p[1])); c.lineWidth = 2 * s; c.strokeStyle = COL[on]; c.setLineDash([5 * s, 4 * s]); c.stroke(); c.setLineDash([]); } }
+  for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 6.5 : 4.8) * s, 0, 7); c.fillStyle = COL[m.id]; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
   if (here) {
     const x = v.x(here[0]), y = v.y(here[1]); c.beginPath(); c.arc(x, y, 11 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${13 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + .5 * s); spots.push([x, y, null, here]);
     label(hpa(here[2]), x + 3 * s, y, INK, true, 14.5, true);
   }
-  for (const m of marks) label(NAMES[m.id][1], v.x(m.p[0]), v.y(m.p[1]), m.id === on ? PICK : '#3f5168', m.id === on, 12.5, m.id === on);
+  for (const m of marks) label(NAMES[m.id][1], v.x(m.p[0]), v.y(m.p[1]), INK, m.id === on, 12.5, m.id === on, COL[m.id]);
   c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, GREEN, '#fff', 4 * s); } }
+  for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, LINES, '#fff', 4 * s); } }
   // measured pressure, once there is room for it
   if (seen && v.k > 38 * s) for (const [i, p] of Object.entries(seen.p)) { const [name, lo, la] = O.places[i] || []; if (!name) continue; const x = v.x(lo), y = v.y(la); if (x < 0 || y < 0 || x > w || y > h) continue; const b = [x - 14 * s, y - 8 * s, x + 14 * s, y + 8 * s]; if (!free(b)) continue; taken.push(b); c.font = `600 ${11 * s}px ${FONT}`; c.textAlign = 'center'; halo(c, String(Math.round(p)), x, y, '#33475f', '#fff', 3 * s); spots.push([x, y, null, null, name, p]); }
   c.restore();
@@ -125,11 +130,11 @@ function drawLow(c, w, h, s, Z = null) {
 function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL); }
 zoomable($('lowMap'), ZL);
 $('lowMap').addEventListener('pointermove', (e) => {
-  const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
-  const [, , m, here, name, p] = b[1], T = $('lowTip'), H = shownHour();
+  const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y) + (s[2]?.h != null ? 6 : 0), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
+  const [, , m, here, name, p] = b[1], T = $('lowTip'), H = m?.h ?? shownHour();
   if (name) return tip(T, x, y, r, el('b', { textContent: name }), `${Math.round(p)} hPa measured`);
   if (here) return tip(T, x, y, r, el('b', { textContent: `Storm Eric, ${hpa(here[2])}` }), `${where(here)} at ${stamp(H)}`);
-  const o = real.length ? off(m.t, H) : null; tip(T, x, y, r, el('b', { textContent: NAMES[m.id][0] }), `Run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
+  const o = real.length && H <= Math.ceil(present()) ? off(m.t, H) : null; tip(T, x, y, r, el('b', {}, swatch(m.id), NAMES[m.id][0]), `${stamp(H)}, run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
 });
 $('lowMap').addEventListener('pointerleave', () => { $('lowTip').hidden = true; });
 
@@ -161,8 +166,8 @@ function table() {
   const best = list.filter(r => r.now).sort((a, b) => a.now.km - b.now.km)[0];
   $('offSay').textContent = `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}. ${best ? `The closest model was ${NAMES[best.id][0]}, ${Math.round(best.now.km)} km off.` : 'These runs have no position for that hour.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over every third hour that all of these runs have (${list.hours} so far).` : ''}${hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
   $('offTable').replaceChildren(el('thead', {}, el('tr', {}, ...['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Timing', 'Side of the path', 'Pressure', 'Average so far'].map(t => th(t, 'col')))), el('tbody', {}, ...list.map(r => {
-    const o = r.now, b = el('button', { type: 'button', textContent: NAMES[r.id][0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
-    tr.onclick = () => { on = on === r.id ? '' : r.id; low(); table(); keys(); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === NAMES[r.id][0])?.focus({ preventScroll: true }); };
+    const o = r.now, b = el('button', { type: 'button', textContent: NAMES[r.id][0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
+    tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === NAMES[r.id][0])?.focus({ preventScroll: true }); };
     const t = (x) => el('td', { textContent: x }); if (o) bar.style.width = 74 * o.km / top + 'px'; const hrs = o?.hours == null ? 0 : Math.round(Math.abs(o.hours) * 2) / 2, side = o?.side == null ? 0 : Math.round(Math.abs(o.side) / 5) * 5;
     tr.append(head, t(runName(r.run)), ...(o ? [el('td', {}, el('div', { className: 'km' }, bar, `${Math.round(o.km)} km`)), t(o.km < 15 ? 'On the spot' : `Too far ${o.way}`), t(o.hours == null ? '–' : hrs ? `${hrs} h ${o.hours > 0 ? 'too fast' : 'too slow'}` : 'On time'), t(o.side == null ? '–' : side >= 15 ? `${side} km too far ${o.sideWay}` : 'On the path'), t(signed(Math.abs(o.p), `hPa too ${o.p > 0 ? 'weak' : 'deep'}`, 'About right'))] : [t('–'), t('–'), t('–'), t('–'), t('–')]), t(r.mean == null ? '–' : `${Math.round(r.mean)} km`));
     return tr;
@@ -176,18 +181,21 @@ function grid(h, th) {
   const T = times().filter(t => runHour(t) < h), has = IDS.filter(i => T.some(t => R[i]?.[t]?.[kind]?.length > 1)); $('offGrid').hidden = !has.length;
   $('offGridSay').textContent = `Km off at ${stamp(h)}, by run. From left to right, the runs get newer and closer to that hour. A dash means the model has no run at that time here, or no low at that hour.`;
   $('offRuns').replaceChildren(el('thead', {}, el('tr', {}, th('Model', 'col'), ...T.map((t, k) => { const x = th('', 'col'); x.append(t.slice(11, 13) + 'z', el('br'), k && T[k - 1].slice(0, 10) === t.slice(0, 10) ? '\u00a0' : day(new Date(t))); return x; }))),
-    el('tbody', {}, ...has.map(i => el('tr', {}, th(NAMES[i][0], 'row'), ...T.map(t => { const q = R[i][t]?.[kind], o = q && off(q, h), d = el('td', { textContent: o ? Math.round(o.km) : '–' }); if (o) { const [, a, b] = shade(o.km); d.style.background = a; d.style.color = b; } return d; })))));
+    el('tbody', {}, ...has.map(i => el('tr', {}, el('th', { scope: 'row' }, swatch(i), NAMES[i][0]), ...T.map(t => { const q = R[i][t]?.[kind], o = q && off(q, h), d = el('td', { textContent: o ? Math.round(o.km) : '–' }); if (o) { const [, a, b] = shade(o.km); d.style.background = a; d.style.color = b; } return d; })))));
   $('offRuns').parentNode.scrollLeft = 1e5;
 }
+const swatch = (id) => { const i = el('i', { className: 'mc' }); i.style.background = COL[id]; return i; };
+function choose(id) { on = on === id ? '' : id; low(); table(); keys(); }
 function keys() {
+  $('lowModels').replaceChildren(el('span', { textContent: `Models, runs from ${runName(chosen())}:` }), ...runs(chosen()).map(r => { const b = el('button', { type: 'button', title: `Pick out ${NAMES[r.id][0]}` }, swatch(r.id), NAMES[r.id][0]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === NAMES[r.id][0])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
-  $('lowKey').replaceChildren(...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), it(GREY, `The models, runs from ${runName(chosen())}`), ...(isoOn && O?.hours.length ? [it(GREEN, 'Isobars from measurements, hPa')] : []), ...(on ? [it(PICK, NAMES[on][0])] : []));
+  $('lowKey').replaceChildren(...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
 }
 function clockLow() {
   const a = real.length ? real[0][0] : Math.min(...runs(chosen()).map(r => r.t[0][0])), z = Math.max(...runs(chosen()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
-  $('isoSay').textContent = q ? `Green isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no green isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
+  $('isoSay').textContent = q ? `Grey isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
   const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'from the analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
   $('lowMap').ariaLabel = `Map of the low and the models at ${$('lowSay').textContent}`; for (const b of $('lowArea').children) b.setAttribute('aria-pressed', b.dataset.a === inBox());
 }
@@ -279,17 +287,18 @@ $('saveRadar').onclick = async () => {
   foot(P, W, H, 'Dark circle with L: middle of the low, where it is on the map. The split into rain, sleet and snow is an estimate.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
 };
 $('saveLow').onclick = async () => {
-  await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 190, q = isoOn ? sounding(H0) : null;
+  await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 290, q = isoOn ? sounding(H0) : null;
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
-  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [GREY, `Models, runs from ${runName(chosen())}`, 1], [PICK, on && NAMES[on][0], on], [GREEN, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
+  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
+  text(`Models, runs from ${runName(chosen())}:`, real.length || q ? x : M, y + 45, SOFT); runs(chosen()).forEach((r, i) => { const X = M + i % 4 * 380, Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[r.id]; c.fillRect(X, Y - 12, 34, 9); F(r.id === on ? 800 : 600, 24); text(NAMES[r.id][0], X + 46, Y, INK); });
   foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
-  const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 480, 660, 900, 1120, 1410];
+  const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
-  for (const r of list) { y += 58; const o = r.now; F(800, 27); text(NAMES[r.id][0], X[0], y, r.id === on ? PICK : INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
-  foot(P, W, H, `Dark line and L: the low from the analyses, at ${stamp(h)}. Grey: ${kind === 'avg' ? 'the average of the members of each ensemble' : 'the main run of each ensemble'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
+  for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(NAMES[r.id][0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
+  foot(P, W, H, `Dark line and L: the low from the analyses, at ${stamp(h)}. Coloured lines: ${kind === 'avg' ? 'the average of the members of each ensemble' : 'the main run of each ensemble'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
 };
 
 // ---------- loading ----------
