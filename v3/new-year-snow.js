@@ -5,7 +5,7 @@ const ROUTES = {
   one: { name: 'Strictly north of the M4', short: 'Strictly north', col: '#2f6db3', small: 'Snow for much of the land north of the motorway. Mostly rain along it and to the south.' },
   mid: { name: 'In between', short: 'In between', col: '#c78500', small: 'The snow only reaches parts of the M4: 1 cm or more on 20 to 60% of the land within 15 km of it.' },
   two: { name: 'Along the M4 and around it', short: 'Along the M4', col: '#c8443c', small: 'Snow on most of it: 1 cm or more on at least 60% of the land within 15 km of the motorway.' },
-  none: { name: 'Neither: mostly rain', short: 'Neither', col: '#7d8a99', small: 'Snow on some hills, but nothing widespread.' },
+  none: { name: 'No widespread snow', short: 'No snow', col: '#7d8a99', small: 'Either the low stays too far south and it is mostly dry here, or it is too mild and it rains. Some hills can still get snow.' },
 };
 const IDS = Object.keys(ROUTES), SNOWY = IDS.slice(0, 3);
 const DEPTH = [[.5, '#d5eff6'], [1, '#aedfed'], [2, '#7fcae0'], [4, '#4db0cf'], [6, '#258cb2'], [10, '#106988'], [15, '#083f57']];
@@ -72,12 +72,12 @@ const key = (w) => scale(w).map(([a, col], i, q) => { const x = el('i'); x.style
 const boxOf = () => AREAS[zoom][1];
 function say() {
   const a = cross('one'), b = cross('two'), km = a && b ? Math.round((a - b) * 111 / 5) * 5 : 0;
-  return (km >= 20 ? `The low's track differs by about ${km} km between the most northern and the most southern of the three snowy scenarios. ` : 'Three snowy scenarios are left. ') + `Rain is still open too: in ${S.odds.none}% of the forecasts there is no widespread snow.`;
+  return (km >= 20 ? `The low's track differs by about ${km} km between the most northern and the most southern of the three snowy scenarios. ` : 'Three snowy scenarios are left. ') + `In ${S.odds.none}% of the forecasts there is no widespread snow: the low stays too far south, or it rains.`;
 }
 function draw() {
   for (const g of SNOWY) { const cv = $('snow-' + g); if (cv) { const [c, w, h] = sheet(cv); map(c, view(w, h, boxOf(), false), g, what, kind); cv.ariaLabel = `${WORDS[what]}, ${KINDS[kind]}: ${ROUTES[g].name}`; } }
   const w2 = what === 'likely' ? 'over1' : what, [c, w, h] = sheet($('snowAll')); map(c, view(w, h, boxOf(), false), 'all', w2, kind);
-  $('snowAll').ariaLabel = `${WORDS[w2]}, ${KINDS[kind]}, over all forecasts`; $('snowAllSay').textContent = `${WORDS[w2]} ${KINDS[kind]}, the rainy forecasts included`;
+  $('snowAll').ariaLabel = `${WORDS[w2]}, ${KINDS[kind]}, over all forecasts`; $('snowAllSay').textContent = `${WORDS[w2]} ${KINDS[kind]}, the ones without snow included`;
   for (const k of $('snowRoutes').querySelectorAll('.one .key')) k.replaceChildren(...key(what)); $('snowAllKey').replaceChildren(...key(w2));
 }
 function build() {
