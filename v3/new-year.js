@@ -338,13 +338,16 @@ function trend() {
 
 // ---------- the pictures ----------
 const M = 44, SOFT = '#5a6b82';
-function page(W, H, sub, made = D.made) {      // a sheet with HOCO's head on it
+const NAVY = '#283673', logo = new Image(); logo.src = 'icons/icon-512.png';      // the logo's own background colour
+const ready = () => Promise.all([document.fonts.ready, logo.decode().catch(() => { })]);
+function page(W, H, sub, made = D.made) {      // a sheet with HOCO's head and the Handry Outlook logo on it
   const cv = el('canvas', { width: W, height: H }), c = cv.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); };
   const fit = (w, s, t, room) => { F(w, s); F(w, s * Math.min(1, room / c.measureText(t).width)); };
-  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = '#2c6092'; c.fillRect(0, 0, W, 196);
-  F(900, 78); text('New Year Watch', M, 100, '#fff'); F(500, 29); text(sub, M, 152, '#dbe8f5');
-  F(900, 44); text('HOCO', W - M, 88, '#fff', 'right'); F(500, 25); text(`Updated ${clock(new Date(made))}, ${day(new Date(made))}`, W - M, 152, '#dbe8f5', 'right');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.fillStyle = NAVY; c.fillRect(0, 0, W, 196); const lw = 350, x = W - M - lw - 56;
+  if (logo.naturalWidth) c.drawImage(logo, 45, 181, 422, 145, W - M - lw, 38, lw, lw * 145 / 422); else { F(700, 40); text('Handry Outlook', W - M, 108, '#fff', 'right'); }
+  F(900, 44); text('HOCO', x, 88, '#fff', 'right'); const t = `Updated ${clock(new Date(made))}, ${day(new Date(made))}`; F(500, 25); text(t, x, 152, '#dbe8f5', 'right'); const room = x - c.measureText(t).width - 30 - M;
+  F(900, 78); text('New Year Watch', M, 100, '#fff'); fit(500, 29, sub, room); text(sub, M, 152, '#dbe8f5');
   return { cv, c, F, text, fit };
 }
 const keep = (cv, name) => cv.toBlob(b => { const a = el('a', { href: URL.createObjectURL(b), download: `new-year-watch${name}-${D.made.slice(0, 16).replace(/[:T]/g, '-')}.png` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
@@ -361,7 +364,7 @@ function stack({ c, F, text }, share, x, y, w, h, up, size, unit = '') {
   }
 }
 $('saveModels').onclick = async () => {
-  await document.fonts.ready; const R = rows(), W = 1600, H = 366 + R.length * 92 + 74, P = page(W, H, 'Where each ensemble takes Storm Eric'), { c, F, text } = P;
+  await ready(); const R = rows(), W = 1600, H = 366 + R.length * 92 + 74, P = page(W, H, 'Where each ensemble takes Storm Eric'), { c, F, text } = P;
   F(800, 34); text('What each ensemble says', M, 256, INK); F(600, 25); text(when ? `As of ${runName(when)}` : 'Newest runs', W - M, 256, INK, 'right'); colours(P, 304);
   R.forEach((r, k) => {
     const y = 336 + k * 92 + (k ? 14 : 0); F(k ? 700 : 900, 27); text(r.name, M, y + 30, INK); F(500, 20); text(r.run ? `Run ${runName(r.run)}` : k ? r.note : r.small, M, y + 58, SOFT);
@@ -372,7 +375,7 @@ $('saveModels').onclick = async () => {
   keep(P.cv, '-ensembles' + (when ? '-' + when.slice(0, 13).replace('T', '-') + 'z' : ''));
 };
 $('saveTrend').onclick = async () => {
-  await document.fonts.ready; const T = steps(), W = 1600, H = 1000, P = page(W, H, 'How the odds for Storm Eric have moved'), { F, text } = P;
+  await ready(); const T = steps(), W = 1600, H = 1000, P = page(W, H, 'How the odds for Storm Eric have moved'), { F, text } = P;
   F(800, 34); text(whose(), M, 256, INK); F(600, 25); text(T.length > 1 ? `${runName(T[0].run)} to ${runName(T.at(-1).run)}` : runName(T[0].run), W - M, 256, INK, 'right'); colours(P, 304);
   const gap = T.length > 24 ? 6 : 12, w = Math.min(150, (W - 2 * M - gap * (T.length - 1)) / T.length), s = Math.min(26, w * .42), x0 = M;
   T.forEach((t, k) => { const x = x0 + k * (w + gap); stack(P, t.chance, x, 340, w, 520, true, s); F(700, Math.min(22, w * .4)); text(t.run.slice(11, 13) + 'z', x + w / 2, 890, INK, 'center'); if (!k || t.run.slice(0, 10) !== T[k - 1].run.slice(0, 10)) { F(500, 20); text(day(new Date(t.run)), x + (w < 60 ? 0 : w / 2), 918, SOFT, w < 60 ? 'left' : 'center'); } });
@@ -380,7 +383,7 @@ $('saveTrend').onclick = async () => {
   keep(P.cv, '-odds' + (who ? '-' + who : ''));
 };
 $('save').onclick = async () => {
-  if (!D) return; await document.fonts.ready;
+  if (!D) return; await ready();
   const W = 1600, { cv, c, F, text } = page(W, 2000, 'Where Storm Eric could go, and what it could bring'), on = D.models.filter(m => m.run);
   c.save(); c.translate(0, 196); const was = picked; picked = null; paint(c, W, 640, 1.75); picked = was; c.restore();
   F(700, 23); c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#fff'; c.textAlign = 'left'; c.strokeText(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810); text(`${on.reduce((a, m) => a + m.n, 0)} forecasts, ${on.length} ensembles`, M, 810, INK);
@@ -420,6 +423,6 @@ const all = () => { tracks(); draw(); chance(); };
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => D && all(), 120); });
 document.fonts?.ready.then(() => D && all());
 const started = load().catch(() => { $('lead').textContent = 'The forecasts could not be loaded. Try again in a few minutes.'; });
-export { $, el, view, sheet, land, halo, page, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js
+export { $, el, view, sheet, land, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - Date.parse(D.made) > 6e5) load().catch(() => { }); });

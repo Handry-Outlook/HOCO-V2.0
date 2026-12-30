@@ -1,5 +1,5 @@
 // New Year Watch, the scenarios left: snow on a 1 km grid, made by scripts/new-year/finesnow.py.
-import { $, el, view, sheet, halo, page, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE } from './new-year.js?v=7';
+import { $, el, view, sheet, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE } from './new-year.js?v=7';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const ROUTES = {
@@ -113,7 +113,7 @@ $('snowZoom').replaceChildren(...AREAS.map(([n], i) => el('option', { value: i, 
 point($('snowAll'), $('snowAll').parentNode.querySelector('.tip'), 'all'); zoomable($('snowAll'), Z);
 
 $('saveSnow').onclick = async () => {
-  await document.fonts.ready; const W = 1600, H = 2240, P = page(W, H, 'Storm Eric: how far south will the New Year\'s Day snow get?' + (seen ? ' (earlier update)' : ''), S.made), { c, F, text } = P, gap = 24, cw = (W - 2 * M - gap) / 2, ch = 496;
+  await ready(); const W = 1600, H = 2240, P = page(W, H, 'Storm Eric: how far south will the New Year\'s Day snow get?' + (seen ? ' (earlier update)' : ''), S.made), { c, F, text } = P, gap = 24, cw = (W - 2 * M - gap) / 2, ch = 496;
   let x = M; const room = W - 2 * M - 18, big = IDS.map(i => Math.max(S.odds[i], 24)), sum = big.reduce((a, b) => a + b);
   IDS.forEach((i, k) => { const w = room * big[k] / sum; c.fillStyle = ROUTES[i].col; c.fillRect(x, 226, w, 12); F(900, 62); text(S.odds[i] + '%', x, 302, INK); P.fit(700, 25, ROUTES[i].name, w - 14); text(ROUTES[i].name, x, 338, INK); x += w + 6; });
   const legend = (w, x1, y) => { let q = x1; for (const [v, col] of scale(w).slice().reverse()) { F(600, 20); const t = v + (v === scale(w).at(-1)[0] ? '+' : ''); text(t, q, y, INK, 'right'); q -= c.measureText(t).width + 7; c.fillStyle = col; c.fillRect(q - 30, y - 16, 30, 18); q -= 44; } };
