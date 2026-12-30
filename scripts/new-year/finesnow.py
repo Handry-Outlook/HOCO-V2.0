@@ -9,7 +9,7 @@ import h5py, numpy as np
 import sources as src
 from sources import UTC, MODELS, UKLAT, UKLON, POOL, Missing, get, exists, fields, values
 
-LON = np.round(np.arange(-5.6, 0.61, 0.015), 3)          # 414 wide
+LON = np.round(np.arange(-5.6, 1.87, 0.015), 3)          # 498 wide
 LAT = np.round(np.arange(53.1, 50.19, -0.01), 2)         # 292 high, north first
 START, END = dt.datetime(2027, 1, 1, 0, tzinfo=UTC), dt.datetime(2027, 1, 2, 6, tzinfo=UTC)
 HOURS = int((END - START).total_seconds() // 3600)
@@ -216,7 +216,7 @@ class FitGeps(Fitted):
 
 class FitIcon(Fitted):
     """ICON-EU-EPS: 13 km, on its own triangles, without humidity near the ground: 95 percent, as is usual while it rains or snows."""
-    lats, lons, step, middle = np.arange(53.5, 49.9, -.125), np.arange(-6, 1.01, .125), 6, True
+    lats, lons, step, middle = np.arange(53.5, 49.9, -.125), np.arange(-6, 2.26, .125), 6, True
 
     def __init__(self):
         self.id, self.name, self.at, self.m = "iconeu", "DWD ICON-EU-EPS", None, None
@@ -239,7 +239,7 @@ class FitIcon(Fitted):
             la, lo, up = (values(get(self.url(run, 0, 1, x))) for x in ("CLAT", "CLON", "HSURF"))
             if np.abs(la).max() < 2:
                 la, lo = np.degrees(la), np.degrees(lo)
-            lo = (lo + 180) % 360 - 180; near = np.flatnonzero((la > 48) & (la < 55.5) & (lo > -9) & (lo < 4))
+            lo = (lo + 180) % 360 - 180; near = np.flatnonzero((la > 48) & (la < 55.5) & (lo > -9) & (lo < 5))
             tri = Delaunay(np.c_[lo[near], la[near]]); q = np.stack(np.meshgrid(self.lons, self.lats), -1).reshape(-1, 2)
             s = tri.find_simplex(q); t = tri.transform[s]; b = np.einsum("ijk,ik->ij", t[:, :2], q - t[:, 2])
             self.at = near[tri.simplices[s]], np.c_[b, 1 - b.sum(1)]; self.up = self.put(up)
@@ -280,19 +280,20 @@ GX, GY = np.meshgrid(LON, LAT)
 LAND = HEIGHT > 0
 ROAD = np.interp(LON, M4[:, 0], M4[:, 1])[None]
 near = lambda lon, lat, km: np.hypot((GX - lon) * 69.3, (GY - lat) * 111.2) < km
-BRISTOL, BATH = near(-2.6, 51.455, 7), near(-2.36, 51.38, 4)
-NORTH = (GY > ROAD) & (GY < ROAD + .6) & (GX > -4) & (GX < -1) & LAND
-PLACES = [("Bristol", -2.6, 51.455), ("Bath", -2.36, 51.38), ("Cardiff", -3.18, 51.48), ("Newport", -3.0, 51.585), ("Swansea", -3.94, 51.62), ("Merthyr Tydfil", -3.38, 51.75),
-          ("Brecon", -3.39, 51.95), ("Hereford", -2.72, 52.06), ("Gloucester", -2.24, 51.865), ("Cheltenham", -2.08, 51.9), ("Stroud", -2.22, 51.745), ("Stow-on-the-Wold", -1.72, 51.93),
-          ("Chippenham", -2.12, 51.46), ("Swindon", -1.78, 51.56), ("Oxford", -1.26, 51.75), ("Reading", -0.97, 51.455), ("London", -0.12, 51.5), ("Birmingham", -1.9, 52.48), ("Wells", -2.65, 51.21), ("Salisbury", -1.8, 51.07)]
+BAND = (np.abs(GY - ROAD) * 111.2 < 15) & (GX > -3) & (GX < M4[-1, 0]) & LAND                     # along the M4, from Newport to London
+NORTH = (GY > ROAD) & (GY < ROAD + .6) & (GX > -4) & (GX < M4[-1, 0]) & LAND
+PLACES = [("Swansea", -3.94, 51.62), ("Cardiff", -3.18, 51.48), ("Newport", -3.0, 51.585), ("Bristol", -2.6, 51.455), ("Bath", -2.36, 51.38), ("Chippenham", -2.12, 51.46), ("Swindon", -1.78, 51.56),
+          ("Reading", -0.97, 51.455), ("London", -0.12, 51.5), ("Merthyr Tydfil", -3.38, 51.75), ("Brecon", -3.39, 51.95), ("Hereford", -2.72, 52.06), ("Gloucester", -2.24, 51.865), ("Cheltenham", -2.08, 51.9),
+          ("Stow-on-the-Wold", -1.72, 51.93), ("Oxford", -1.26, 51.75), ("Birmingham", -1.9, 52.48), ("Luton", -0.42, 51.88), ("Cambridge", 0.12, 52.2), ("Norwich", 1.29, 52.63), ("Ipswich", 1.15, 52.06),
+          ("Salisbury", -1.8, 51.07), ("Guildford", -0.57, 51.24), ("Maidstone", 0.52, 51.27), ("Canterbury", 1.08, 51.28)]      # along the M4, then north of it, then south
 SPOT = [near(lon, lat, 2.2) for _, lon, lat in PLACES]
 IDS = ("one", "two", "none")
-FORM = 2          # of snow.json; v3/new-year-snow.js reads only this one
+FORM = 3          # of snow.json and the kept members; v3/new-year-snow.js reads only this one
 
 
 def routes(fall):
-    """two: 1 cm of snow or more falls on average over both Bristol and Bath. one: not that, but over a quarter or more of the 65 km north of the M4. none: neither."""
-    two = (fall[:, BRISTOL].mean(1) >= 1) & (fall[:, BATH].mean(1) >= 1)
+    """two: 1 cm of snow or more falls on at least half of the land within 15 km of the M4. one: not that, but on a quarter or more of the 65 km north of the M4. none: neither."""
+    two = (fall[:, BAND] >= 1).mean(1) >= .5
     return np.where(two, 1, np.where((fall[:, NORTH] >= 1).mean(1) >= .25, 0, 2))
 
 
@@ -373,7 +374,7 @@ def publish(out, sets, now):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("out"); a.add_argument("cache"); a.add_argument("--only", default=""); a = a.parse_args()
-    now, new = dt.datetime.now(UTC), 0; os.makedirs(a.cache, exist_ok=True)
+    now, new = dt.datetime.now(UTC), 0; a.cache = os.path.join(a.cache, str(FORM)); os.makedirs(a.cache, exist_ok=True)      # new code never reads old members
     def keep(model, run, got):
         m, fall, lie, part = got
         f = os.path.join(a.cache, f"{model.id}-{run:%d%H}.npz")

@@ -109,7 +109,7 @@
 .ny .route figcaption{padding:19px 16px 11px}
 .ny .route figcaption b{display:block;font-size:17px;font-weight:800;line-height:1.25}
 .ny .route figcaption span{display:block;margin-top:2px;font-size:13.5px;line-height:1.4;color:var(--soft)}
-.ny .route canvas{width:100%;aspect-ratio:5/4;display:block}
+.ny .route canvas{width:100%;aspect-ratio:3/2;display:block}
 .ny .route .key{padding:12px 16px 14px}
 .ny .key.wide{margin:12px 0 0}.ny .key.wide span:first-child{width:52px}
 .ny .routes~* .key span,.ny .key.wide span{white-space:nowrap}
