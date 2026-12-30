@@ -18,7 +18,8 @@
 .draw fieldset{margin:0;min-width:0;padding:12px 14px 14px;border:1px solid var(--rule);border-radius:12px;background:#fff;display:grid;gap:11px}
 .draw legend{padding:0 6px;font-weight:800;font-size:14.5px}
 .draw label{display:block;font-size:13.5px;font-weight:600}
-.draw label[hidden]{display:none}
+.draw label[hidden],.draw .tools button[hidden]{display:none}
+.draw .note.warn{padding:8px 10px;border-radius:8px;background:#fff3d1;color:#4a3500}
 .draw output{float:right;font-weight:700;font-variant-numeric:tabular-nums}
 .draw input[type=text],.draw select,.draw input[type=range]{display:block;width:100%;margin-top:5px}
 .draw input[type=text],.draw select{min-height:40px;padding:0 10px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:500 15px Inter,system-ui,sans-serif}

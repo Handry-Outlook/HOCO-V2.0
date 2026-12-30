@@ -10,9 +10,10 @@ const PLACES = [['London', -.12, 51.51], ['Birmingham', -1.9, 52.48], ['Cardiff'
 // ensembles for 1 January 2027 (runs of 00z and 06z, 30 December 2026). SHARP, in metres, fits the Met Office's 2 km
 // ensemble: about twice the snow 100 m above the land around, a quarter to a third of it 100 m below.
 const LINE = [[-125, 690], [-75, 575], [-25, 470], [25, 360], [75, 245], [125, 210]], SHARP = 80, PER_DEGREE = 154, STEP = Math.log(3.16), MOST = 1.4;
-const FIRST = { ops: [], path: [], how: 'area', size: 25, force: 100, air: 0, drop: false, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
+const FIRST = { ops: [], path: [], runPath: false, over: false, how: 'area', size: 25, force: 100, air: 0, drop: false, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
 const KEY = 'hoco-snow-draw-1';
 
+const RUNS = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-year-data/', SEEDS = 'data/snow-draw/', runs = {};      // runs: AROME's snow by run, once read
 let G, high, rings, far, mask, usual, C = null, moved = null;      // grid, heights, coasts, land, the usual height around each place, what each place gets
 let D = { ...FIRST, ...stored() }, tool = 1, raw = false, live = null, past = [], next = [], base = null;
 function stored() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
@@ -36,15 +37,18 @@ function prepare() {
   for (let y = 0; y < wy; y++) for (let x = 0; x < wx; x++) { let a = 0, n = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (mask[(y * 2 + j) * qx + x * 2 + i]) { n++; a += high[(y * 4 + j * 2) * nx + x * 4 + i * 2] * G.m; } h[y * wx + x] = a; w[y * wx + x] = n; }
   blur(h, wx, wy, 15, 2); blur(w, wx, wy, 15, 2); usual = h.map((a, i) => w[i] > .02 ? a / w[i] : 0);
 }
-/** What was drawn, 0 to 3, on Q, with soft edges. */
+const run = () => D.ops[0]?.run ? D.ops[0] : null;
+/** What was drawn, 0 to 3, on Q: the run of AROME as it is, and soft edges on what is drawn by hand. And where that is. */
 function drawn(ops) {
   const qx = G.nx / 2, qy = G.ny / 2, c = plate(qx, qy); c.fillStyle = '#000'; c.fillRect(0, 0, qx, qy); c.lineCap = c.lineJoin = 'round';
   for (const o of ops) {
-    c.globalCompositeOperation = o.k ? 'lighten' : 'source-over'; c.fillStyle = c.strokeStyle = `rgb(${o.k * 80},0,0)`;
-    trail(c, o.p.map(([a, b]) => [(a - G.lon) / G.dx / 2, (G.lat - b) / G.dy / 2]), !o.w); if (o.w) { c.lineWidth = o.w; c.stroke(); } else c.fill();
+    if (o.run) { const m = runs[o.run]; if (m) c.drawImage(m, o.x / G.dx / 2, -o.y / G.dy / 2); continue; }      // red: the level, 60 for each step; green: by hand
+    const shape = (col, how) => { c.globalCompositeOperation = how; c.fillStyle = c.strokeStyle = col; trail(c, o.p.map(([a, b]) => [(a - G.lon) / G.dx / 2, (G.lat - b) / G.dy / 2]), !o.w); if (o.w) { c.lineWidth = o.w; c.stroke(); } else c.fill(); };
+    shape(`rgb(${o.k * 60},255,0)`, o.k && !o.r ? 'lighten' : 'source-over');
   }
-  const d = c.getImageData(0, 0, qx, qy).data, z = new Float32Array(qx * qy); for (let i = 0; i < z.length; i++) z[i] = d[i * 4] / 80;
-  return blur(z, qx, qy, 2, 2);
+  const d = c.getImageData(0, 0, qx, qy).data, z = new Float32Array(qx * qy), hand = new Float32Array(qx * qy); for (let i = 0; i < z.length; i++) { z[i] = d[i * 4] / 60; hand[i] = d[i * 4 + 1] ? 1 : 0; }
+  const soft = blur(z.slice(), qx, qy, 2, 2), near = blur(hand, qx, qy, 2, 2); for (let i = 0; i < z.length; i++) { const m = near[i] = Math.min(1, near[i] * 3); z[i] += (soft[i] - z[i]) * m; }
+  return [z, near];
 }
 /** A smooth line through points, or a closed shape. */
 function trail(c, p, closed) {
@@ -68,7 +72,7 @@ function snowline(km) { let i = 1; while (i < LINE.length - 1 && km > LINE[i][0]
 const has = () => D.path.length > 1;
 
 function solve() {
-  const { nx, ny } = G, qx = nx / 2, qy = ny / 2, wx = nx / 4, wy = ny / 4, L = drawn(D.ops); C ??= new Float32Array(nx * ny); C.fill(0); moved = null;
+  const { nx, ny } = G, qx = nx / 2, qy = ny / 2, wx = nx / 4, wy = ny / 4, [L, hand] = drawn(D.ops); C ??= new Float32Array(nx * ny); C.fill(0); moved = null;
   if (!D.ops.length) return;
   const at = new Float32Array(wx * wy), force = raw ? 0 : D.force / 100, plain = snowline(75);
   for (let y = 0; y < wy; y++) for (let x = 0; x < wx; x++) at[y * wx + x] = has() ? snowline(away(G.lon + (x * 4 + 1.5) * G.dx, G.lat - (y * 4 + 1.5) * G.dy)) : plain;
@@ -79,7 +83,7 @@ function solve() {
       const p = Math.min(qx - 1.001, x / 2), i = p | 0, e = p - i, a = j * qx + i, l = (1 - f) * ((1 - e) * L[a] + e * L[a + 1]) + f * ((1 - e) * L[a + qx] + e * L[a + qx + 1]); if (l < .02) continue;
       const u = Math.max(0, Math.min(wx - 1.001, (x - 1.5) / 4)), n = u | 0, s = u - n, b = m * wx + n, get = (z) => (1 - g) * ((1 - s) * z[b] + s * z[b + 1]) + g * ((1 - s) * z[b + wx] + s * z[b + wx + 1]);
       const k = y * nx + x, S = get(at), h = high[k] * G.m, r = get(usual), more = Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP * force;
-      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!D.drop && l > .5) c = Math.max(c, Math.min(l, 1)); C[k] = c = Math.max(0, Math.min(3, c));
+      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!D.drop && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); C[k] = c = Math.max(0, Math.min(3, c));
       if (!(x & 1) && !(y & 1) && mask[a] && l >= .5) { all++; const A = Math.round(Math.min(3, l)), B = Math.round(c); if (B > A) up++; else if (B < A) down++; }
     }
   }
@@ -131,8 +135,8 @@ function draw(fast = false) {
 function over() {
   const s = cv.width / cv.clientWidth, c = cv.getContext('2d'), v = seen(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(base, 0, 0); c.setTransform(s, 0, 0, s, 0, 0);
   if (live) {
-    const q = live.p.map(([a, b]) => [v.x(a), v.y(b)]); c.lineCap = c.lineJoin = 'round'; trail(c, q, !live.w && !live.path); const col = live.path ? INK : live.k ? KINDS[live.k][1] : '#fff';
-    if (live.w) { c.globalAlpha = .75; c.lineWidth = live.w / 111.2 * v.k / Math.cos(v.lat(q[0][1]) * rad); c.strokeStyle = col; c.stroke(); c.globalAlpha = 1; } else { if (!live.path) { c.globalAlpha = .55; c.fillStyle = col; c.fill(); c.globalAlpha = 1; } c.lineWidth = 4.5; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = INK; c.stroke(); }
+    const q = (live.shift ? [live.p[0], live.p.at(-1)] : live.p).map(([a, b]) => [v.x(a), v.y(b)]); c.lineCap = c.lineJoin = 'round'; trail(c, q, !live.w && !live.path && !live.shift); const col = live.path || live.shift ? INK : live.k ? KINDS[live.k][1] : '#fff';
+    if (live.w) { c.globalAlpha = .75; c.lineWidth = live.w / 111.2 * v.k / Math.cos(v.lat(q[0][1]) * rad); c.strokeStyle = col; c.stroke(); c.globalAlpha = 1; } else { if (!live.path && !live.shift) { c.globalAlpha = .55; c.fillStyle = col; c.fill(); c.globalAlpha = 1; } c.lineWidth = 4.5; c.strokeStyle = '#fff'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = INK; c.stroke(); }
   }
   marks(c, v, cv.clientWidth < 520 ? .8 : 1, true);
 }
@@ -143,22 +147,25 @@ const down = new Set();
 zoomable(cv, Z, 1, () => tool === 'move');
 cv.addEventListener('pointerdown', (e) => {
   down.add(e.pointerId); if (down.size > 1) { live = null; over(); return; } if (!G || tool === 'move' || (e.pointerType === 'mouse' && e.button)) return;
-  try { cv.setPointerCapture(e.pointerId); } catch { /* it has just gone */ } live = { p: [where(e)], ...(tool === 'path' ? { path: 1 } : { k: tool, ...(D.how === 'brush' ? { w: D.size } : {}) }), at: [e.clientX, e.clientY], long: 0 }; over();
+  try { cv.setPointerCapture(e.pointerId); } catch { /* it has just gone */ } live = { p: [where(e)], ...(tool === 'path' ? { path: 1 } : tool === 'shift' ? { shift: 1 } : { k: tool, ...(D.how === 'brush' ? { w: D.size } : {}) }), at: [e.clientX, e.clientY], long: 0 }; over();
 });
 cv.addEventListener('pointermove', (e) => {
-  if (!live) return void look(e); const d = Math.hypot(e.clientX - live.at[0], e.clientY - live.at[1]); if (d < 3) return; live.p.push(where(e)); live.long += d; live.at = [e.clientX, e.clientY]; requestAnimationFrame(() => live && over());
+  if (!live) return void look(e); const d = Math.hypot(e.clientX - live.at[0], e.clientY - live.at[1]); if (d < 3) return; live.p.push(where(e)); live.long += d; live.at = [e.clientX, e.clientY]; if (live.shift) $('read').textContent = `Let go to shift AROME ${far2(live.p[0], live.p.at(-1))}.`; requestAnimationFrame(() => live && over());
 });
 for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => {
   if (!down.delete(e.pointerId) || !live) return; const o = live; live = null; if (k === 'pointercancel' || (o.long < 14 && !o.w)) return void over();
-  if (o.path) { let p = thin(o.p, .02); if (p.at(-1)[0] < p[0][0]) p = p.reverse(); change({ path: p }); } else change({ ops: [...D.ops, { k: o.k, p: thin(o.p, .004), ...(o.w ? { w: o.w } : {}) }] });
+  if (o.shift) { const x = o.p.at(-1)[0] - o.p[0][0], y = o.p.at(-1)[1] - o.p[0][1], r = run(); if (r) change({ ops: [{ ...r, x: r.x + x, y: r.y + y }, ...D.ops.slice(1)], ...(D.runPath ? { path: D.path.map(([a, b]) => [+(a + x).toFixed(4), +(b + y).toFixed(4)]) } : {}) }); else over(); return; }
+  if (o.path) { let p = thin(o.p, .02); if (p.at(-1)[0] < p[0][0]) p = p.reverse(); change({ path: p, runPath: false }); } else change({ ops: [...D.ops, { k: o.k, p: thin(o.p, .004), ...(o.w ? { w: o.w } : {}), ...(D.over && o.k ? { r: 1 } : {}) }] });
 });
+/** How far from a to b, in words. */
+function far2(a, b) { const y = (b[1] - a[1]) * 111.2, x = (b[0] - a[0]) * 111.2 * Math.cos(a[1] * Math.PI / 180), w = [[y, 'north', 'south'], [x, 'east', 'west']].filter(q => Math.abs(q[0]) >= 3).map(q => `${Math.round(Math.abs(q[0]))} km ${q[q[0] > 0 ? 1 : 2]}`); return w.join(' and ') || 'less than 3 km'; }
 /** Fewer points for the same line. */
 function thin(p, e) {
   if (p.length < 3) return p; const [a, b] = [p[0], p.at(-1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let far = 0, at = 0;
   for (let i = 1; i < p.length - 1; i++) { const d = L > 1e-6 ? Math.abs((b[0] - a[0]) * (p[i][1] - a[1]) - (b[1] - a[1]) * (p[i][0] - a[0])) / L : Math.hypot(p[i][0] - a[0], p[i][1] - a[1]); if (d > far) { far = d; at = i; } }
   return far > e ? [...thin(p.slice(0, at + 1), e).slice(0, -1), ...thin(p.slice(at), e)] : [a, b];
 }
-const work = () => ({ ops: D.ops, path: D.path });
+const work = () => ({ ops: D.ops, path: D.path, runPath: D.runPath });
 function change(o) { past.push(work()); next = []; Object.assign(D, o); again(); }
 function again() { keep(); solve(); draw(); say(); }
 function look(e) {
@@ -169,7 +176,7 @@ function look(e) {
 function say() {
   $('undo').disabled = !past.length; $('redo').disabled = !next.length; $('clear').disabled = !D.ops.length && !has(); $('noPath').disabled = !has();
   $('read').textContent = !D.ops.length ? 'Pick a colour above and draw around an area. Pinch or use + to zoom in.' : raw ? 'This is exactly what you drew, without the height of the land.' : moved ? `The height of the land moved ${moved[0]}% of your area up a step and ${moved[1]}% down a step.` : '';
-  $('sizeOut').textContent = D.size + ' km'; $('forceOut').textContent = D.force ? D.force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush';
+  $('sizeOut').textContent = D.size + ' km'; $('forceOut').textContent = D.force ? D.force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush'; $('over').checked = D.over; $('tools').querySelector('[data-t=shift]').hidden = !run(); if (!run() && tool === 'shift') tool = 1; about();
   const m = (km) => Math.max(0, Math.round(snowline(km) / 10) * 10); $('line').textContent = has() ? `Half of what falls is snow at about ${m(100)} m, 100 km north of the path; ${m(0)} m on it; ${m(-75)} m, 75 km south of it.` : `Draw the path of the low to set where the snow line is. Until then it is about ${m(75)} m everywhere.`;
   for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.t === String(tool)); for (const b of $('how').children) b.setAttribute('aria-pressed', b.dataset.h === D.how); $('raw').setAttribute('aria-pressed', raw); cv.classList.toggle('move', tool === 'move');
 }
@@ -177,7 +184,8 @@ for (const b of $('tools').children) { b.onclick = () => { tool = /\d/.test(b.da
 for (const b of $('how').children) b.onclick = () => { D.how = b.dataset.h; keep(); say(); };
 $('undo').onclick = () => { if (past.length) { next.push(work()); Object.assign(D, past.pop()); again(); } };
 $('redo').onclick = () => { if (next.length) { past.push(work()); Object.assign(D, next.pop()); again(); } };
-$('clear').onclick = () => change({ ops: [], path: [] }); $('noPath').onclick = () => change({ path: [] });
+$('clear').onclick = () => change({ ops: [], path: [], runPath: false }); $('noPath').onclick = () => change({ path: [], runPath: false });
+$('over').onchange = () => { D.over = $('over').checked; keep(); };
 $('raw').onclick = () => { raw = !raw; again(); };
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/^(text|select-one)$/.test(e.target.type || '')) { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
 let wait = 0; const soon = (f, ms) => { clearTimeout(wait); wait = setTimeout(f, ms); };
@@ -198,13 +206,42 @@ $('save').onclick = async () => {
   F(900, 46); text('HOCO', W - M - lw - 56, 92, '#fff', 'right'); fit(900, 80, D.title, room - 200); text(D.title, M, 98, '#fff'); fit(500, 33, D.sub, room); text(D.sub, M, 154, '#e4eef8');
   const y = top + tall, gap = 20, cw = (W - 2 * M - 2 * gap) / 3; KINDS.slice(1).forEach(([n, col], i) => { const x = M + i * (cw + gap); c.fillStyle = col; c.beginPath(); c.roundRect(x, y + 34, cw, 84, 14); c.fill(); const t = n; fit(800, 34, t, cw - 36); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = i === 2 ? '#fff' : INK; c.fillText(t, x + cw / 2, y + 78); });
   let q = y + 176; if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, q, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
-  text(`Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}`, M, H - 62, '#4d5e75'); text(raw || !D.force ? 'Land height: Terrain Tiles on AWS' : 'Edges fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
+  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24); text(raw || !D.force ? 'Land height: Terrain Tiles on AWS' : 'Edges fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
   o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `hoco-snow-${now.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
 };
 
+// ---------- AROME ----------
+const inUK = (o) => (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), dayOf = inUK({ day: 'numeric', month: 'short' }), timeOf = inUK({ hour: '2-digit', minute: '2-digit', hour12: false });
+const runName = (t) => `${t.slice(11, 13)}z ${dayOf(t)}`, clockDay = (t) => `${timeOf(t)} on ${dayOf(t)}`;
+let list = null, from = RUNS;
+/** The bytes of one run as a picture on Q. */
+async function unpack(gz, top, wide, tall, by) {
+  const b = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), c = plate(G.nx / 2, G.ny / 2), im = c.createImageData(wide, tall);
+  c.fillStyle = '#000'; c.fillRect(0, 0, G.nx / 2, G.ny / 2); for (let i = 0; i < b.length; i++) { im.data[i * 4] = b[i] * 60 / by; im.data[i * 4 + 3] = 255; } c.putImageData(im, 0, top); return c.canvas;
+}
+function about() {
+  const r = run(), n = $('runNote'); n.classList.toggle('warn', !!r && !r.whole);
+  n.textContent = r ? (runs[r.run] ? `${runName(r.run)} is loaded, with the snow from 00:00 on 1 Jan up to ${clockDay(r.until)}.` + (r.whole ? '' : ' The run ends there, so later snow is missing.') + ' Shift it, paint over it or rub parts out.' : 'The snow of this run could not be loaded.')
+    : 'Loads the snow of one run of Météo-France\'s 1.3 km model, and its path of the low, for you to change. It replaces your drawing; Undo brings that back.';
+}
+async function runList() {
+  let d; const get = async (b) => { const r = await fetch(b + 'arome.json', { cache: 'no-cache' }); if (!r.ok) throw 0; const j = await r.json(); if (j.form !== 1 || !j.runs.length) throw 0; return j; };
+  try { d = await get(RUNS); from = RUNS; } catch { if (list) return; try { d = await get(SEEDS); from = SEEDS; } catch { $('run').replaceChildren(new Option('The runs could not be loaded', '')); return; } }
+  list = d; $('run').replaceChildren(new Option('Choose a run', ''), ...d.runs.map((r, i) => new Option(`${runName(r.run)}${i ? '' : ', newest'} (snow to ${timeOf(r.until)}, ${dayOf(r.until)})`, r.run)));
+}
+$('run').onchange = async () => {
+  const id = $('run').value, r = list && list.runs.find(x => x.run === id); $('run').value = ''; if (!r || !G) return; $('runNote').textContent = 'Loading the run…';
+  try {
+    if (!runs[id]) { const q = await fetch(from + r.file); if (!q.ok) throw 0; const gz = new Uint8Array(await q.arrayBuffer()), [top, wide, tall] = list.grid; runs[id] = await unpack(gz, top, wide, tall, list.by); let s = ''; for (const x of gz) s += String.fromCharCode(x); try { localStorage.setItem(KEY + '-run', JSON.stringify({ id, top, wide, tall, by: list.by, gz: btoa(s) })); } catch { /* a private window */ } }
+    D.over = true; change({ ops: [{ run: id, until: r.until, whole: r.whole, x: 0, y: 0 }], ...(r.path.length > 1 ? { path: r.path, runPath: true } : {}) });
+  } catch { $('runNote').textContent = 'That run could not be loaded. Try again in a moment.'; }
+};
+/** The run of a drawing from before, kept in this browser because the server only has the newest ones. */
+async function again0() { const r = run(); if (!r) return; try { const k = JSON.parse(localStorage.getItem(KEY + '-run')); if (k.id === r.run) runs[k.id] = await unpack(Uint8Array.from(atob(k.gz), x => x.charCodeAt(0)), k.top, k.wide, k.tall, k.by); } catch { /* said on the page */ } }
+
 // ---------- the paths in the forecasts ----------
 const ROUTES = { one: 'Snow strictly north of the M4', mid: 'In between', two: 'Snow along the M4' }; let tracks = {};
-$('from').onchange = () => { const t = tracks[$('from').value]; $('from').value = ''; if (t) change({ path: t }); };
+$('from').onchange = () => { const t = tracks[$('from').value]; $('from').value = ''; if (t) change({ path: t, runPath: false }); };
 async function forecasts() {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); }; let s; try { s = await get('https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-year-data/snow.json'); } catch { s = await get('data/new-year/snow.json'); }
   for (const g in ROUTES) { const t = (s.track[g] || []).map(q => [+q[1].toFixed(3), +q[2].toFixed(3)]); if (t.length > 1) { tracks[g] = t; $('from').append(new Option(ROUTES[g], g)); } }
@@ -215,5 +252,5 @@ async function forecasts() {
   const [a, b, d] = await Promise.all([need('data/snow-draw/height.bin.gz').then(r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), need('data/snow-draw/coast.json').then(r => r.json()), need('data/new-year/coast.json').then(r => r.json())]);
   const box = (r) => { let e = -99, s = 99; for (let j = 0; j < r.length; j += 2) { e = Math.max(e, r[j]); s = Math.min(s, r[j + 1]); } return [e, s]; };
   high = new Uint8Array(a); rings = b.rings.filter(r => { const [e, s] = box(r); return e < 2.05 && s > 49.8; }); far = d.rings.slice(0, d.other); G = { lon: b.grid[0], lat: b.grid[1], dx: b.grid[2], dy: b.grid[3], nx: b.grid[4], ny: b.grid[5], m: b.metres };
-  prepare(); solve(); await document.fonts.ready; draw(); say(); forecasts().catch(() => { });
+  prepare(); await again0(); solve(); await document.fonts.ready; draw(); say(); forecasts().catch(() => { }); runList(); setInterval(() => { if (!document.hidden) runList(); }, 3e5);
 })().catch(() => { $('read').textContent = 'The land heights could not be loaded. Refresh the page to try again.'; });

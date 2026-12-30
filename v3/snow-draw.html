@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
 <link rel="stylesheet" href="new-year.css?v=7">
-<link rel="stylesheet" href="snow-draw.css?v=1">
+<link rel="stylesheet" href="snow-draw.css?v=2">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="site-body ny draw">
@@ -20,7 +20,7 @@
 <main>
   <div class="bar">
     <h1>Draw a snow graphic</h1>
-    <p>Draw around each area and draw the path of the low. The height of the land then moves the edges: snow reaches further on hills and retreats from valleys.</p>
+    <p>Draw around each area and draw the path of the low, or load an AROME run and change it. The height of the land then moves the edges: snow reaches further on hills and retreats from valleys.</p>
   </div>
   <div class="desk">
     <section class="board" aria-label="Map">
@@ -30,6 +30,7 @@
         <button type="button" data-t="3"><i></i>Over 2 cm</button>
         <button type="button" data-t="0">Rub out</button>
         <button type="button" data-t="path">Path of the low</button>
+        <button type="button" data-t="shift" hidden>Shift AROME</button>
         <button type="button" data-t="move">Move map</button>
       </div>
       <div class="hold"><canvas id="map" role="img" aria-label="The map you draw on"></canvas></div>
@@ -37,14 +38,19 @@
     </section>
     <aside class="panel">
       <div class="row"><button id="undo" class="btn" type="button">Undo</button><button id="redo" class="btn" type="button">Redo</button><button id="clear" class="btn" type="button">Clear</button></div>
+      <fieldset><legend>Start from AROME</legend>
+        <label>Run <select id="run"><option value="">Loading the runs…</option></select></label>
+        <p id="runNote" class="note">Loads the snow of one run of Météo-France's 1.3 km model, and its path of the low, for you to change.</p>
+      </fieldset>
       <fieldset><legend>How to draw</legend>
         <div class="seg" id="how"><button class="btn" type="button" data-h="area">Outline an area</button><button class="btn" type="button" data-h="brush">Brush</button></div>
+        <label class="tick"><input id="over" type="checkbox"> Replace the colour underneath, also with a lower risk</label>
         <label id="sizeRow" hidden>Brush width <output id="sizeOut"></output><input id="size" type="range" min="5" max="80" step="5"></label>
       </fieldset>
       <fieldset><legend>Height of the land</legend>
         <label>How much it matters <output id="forceOut"></output><input id="force" type="range" min="0" max="200" step="10"></label>
         <label>Air compared with the forecasts <output id="airOut"></output><input id="air" type="range" min="-2" max="2" step="0.25"></label>
-        <label class="tick"><input id="drop" type="checkbox"> Low ground can drop out of the risk</label>
+        <label class="tick"><input id="drop" type="checkbox"> Low ground can drop out of what I drew</label>
         <button id="raw" class="btn" type="button" aria-pressed="false">Show only what I drew</button>
         <p id="line" class="note"></p>
       </fieldset>
@@ -64,6 +70,6 @@
     </aside>
   </div>
 </main>
-<script type="module" src="snow-draw.js?v=1"></script>
+<script type="module" src="snow-draw.js?v=2"></script>
 </body>
 </html>
