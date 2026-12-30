@@ -112,12 +112,12 @@ def step(h, usual, d):
     return np.clip(np.log((1 + np.exp((S - usual) / SHARP)) / (1 + np.exp((S - h) / SHARP))) / STEP, -MOST, MOST)
 
 
-def level(mm): return 1 + np.log(np.maximum(mm, 1e-3) / .35) / STEP      # 1 sleet or snow, 2 up to 2 cm, 3 more
+def level(mm): return 1 + np.log(np.maximum(mm, 1e-3) / .35) / STEP      # 1 sleet or snow, 2 up to 2 cm, 3 up to 4 cm, from 3.117 more
 
 
 def areas(mm, move, width=3, take=.5):
     """What a place at the usual height around it would get: half of the run's own hills and valleys taken out, and smoothed over
-    3 km. With the height put back by the page, 88% of the places get the category that the run itself gives (80% without)."""
+    3 km. With the height put back by the page, 87% of the places get the category that the run itself gives."""
     c = level(mm); wet = np.clip((c + .4) / .6, 0, 1)      # 0 where nothing falls
     return np.clip(gaussian_filter(np.clip(c - take * move, 0, 4) * wet, width), 0, 4)
 

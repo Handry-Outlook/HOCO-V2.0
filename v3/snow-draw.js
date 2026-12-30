@@ -4,7 +4,10 @@ import { publishing } from './snow-publish.js?v=1';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id), INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
-const KINDS = [null, ['Risk of sleet or snow', '#c9d3ee'], ['Risk of 0–2 cm of snow', '#6fa3dc'], ['Risk of over 2 cm of snow', '#1f4f9c']];
+const KINDS = [null, ['Risk of sleet or snow', '#c9d3ee'], ['Risk of 0–2 cm of snow', '#6fa3dc'], ['Risk of 2–4 cm of snow', '#1f4f9c'], ['Risk of over 4 cm of snow', '#3a0f66']];
+// The level behind the kinds goes by the logarithm of the snow: a step is 3.16 times as much, 2 cm is at 2.5 and 4 cm at FOUR. HAND is what each kind is drawn as, and FROM
+// and TO are the levels that the height of the land may move it to: one kind at most.
+const FOUR = 3.117, HAND = [0, 1, 2, 2.8, 3.55], FROM = [0, 0, .5, 1.5, 2.5], TO = [1.499, 2.499, 3.116, 4, 4], kind = (l) => l >= FOUR ? 4 : Math.min(3, Math.round(l));
 const AREAS = [['England and Wales', [-6.1, 49.95, 2, 55.85]], ['Southern England and Wales', [-5.75, 50, 1.95, 53.6]], ['Northern England and the Midlands', [-4.6, 52, 1, 55.6]], ['Scotland', [-7.8, 54.6, -.6, 60.8]], ['The UK and Ireland', [-10.7, 49.9, 2.1, 60.9]]];
 const PLACES = [['London', -.12, 51.51], ['Birmingham', -1.9, 52.48], ['Cardiff', -3.18, 51.48], ['Manchester', -2.24, 53.48], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Belfast', -5.93, 54.6], ['Dublin', -6.26, 53.35], ['Newcastle', -1.61, 54.98], ['Bristol', -2.59, 51.45], ['Norwich', 1.3, 52.63], ['Plymouth', -4.14, 50.38], ['Leeds', -1.55, 53.8], ['Inverness', -4.22, 57.48], ['Aberdeen', -2.1, 57.15], ['Oxford', -1.26, 51.75], ['Southampton', -1.4, 50.91], ['Cambridge', .12, 52.2], ['Nottingham', -1.15, 52.95], ['Aberystwyth', -4.08, 52.41], ['Cork', -8.47, 51.9], ['Galway', -9.05, 53.27], ['Exeter', -3.53, 50.72], ['Canterbury', 1.08, 51.28], ['Swansea', -3.94, 51.62], ['Lincoln', -.54, 53.23], ['Carlisle', -2.94, 54.89], ['Brighton', -.14, 50.83], ['Hereford', -2.72, 52.06], ['Swindon', -1.78, 51.56], ['Liverpool', -2.98, 53.41], ['Bangor', -4.13, 53.23], ['York', -1.08, 53.96], ['Ipswich', 1.15, 52.06], ['Stornoway', -6.39, 58.21], ['Brecon', -3.39, 51.95], ['Buxton', -1.91, 53.26], ['Reading', -.97, 51.45], ['Luton', -.42, 51.88], ['Bath', -2.36, 51.38], ['Gloucester', -2.24, 51.86], ['Shrewsbury', -2.75, 52.71], ['Peterborough', -.24, 52.57], ['Taunton', -3.1, 51.02], ['Salisbury', -1.8, 51.07]];
 // Km north of the low's path, and the height where half of what falls is snow there: from 165 members of five
@@ -45,7 +48,7 @@ function drawn(ops) {
   for (const o of ops) {
     if (o.run) { const m = runs[o.run]; if (m) c.drawImage(m, o.x / G.dx / 2, -o.y / G.dy / 2); continue; }      // red: the level, 60 for each step; green: by hand
     const shape = (col, how) => { c.globalCompositeOperation = how; c.fillStyle = c.strokeStyle = col; trail(c, o.p.map(([a, b]) => [(a - G.lon) / G.dx / 2, (G.lat - b) / G.dy / 2]), !o.w); if (o.w) { c.lineWidth = o.w; c.stroke(); } else c.fill(); };
-    shape(`rgb(${o.k * 60},255,0)`, o.k && !o.r ? 'lighten' : 'source-over');
+    shape(`rgb(${HAND[o.k] * 60},255,0)`, o.k && !o.r ? 'lighten' : 'source-over');
   }
   const d = c.getImageData(0, 0, qx, qy).data, z = new Float32Array(qx * qy), hand = new Float32Array(qx * qy); for (let i = 0; i < z.length; i++) { z[i] = d[i * 4] / 60; hand[i] = d[i * 4 + 1] ? 1 : 0; }
   const soft = blur(z.slice(), qx, qy, 2, 2), near = blur(hand, qx, qy, 2, 2); for (let i = 0; i < z.length; i++) { const m = near[i] = Math.min(1, near[i] * 3); z[i] += (soft[i] - z[i]) * m; }
@@ -84,8 +87,8 @@ function solve() {
       const p = Math.min(qx - 1.001, x / 2), i = p | 0, e = p - i, a = j * qx + i, l = (1 - f) * ((1 - e) * L[a] + e * L[a + 1]) + f * ((1 - e) * L[a + qx] + e * L[a + qx + 1]); if (l < .02) continue;
       const u = Math.max(0, Math.min(wx - 1.001, (x - 1.5) / 4)), n = u | 0, s = u - n, b = m * wx + n, get = (z) => (1 - g) * ((1 - s) * z[b] + s * z[b + 1]) + g * ((1 - s) * z[b + wx] + s * z[b + wx + 1]);
       const k = y * nx + x, S = get(at), h = high[k] * G.m, r = get(usual), more = Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP * force;
-      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!D.drop && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); C[k] = c = Math.max(0, Math.min(3, c));
-      if (!(x & 1) && !(y & 1) && mask[a] && l >= .5) { all++; const A = Math.round(Math.min(3, l)), B = Math.round(c); if (B > A) up++; else if (B < A) down++; }
+      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!D.drop && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); if (hand[a] > .5) { const A = kind(l); c = Math.max(FROM[A], Math.min(TO[A], c)); } C[k] = c = Math.max(0, Math.min(4, c));
+      if (!(x & 1) && !(y & 1) && mask[a] && l >= .5) { all++; const A = kind(l), B = kind(c); if (B > A) up++; else if (B < A) down++; }
     }
   }
   if (all) moved = [Math.round(up / all * 100), Math.round(down / all * 100)];
@@ -106,7 +109,7 @@ function paint(c, v, s, sharp) {
     const y = (G.lat - v.lat((j + .5) / sharp)) / G.dy, b = y | 0, f = y - b; if (y < 1 || y >= ny - 2) { p += W * 4; continue; }
     for (let i = 0; i < W; i++, p += 4) {
       const x = X[i]; if (x < 1 || x >= nx - 2) continue; const a = x | 0, e = x - a, k = b * nx + a, c0 = (1 - f) * ((1 - e) * C[k] + e * C[k + 1]) + f * ((1 - e) * C[k + nx] + e * C[k + nx + 1]);
-      const slope = (1 - f) * (high[k + 1] - high[k - 1] + high[k + nx] - high[k - nx]) + f * (high[k + nx + 1] - high[k + nx - 1] + high[k + 2 * nx] - high[k]), t = TINT[Math.round(Math.min(3, c0))], q = Math.max(.72, Math.min(1.1, 1 - slope * G.m / 700 * light));
+      const slope = (1 - f) * (high[k + 1] - high[k - 1] + high[k + nx] - high[k - nx]) + f * (high[k + nx + 1] - high[k + nx - 1] + high[k + 2 * nx] - high[k]), t = TINT[kind(c0)], q = Math.max(.72, Math.min(1.1, 1 - slope * G.m / 700 * light));
       im.data[p] = t[0] * q; im.data[p + 1] = t[1] * q; im.data[p + 2] = t[2] * q; im.data[p + 3] = 255;
     }
   }
@@ -171,7 +174,7 @@ function change(o) { past.push(work()); next = []; Object.assign(D, o); again();
 function again() { keep(); solve(); draw(); say(); }
 function look(e) {
   if (!G || e.pointerType === 'touch') return; const [lon, lat] = where(e), x = Math.round((lon - G.lon) / G.dx), y = Math.round((G.lat - lat) / G.dy); if (x < 0 || y < 0 || x >= G.nx || y >= G.ny || !mask[(y >> 1) * (G.nx / 2) + (x >> 1)]) return say();
-  const c = Math.round(C[y * G.nx + x]), u = usual[(y >> 2) * (G.nx / 4) + (x >> 2)], km = has() ? Math.round(away(lon, lat)) : null;
+  const c = kind(C[y * G.nx + x]), u = usual[(y >> 2) * (G.nx / 4) + (x >> 2)], km = has() ? Math.round(away(lon, lat)) : null;
   $('read').textContent = `${c ? KINDS[c][0] : 'Nothing here'}. About ${high[y * G.nx + x] * G.m} m high; the land around it is about ${Math.round(u / 10) * 10} m.` + (km === null ? '' : ` ${Math.abs(km)} km ${km < 0 ? 'south' : 'north'} of the path.`);
 }
 function say() {
@@ -206,7 +209,8 @@ async function picture() {
   const lw = 350, lh = lw * LOGO[3] / LOGO[2], room = W - 2 * M - lw - 60; c.fillStyle = NAVY; c.fillRect(0, 0, W, top);
   if (logo.naturalWidth) c.drawImage(logo, ...LOGO, W - M - lw, (top - lh) / 2, lw, lh); else { F(700, 40); text('Handry Outlook', W - M, 108, '#fff', 'right'); }
   F(900, 46); text('HOCO', W - M - lw - 56, 92, '#fff', 'right'); fit(900, 80, D.title, room - 200); text(D.title, M, 98, '#fff'); fit(500, 33, D.sub, room); text(D.sub, M, 154, '#e4eef8');
-  const y = top + tall, gap = 20, cw = (W - 2 * M - 2 * gap) / 3; KINDS.slice(1).forEach(([n, col], i) => { const x = M + i * (cw + gap); c.fillStyle = col; c.beginPath(); c.roundRect(x, y + 34, cw, 84, 14); c.fill(); const t = n; fit(800, 34, t, cw - 36); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = i === 2 ? '#fff' : INK; c.fillText(t, x + cw / 2, y + 78); });
+  const y = top + tall, gap = 16, cw = (W - 2 * M - 3 * gap) / 4; KINDS.slice(1).forEach(([n, col], i) => { const x = M + i * (cw + gap); c.fillStyle = col; c.beginPath(); c.roundRect(x, y + 34, cw, 84, 14); c.fill(); const t = n; fit(800, 34, KINDS[4][0], cw - 30);      // the longest one, so that all four are the same size
+     c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = i > 1 ? '#fff' : INK; c.fillText(t, x + cw / 2, y + 78); });
   let q = y + 176; if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, q, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
   const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24); text(raw || !D.force ? 'Land height: Terrain Tiles on AWS' : 'Edges fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
   return [o, now];
