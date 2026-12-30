@@ -4,7 +4,7 @@
   python build.py OUT --only ifs,gefs
   python build.py OUT --history 2026122600 2026122700 ...   adds past runs to the trend only
 OUT holds models/<id>.json (one model's newest run), history.json, latest.json and scenes-<time>.bin.gz (what the page reads)."""
-import argparse, base64, gzip, json, os, sys, time, zlib
+import argparse, base64, gzip, json, os, subprocess, sys, time, zlib
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -328,3 +328,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if "--history" not in sys.argv:         # where the low really is; does nothing if that was done a few minutes ago
+        try:
+            subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "live.py"), sys.argv[1]], timeout=200)
+        except Exception as e:
+            print(f"::warning::live: {type(e).__name__} {e}", flush=True)

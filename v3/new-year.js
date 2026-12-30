@@ -54,9 +54,9 @@ function sheet(cv) {
   const c = cv.getContext('2d'); c.setTransform(s, 0, 0, s, 0, 0); c.clearRect(0, 0, w, h);
   return [c, w, h];
 }
-function land(c, v, from = 0) {
+function land(c, v, from = 0, to = coast.rings.length) {
   c.beginPath();
-  for (let i = from; i < coast.rings.length; i++) { const r = coast.rings[i]; for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); }
+  for (let i = from; i < to; i++) { const r = coast.rings[i]; for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); }
 }
 /** Lines and areas on a lon-lat grid: [lon0, lat0, step, nx, ny], rows from north to south. */
 const shapes = (z, [lon0, lat0, st, nx, ny], levels) => contours().size([nx, ny]).thresholds(levels)(z).map(g => ({ value: g.value, rings: g.coordinates.flat().map(r => r.map(([x, y]) => [lon0 + (x - .5) * st, lat0 - (y - .5) * st])), nx, ny, lon0, lat0, st }));
@@ -423,6 +423,7 @@ const all = () => { tracks(); draw(); chance(); };
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => D && all(), 120); });
 document.fonts?.ready.then(() => D && all());
 const started = load().catch(() => { $('lead').textContent = 'The forecasts could not be loaded. Try again in a few minutes.'; });
-export { $, el, view, sheet, land, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js
+const abroad = (c, v) => land(c, v, 0, coast.other);      // all but Britain and Ireland
+export { $, el, view, sheet, land, abroad, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js and new-year-live.js
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - Date.parse(D.made) > 6e5) load().catch(() => { }); });

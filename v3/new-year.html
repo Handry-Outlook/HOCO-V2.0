@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=8">
+<link rel="stylesheet" href="new-year.css?v=9">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -47,6 +47,41 @@
     <div><h2 id="h-graphic"></h2><p class="sg-sub"></p><p class="sg-note"></p><p class="sg-when"></p><div class="sg-links"><button type="button" class="sg-open" hidden>Zoom and tap the map</button><a class="sg-full" target="_blank" rel="noopener">Open full size</a></div><p class="sg-wait" role="status"></p></div>
   </div>
 </section>
+  <section aria-labelledby="h-live" id="live" hidden>
+    <h2 id="h-live">Storm Eric live</h2>
+    <p class="sub" id="liveSay" role="status"></p>
+    <dl class="livefacts" id="liveFacts"></dl>
+    <div class="livemaps">
+      <figure class="lv">
+        <figcaption><b>Where the low is, and where the models put it</b><span id="lowSay"></span></figcaption>
+        <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
+        <div class="clock" role="group" aria-label="Time on the low's map"><button type="button" class="btn icon" id="lowBack" aria-label="One hour earlier">‹</button><input id="lowTime" type="range" step="1" aria-label="Time"><button type="button" class="btn icon" id="lowOn" aria-label="One hour later">›</button><output id="lowOut" for="lowTime"></output><button type="button" class="btn" id="lowNow" aria-pressed="true">Now</button></div>
+        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div></div>
+        <div class="legend" id="lowKey"></div>
+      </figure>
+      <figure class="lv">
+        <figcaption><b>Radar: rain, sleet and snow</b><span id="radSay" role="status"></span></figcaption>
+        <div class="hold"><canvas id="radMap" role="img" aria-label="Radar map of rain, sleet and snow over the British Isles"></canvas></div>
+        <div class="clock" role="group" aria-label="Time on the radar"><button type="button" class="btn icon" id="radPlay" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button><input id="radTime" type="range" min="0" step="1" aria-label="Radar time"><output id="radOut" for="radTime"></output><button type="button" class="btn" id="radNow" aria-pressed="true">Newest</button></div>
+        <div class="tools"><div class="seg" id="radSpan" role="group" aria-label="How far back"><button type="button" data-h="3" aria-pressed="true">3 hours</button><button type="button" data-h="6" aria-pressed="false">6</button><button type="button" data-h="12" aria-pressed="false">12</button><button type="button" data-h="24" aria-pressed="false">24</button></div><button type="button" class="btn" id="saveRadar">Save as a picture</button></div>
+        <div class="radkey" id="radKey"></div>
+      </figure>
+    </div>
+    <h3 class="h3" id="offHead">How far off are the models?</h3>
+    <p class="note" id="offSay"></p>
+    <div class="tools past" id="offTools">
+      <div class="step" role="group" aria-label="Run time"><button type="button" class="btn icon" id="offOlder" aria-label="Earlier runs">‹</button><select id="offWhen" aria-label="Runs compared"></select><button type="button" class="btn icon" id="offNewer" aria-label="Later runs">›</button></div>
+      <div class="seg" id="offKind" role="group" aria-label="What is compared"><button type="button" data-k="avg" aria-pressed="true">Average of the members</button><button type="button" data-k="main" aria-pressed="false">Main run only</button></div>
+      <button type="button" class="btn" id="saveOff">Save as a picture</button>
+    </div>
+    <div class="scroll"><table id="offTable" class="off"></table></div>
+    <div id="offGrid" hidden>
+      <h3 class="h3">Did newer runs get closer?</h3>
+      <p class="note" id="offGridSay"></p>
+      <div class="scroll"><table id="offRuns" class="offruns"></table></div>
+    </div>
+    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. Analyses can be some tens of km out themselves, so small differences between models mean little. Radar: DTN, as on <a href="https://handry-outlook.github.io/RadarLoop/radarloop/">RadarLoop</a>. Its split into rain, sleet and snow is an estimate too.</p>
+  </section>
   <section aria-labelledby="h-snow" id="snow" hidden>
     <h2 id="h-snow">How far south will the snow get?</h2>
     <p class="sub" id="snowSay"></p>
@@ -166,7 +201,8 @@
 </main>
 <footer class="site"></footer>
 <script src="snow-graphic.js?v=5"></script>
-<script type="module" src="new-year.js?v=7"></script>
-<script type="module" src="new-year-snow.js?v=5"></script>
+<script type="module" src="new-year.js?v=8"></script>
+<script type="module" src="new-year-snow.js?v=6"></script>
+<script type="module" src="new-year-live.js?v=1"></script>
 </body>
 </html>

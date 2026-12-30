@@ -1,5 +1,5 @@
 // New Year Watch, the scenarios left: snow on a 1 km grid, made by scripts/new-year/finesnow.py.
-import { $, el, view, sheet, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE } from './new-year.js?v=7';
+import { $, el, view, sheet, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE } from './new-year.js?v=8';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const ROUTES = {
