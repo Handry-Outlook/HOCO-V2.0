@@ -1,6 +1,6 @@
 // Draw a snow graphic by hand. What is drawn is what a place at the usual height of its surroundings gets;
 // higher and lower places move up or down from there, by how marginal the air is at that distance from the low.
-import { publishing } from './snow-publish.js?v=1';
+import { publishing } from './snow-publish.js?v=2';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id), INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
