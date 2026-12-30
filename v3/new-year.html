@@ -59,10 +59,13 @@
     <div class="routes" id="snowRoutes"></div>
     <div class="key wide" id="snowKey" aria-label="Map key"></div>
     <div class="both">
-      <figure class="route"><figcaption><b>All the forecasts together</b><span id="snowAllSay"></span></figcaption><div class="hold"><canvas id="snowAll" role="img"></canvas><div class="tip" hidden></div></div><div class="key" id="snowAllKey" aria-label="Map key"></div></figure>
+      <div>
+        <figure class="route"><figcaption><b>All the forecasts together</b><span id="snowAllSay"></span></figcaption><div class="hold"><canvas id="snowAll" role="img"></canvas><div class="tip" hidden></div></div><div class="key" id="snowAllKey" aria-label="Map key"></div></figure>
+        <h3 class="h3">What each ensemble says</h3>
+        <div class="scroll"><table id="snowModels"></table></div>
+      </div>
       <div class="scroll"><table id="snowPlaces"></table></div>
     </div>
-    <details><summary>What each ensemble says about the two routes</summary><div class="scroll"><table id="snowModels"></table></div></details>
     <p class="note" id="snowNote"></p>
   </section>
   <section aria-labelledby="h-five">

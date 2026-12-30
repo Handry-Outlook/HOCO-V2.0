@@ -69,7 +69,7 @@ const key = (w) => scale(w).map(([a, col], i, q) => { const x = el('i'); x.style
 const boxOf = () => AREAS[zoom][1];
 function say() {
   const a = cross('one'), b = cross('two'), km = a && b ? Math.round((a - b) * 111 / 5) * 5 : 0;
-  return (km >= 20 ? `Two snowy routes are left, and the low's track differs by only about ${km} km between them. ` : 'Two snowy routes are left. ') + `The third outcome is still open too: in ${S.odds.none}% of the forecasts most of this area gets rain.`;
+  return (km >= 20 ? `Two snowy routes are left, and the low's track differs by about ${km} km between them. ` : 'Two snowy routes are left. ') + `The third outcome is still open too: in ${S.odds.none}% of the forecasts most of this area gets rain.`;
 }
 function draw() {
   for (const g of ['one', 'two']) { const cv = $('snow-' + g); if (cv) { const [c, w, h] = sheet(cv); map(c, view(w, h, boxOf(), false), g, what, kind); cv.ariaLabel = `${WORDS[what]}, ${KINDS[kind]}: ${ROUTES[g].name}`; } }
@@ -88,7 +88,7 @@ function build() {
   const th = (x, s) => { const e = el('th', { textContent: x }); e.scope = s; return e; }, td = (x, hot) => el('td', { textContent: x, className: hot ? 'hot' : '' });
   $('snowPlaces').replaceChildren(el('thead', {}, el('tr', {}, ...['Place', 'If strictly north', 'If along the M4', 'Chance 1+ cm falls', 'Chance 1+ cm settles'].map(x => th(x, 'col')))),
     el('tbody', {}, ...S.places.map(p => el('tr', {}, th(p.name, 'row'), ...['one', 'two'].map(g => td(p[g] ? cm(p[g].fall[0][1]) + ' cm' : '')), td(p.all.fall[1] + '%', p.all.fall[1] >= 40), td(p.all.lie[1] + '%', p.all.lie[1] >= 40)))));
-  $('snowModels').replaceChildren(el('thead', {}, el('tr', {}, ...['Ensemble', 'Run', 'Members', ...ids.map(i => ROUTES[i].name)].map(x => th(x, 'col')))),
+  $('snowModels').replaceChildren(el('thead', {}, el('tr', {}, ...['Ensemble', 'Run', 'Members', 'Strictly north', 'Along the M4', 'Neither'].map(x => th(x, 'col')))),
     el('tbody', {}, ...S.models.map(m => el('tr', {}, th(m.name, 'row'), td(`${m.run.slice(11, 13)}z ${day(new Date(m.run))}`), td(m.n), ...ids.map(i => td(m.share[i] + '%'))))));
   const uk = S.models.find(m => m.id === 'mogrepsuk');
   $('snowNote').textContent = `From 00:00 on 1 January to 06:00 on 2 January. ${uk ? `${uk.n} of the ${S.members} forecasts come from the Met Office's 2 km ensemble. The other ${S.members - uk.n} are coarser and` : `The ${S.members} forecasts are coarse and`} have been fitted to the height of the land in 1 km squares, so their detail is an estimate. “Most probable” is the middle value: half of the forecasts on that route have more, half less. Snow is counted at 1 cm for each millimetre of water. Each ensemble counts the same. Land heights: Terrain Tiles by Mapzen, with data from the Environment Agency, Copernicus EU-DEM and NASA SRTM. Updated ${clock(new Date(S.made))}, ${day(new Date(S.made))}.`;
@@ -119,7 +119,7 @@ $('saveSnow').onclick = async () => {
   const tx = M + cw + gap, cols = [tx + 390, tx + 540, W - M]; F(800, 26); text('Place by place', tx, top, INK); F(600, 19); ['If north, cm', 'If M4, cm', '1+ cm falls'].forEach((t, k) => text(t, cols[k], top + 30, SOFT, 'right'));
   S.places.forEach((p, k) => { const y = top + 64 + k * 31; if (k % 2 === 0) { c.fillStyle = '#f1f5f9'; c.fillRect(tx - 8, y - 22, cw + 8, 31); } F(600, 21); text(p.name, tx, y, INK); F(700, 21); ['one', 'two'].forEach((g, i) => text(p[g] ? cm(p[g].fall[0][1]) : '', cols[i], y, INK, 'right')); text(p.all.fall[1] + '%', cols[2], y, INK, 'right'); });
   const uk = S.models.find(m => m.id === 'mogrepsuk'); F(500, 19); text(`1 January to 06:00 on 2 January, 1 km squares. ${S.members} forecasts from ${S.models.length} ensembles${uk ? `, ${uk.n} of them at 2 km` : ''}; the rest fitted to the height of the land.`, M, 1920, SOFT);
-  text('Most probable: the middle value on each route. “Along the M4” means 1+ cm on half or more of the land within 15 km of it, Newport to London. 1 cm for each mm of water.', M, 1947, SOFT); const from = `Contains data from ${S.models.map(m => m.name).join(', ')}`; P.fit(500, 19, from, W - 2 * M); text(from, M, 1974, SOFT);
+  const how = 'Most probable: the middle value on each route. “Along the M4”: 1+ cm on half or more of the land within 15 km of it, Newport to London. 1 cm for each mm of water.'; P.fit(500, 19, how, W - 2 * M); text(how, M, 1947, SOFT); F(500, 19); const from = `Contains data from ${S.models.map(m => m.name).join(', ')}`; P.fit(500, 19, from, W - 2 * M); text(from, M, 1974, SOFT);
   keep(P.cv, '-snow');
 };
 
