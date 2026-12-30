@@ -23,6 +23,15 @@
 .ny .odds i{width:12px;height:12px;border-radius:3px}
 .ny .tip{position:absolute;pointer-events:none;background:#fff;color:var(--ink);border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.35;box-shadow:0 6px 20px rgba(9,18,34,.28);max-width:230px;z-index:3}
 .ny .tip b{display:block}
+.ny .zoom{position:absolute;left:10px;top:10px;z-index:2;display:flex;gap:4px}
+.ny .zoom button{min-width:36px;height:36px;padding:0;border:1px solid #b9c8da;border-radius:8px;background:#fffffff0;color:var(--ink);font:700 20px/1 Inter,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.ny .zoom button:hover:enabled{background:#e6edf4}
+.ny .zoom button:disabled{color:#a3b0c0;cursor:default}
+.ny .zoom button[hidden]{display:none}
+.ny .zoom button:last-child{padding:0 9px;font-size:13px}
+.ny .hint{position:absolute;inset:auto 0 14px;margin:auto;width:max-content;max-width:90%;padding:7px 12px;border-radius:8px;background:#16233ae6;color:#fff;font-size:13.5px;font-weight:600;pointer-events:none;z-index:3}
+.ny .zoomnote{margin:0 0 12px}
+@media (pointer:coarse){.ny .zoom button{min-width:42px;height:42px}}
 
 .ny main{max-width:1240px;margin:0 auto;padding:34px 20px 60px;display:grid;gap:52px}
 .ny main[hidden]{display:none}

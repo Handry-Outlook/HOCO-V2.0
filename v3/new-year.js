@@ -1,6 +1,7 @@
 // New Year Watch: draws what scripts/new-year/build.py makes. The newest files are on the branch new-year-data;
 // the copies in data/new-year/ are only used when that branch cannot be read.
 import { contours } from './vendor-d3-contour.js';
+import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const LIVE = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-year-data/', HERE = 'data/new-year/';
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,7 @@ function view(w, h, [lon0, lat0, lon1, lat1], whole = false) {
   const x = (lon) => w / 2 + (lon - cx) * k, y = (lat) => h / 2 - (my(lat) - cy) * k;
   return { w, h, k, x, y, lon: (px) => cx + (px - w / 2) / k, lat: (py) => (2 * Math.atan(Math.exp((cy - (py - h / 2) / k) * rad)) - Math.PI / 2) / rad };
 }
+const near = (v, Z) => Z ? through(v, Z) : v;
 function sheet(cv) {
   const r = cv.getBoundingClientRect(), s = Math.min(2.5, devicePixelRatio || 1), w = Math.round(r.width), h = Math.round(r.height);
   if (cv.width !== Math.round(w * s) || cv.height !== Math.round(h * s)) { cv.width = Math.round(w * s); cv.height = Math.round(h * s); }
@@ -164,8 +166,8 @@ function crossing(t) {
   return t.at(-2);
 }
 /** Every member's track, and beside it, on the same latitudes, how much of the odds crosses at each half degree. */
-function paint(c, w, h, s) {
-  const mw = Math.round(w * .7), v = view(mw, h, [2.8 - (my(61.6) - my(47.6)) * mw / h, 47.6, 2.8, 61.6]), segs = [], size = Object.fromEntries(D.models.map(m => [m.id, m.n])), k = D.models.filter(m => m.run).length;
+function paint(c, w, h, s, Z = null) {
+  const mw = Math.round(w * .7), v = near(view(mw, h, [2.8 - (my(61.6) - my(47.6)) * mw / h, 47.6, 2.8, 61.6]), Z), segs = [], size = Object.fromEntries(D.models.map(m => [m.id, m.n])), k = D.models.filter(m => m.run).length;
   c.save(); c.beginPath(); c.rect(0, 0, mw, h); c.clip();
   c.fillStyle = '#e6eef6'; c.fillRect(0, 0, mw, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
   c.lineJoin = c.lineCap = 'round';
@@ -184,11 +186,13 @@ function paint(c, w, h, s) {
   c.strokeStyle = '#d3dde8'; c.lineWidth = s; for (const e of [50.6, 53.2, 56]) { c.beginPath(); c.moveTo(mw, v.y(e)); c.lineTo(w, v.y(e)); c.stroke(); }
   for (const [b, o] of Object.entries(bins)) { let x = x0; for (const i of IDS) if (o[i]) { const l = long * o[i] / top; c.globalAlpha = picked && picked !== i ? .2 : 1; c.fillStyle = PATHS[i].col; c.fillRect(x, v.y(+b + .5) + s, l, v.y(+b) - v.y(+b + .5) - 2 * s); x += l; } }
   c.globalAlpha = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
-  for (const i of IDS) if (PATHS[i].mid) { c.font = `800 ${21 * s}px ${FONT}`; halo(c, D.chance[i] + '%', w - 10 * s, Math.min(h - 16 * s, v.y(PATHS[i].mid)), INK, '#fff', 4 * s); }
+  for (const i of IDS) if (PATHS[i].mid && (!Z || Z.s === 1 || (v.y(PATHS[i].mid) > 12 * s && v.y(PATHS[i].mid) < h - 12 * s))) { c.font = `800 ${21 * s}px ${FONT}`; halo(c, D.chance[i] + '%', w - 10 * s, Math.min(h - 16 * s, v.y(PATHS[i].mid)), INK, '#fff', 4 * s); }
   c.restore(); return segs;
 }
 let segs = [];
-function tracks() { const [c, w, h] = sheet($('tracks')); segs = paint(c, w, h, w < 480 ? .8 : 1); }
+function tracks() { const [c, w, h] = sheet($('tracks')); segs = paint(c, w, h, w < 480 ? .8 : 1, ZT); }
+const ZT = lens(() => tracks(), 5), ZB = lens(() => big(), 5), ZC = lens(() => chance(), 5);      // the tracks, the large map of one path, the chances
+zoomable($('tracks'), ZT, .7); zoomable($('big'), ZB); zoomable($('chance'), ZC);
 $('tracks').addEventListener('pointermove', (e) => {
   const r = $('tracks').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, d = 14;
   if (x < r.width * .7) for (const [t, q] of segs) if (!picked || t.s === picked) q.forEach((p, i) => { if (!i) return; const o = q[i - 1], l = (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 || 1, k = Math.max(0, Math.min(1, ((x - o[0]) * (p[0] - o[0]) + (y - o[1]) * (p[1] - o[1])) / l)), z = Math.hypot(x - o[0] - k * (p[0] - o[0]), y - o[1] - k * (p[1] - o[1])); if (z < d) { d = z; best = [t, k > .5 ? i : i - 1]; } });
@@ -211,7 +215,7 @@ const frameOf = (sc) => { const h = sc.cross ? sc.cross.hours[1] : 48; return fr
 const hourOf = (sc) => D.frames[frameOf(sc)];
 const UK = [-10.7, 49.8, 1.9, 59.3], WIDE = [-14, 48.3, 4.5, 60.2], count = (sc, f) => mode === 'mean' ? sc.mean[f]?.n || 0 : scenes ? sc.hour[MEANS[f].k] : 0;
 const current = () => D.scenarios.find(x => x.id === sel), title = (f) => mode === 'mean' ? MEANS[f].name : MEANS[f].hour;
-const plot = (c, w, h, sc, f, s, names) => mode === 'mean' ? average(c, view(w, h, UK, true), sc, f, s, names) : weather(c, view(w, h, WIDE, true), sc, frameOf(sc), f, s, names);
+const plot = (c, w, h, sc, f, s, names, Z = null) => mode === 'mean' ? average(c, near(view(w, h, UK, true), Z), sc, f, s, names) : weather(c, near(view(w, h, WIDE, true), Z), sc, frameOf(sc), f, s, names);
 /** The row of small maps that chooses the path, and the table that puts them side by side. */
 function thumbs() {
   $('thumbs').replaceChildren(...D.scenarios.map(sc => {
@@ -232,18 +236,19 @@ function detail() {
   $('key').replaceChildren(...M.cols.map(([v, col], i) => { const x = el('i'); x.style.background = col; return el('span', {}, x, i === M.cols.length - 1 ? `${v}+` : `${v}`); }));
   $('mapNote').textContent = mean ? 'From 00:00 on 1 January to 00:00 on 3 January.' : (what === 'gust' ? 'Gusts in the 3 hours before. ' : 'Snow since 00:00 on 1 January. ') + 'Black lines: average pressure, every 4 hPa. L: average place of the low, with its average central pressure in hPa. The members differ in where and when the low passes, so the averaged lines are weaker than in any one member.';
 }
-function show(m, f) { if (m !== mode) stop(); mode = m; what = f; for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === m); for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.f === f); $('clock').hidden = m === 'mean'; detail(); draw(); }
+function show(m, f) { if (m !== mode) { stop(); whole(ZB); } mode = m; what = f; for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === m); for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.f === f); $('clock').hidden = m === 'mean'; detail(); draw(); }
 for (const b of $('views').children) b.onclick = () => D && show(b.dataset.v, what);
 for (const b of $('kinds').children) b.onclick = () => D && show(mode, b.dataset.f);
 function draw() {
   $('near').setAttribute('aria-pressed', frame === null);
   $('timeOut').textContent = stamp(hourOf(current())); $('time').setAttribute('aria-valuetext', $('timeOut').textContent); $('time').value = frameOf(current());
   for (const cv of $('thumbs').querySelectorAll('canvas')) { const sc = D.scenarios.find(x => x.id === cv.parentNode.dataset.id), [c, w, h] = sheet(cv); if (count(sc, what)) plot(c, w, h, sc, what, .75, false); }
-  const [c, w, h] = sheet($('big')); if (count(current(), what)) plot(c, w, h, current(), what, w < 480 ? .85 : 1.25, true);
+  big();
 }
+function big() { const [c, w, h] = sheet($('big')); if (count(current(), what)) plot(c, w, h, current(), what, w < 480 ? .85 : 1.25, true, ZB); }
 $('big').addEventListener('pointermove', (e) => {
   const sc = D && current(), M = MEANS[what]; if (!sc || !count(sc, what)) return;
-  const r = $('big').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = view(r.width, r.height, mode === 'mean' ? UK : WIDE, true), z = value(mode === 'mean' ? grids[sel + what] : part(sc, M.k, frameOf(sc)), v.lon(x), v.lat(y));
+  const r = $('big').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = near(view(r.width, r.height, mode === 'mean' ? UK : WIDE, true), ZB), z = value(mode === 'mean' ? grids[sel + what] : part(sc, M.k, frameOf(sc)), v.lon(x), v.lat(y));
   if (z === null) return void ($('tip3').hidden = true); tip($('tip3'), x, y, r, el('b', { textContent: `${Math.round(z / M.by)} ${M.unit}` }), `average ${title(what).toLowerCase()}`);
 });
 $('big').addEventListener('pointerleave', () => { $('tip3').hidden = true; });
@@ -263,7 +268,7 @@ const bytes = (b) => Uint8Array.from(atob(b), x => x.charCodeAt(0));
 function chance() {
   const keys = Object.keys(LAYERS).filter(k => D.layers[k]); if (!keys.includes(layer)) layer = keys[0];
   $('layers').replaceChildren(...keys.map(k => { const b = el('button', { type: 'button', className: 'btn', textContent: LAYERS[k][0], onclick: () => { layer = k; chance(); } }); b.setAttribute('aria-pressed', k === layer); return b; }));
-  const [c, w, h] = sheet($('chance')), [lon0, lat0, st, nx, ny] = D.grid.uk; cvw = view(w, h, [-10.8, 49.7, 2.1, 60.95], true);
+  const [c, w, h] = sheet($('chance')), [lon0, lat0, st, nx, ny] = D.grid.uk; cvw = near(view(w, h, [-10.8, 49.7, 2.1, 60.95], true), ZC);
   c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); land(c, cvw); c.fillStyle = '#eef1f5'; c.fill('evenodd');
   const z = grids[layer] ??= bytes(D.layers[layer].grid);
   c.save(); land(c, cvw, coast.other); c.clip('evenodd');
