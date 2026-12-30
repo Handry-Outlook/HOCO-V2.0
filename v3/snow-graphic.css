@@ -9,10 +9,30 @@
 .sg .sg-note{font-weight:700}
 .sg .sg-when{font-size:14.5px;color:#4d5e75}
 .sg .sg-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
-.sg .sg-links a{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid #2c6092;color:#2c6092;font-weight:700;font-size:15px;text-decoration:none}
-.sg .sg-links a:hover{background:#eef3f8}
-.sg .sg-links a.sg-main{background:#2c6092;color:#fff}
-.sg .sg-links a.sg-main:hover{background:#244f79}
+.sg .sg-links :is(a,button){background:#fff;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid #2c6092;color:#2c6092;font-weight:700;font-size:15px;text-decoration:none}
+.sg .sg-links :is(a,button):hover{background:#eef3f8}
+.sg .sg-links .sg-open{background:#2c6092;color:#fff}
+.sg .sg-links .sg-open:hover{background:#244f79}
+.sg [hidden]{display:none!important}
+.sg :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+.sg-on .sg-in{grid-template-columns:minmax(0,1.75fr) minmax(0,1fr)}
+.sg .sg-hold{position:relative;border:1px solid #cdd8e4;border-radius:12px;overflow:hidden}
+.sg .sg-hold canvas{display:block;width:100%;aspect-ratio:20/19}
+.sg .sg-key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:14.5px;font-weight:600}
+.sg .sg-key li{display:flex;align-items:center;gap:7px}
+.sg .sg-key i{width:18px;height:18px;border-radius:4px}
+.sg p.sg-help{font-size:14px;color:#4d5e75;max-width:none}
+.sg p.sg-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sg p.sg-wait{font-size:14.5px}
+.sg .tip{position:absolute;pointer-events:none;background:#fff;color:#16233a;border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.35;box-shadow:0 6px 20px rgba(9,18,34,.28);max-width:230px;z-index:3}
+.sg .tip b{display:block}
+.sg .zoom{position:absolute;left:10px;top:10px;z-index:2;display:flex;gap:4px}
+.sg .zoom button{min-width:36px;height:36px;padding:0;border:1px solid #b9c8da;border-radius:8px;background:#fffffff0;color:#16233a;font:700 20px/1 Inter,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.sg .zoom button:hover:enabled{background:#e6edf4}
+.sg .zoom button:disabled{color:#a3b0c0;cursor:default}
+.sg .zoom button:last-child{padding:0 9px;font-size:13px}
+.sg .hint{position:absolute;inset:auto 0 14px;margin:auto;width:max-content;max-width:90%;padding:7px 12px;border-radius:8px;background:#16233ae6;color:#fff;font-size:13.5px;font-weight:600;pointer-events:none;z-index:3}
+@media (pointer:coarse){.sg .zoom button{min-width:42px;height:42px}}
 .ny main>.sg .sg-in{padding:0}
 .ny main>.sg{background:none}
-@media (max-width:760px){.sg .sg-in{grid-template-columns:minmax(0,1fr);padding:18px 12px 24px}}
+@media (max-width:760px){.sg .sg-in,.sg-on .sg-in{grid-template-columns:minmax(0,1fr);padding:18px 12px 24px}}

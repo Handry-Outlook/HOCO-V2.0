@@ -32,12 +32,12 @@ function pack(from) {
 }
 function drop() { shot = null; ask = false; }
 
-/** picture() draws the picture as it is now and gives [canvas, time]; words() the title, second line and note. */
-export function publishing(picture, words, empty) {
+/** recipe() gives what a browser needs to make the map again, as text, or null. picture() draws the picture as it is now and gives [canvas, time]; words() the title, second line and note. */
+export function publishing(picture, words, empty, recipe) {
   const from = new Date(), usual = new Date('2027-01-02T12:00Z'); $('pubUntil').value = local(usual - from > 36e5 ? usual : new Date(+from + 864e5));
   $('pubOpen').onclick = () => run('Making the picture…', async () => {
     if (empty()) throw Error('Draw something first.'); const got = await picture(); if (!got) throw Error('The map is still loading. Try again in a moment.');
-    shot = { made: got[1], words: words(), picture: pack(got[0]) }; $('pubPic').src = shot.picture;
+    const map = recipe(); shot = { made: got[1], words: words(), picture: pack(got[0]), map: map && map.length < 42e4 ? map : null }; $('pubMap').textContent = shot.map ? 'Visitors can also open it as a map to zoom and tap.' : 'This drawing can only go out as a picture, not as a map to zoom.'; $('pubPic').src = shot.picture;
     try { await load(); } catch (e) { drop(); throw e; } say('');
   });
   $('pubCancel').onclick = $('pubCancel2').onclick = () => { drop(); say(''); show(); };
@@ -49,7 +49,7 @@ export function publishing(picture, words, empty) {
     const until = new Date($('pubUntil').value); if (!(until > new Date())) throw Error('Choose a time in the future to take it down.');
     const now = new Date().toISOString();
     // no validFrom and no createdAt, and a draft: the lists of outlooks, here and in the old tool, leave it out
-    await fb.setDoc(fb.doc(fb.db, 'forecasts_v2', ID), { kind: 'snow', isActive: false, isDraft: true, live: true, ...shot.words, picture: shot.picture, madeAt: shot.made.toISOString(), showUntil: until.toISOString(), updatedAt: now, authorUid: user.uid });
+    await fb.setDoc(fb.doc(fb.db, 'forecasts_v2', ID), { kind: 'snow', isActive: false, isDraft: true, live: true, ...shot.words, picture: shot.picture, hasMap: !!shot.map, map: shot.map || '', madeAt: shot.made.toISOString(), showUntil: until.toISOString(), updatedAt: now, authorUid: user.uid });
     drop(); say('Published. It is on the home page and New Year Watch now.'); await out();
   });
   $('pubDown').onclick = () => { if (confirm('Take the snow graphic off HOCO?')) run('Taking it down…', async () => {
