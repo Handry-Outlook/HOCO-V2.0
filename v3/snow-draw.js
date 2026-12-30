@@ -1,5 +1,6 @@
 // Draw a snow graphic by hand. What is drawn is what a place at the usual height of its surroundings gets;
 // higher and lower places move up or down from there, by how marginal the air is at that distance from the low.
+import { publishing } from './snow-publish.js?v=1';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id), INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
@@ -197,8 +198,9 @@ addEventListener('resize', () => soon(() => draw(), 140));
 
 // ---------- the picture ----------
 const NAVY = '#283673', LOGO = [45, 181, 422, 145], logo = new Image(); logo.src = 'icons/icon-512.png';      // the logo's own background, and the part of the file with the mark on it
-$('save').onclick = async () => {
-  if (!G) return; await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const W = 1600, H = 2000, M = 52, top = 190, tall = 1520, o = document.createElement('canvas'); o.width = W; o.height = H; const c = o.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
+/** The finished picture as a canvas, and when it was made. */
+async function picture() {
+  if (!G) return null; await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const W = 1600, H = 2000, M = 52, top = 190, tall = 1520, o = document.createElement('canvas'); o.width = W; o.height = H; const c = o.getContext('2d'), F = (w, s) => { c.font = `${w} ${s}px ${FONT}`; };
   const text = (t, x, y, col, al = 'left') => { c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillStyle = col; c.fillText(t, x, y); }, fit = (w, s, t, room) => { F(w, s); F(w, s * Math.min(1, room / Math.max(1, c.measureText(t).width))); };
   c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); const v = through(view(W, tall, AREAS[D.where][1]), Z); c.save(); c.translate(0, top); c.beginPath(); c.rect(0, 0, W, tall); c.clip(); paint(c, v, 1.9, 1); marks(c, v, 1.9, false); c.restore();
   const lw = 350, lh = lw * LOGO[3] / LOGO[2], room = W - 2 * M - lw - 60; c.fillStyle = NAVY; c.fillRect(0, 0, W, top);
@@ -207,8 +209,14 @@ $('save').onclick = async () => {
   const y = top + tall, gap = 20, cw = (W - 2 * M - 2 * gap) / 3; KINDS.slice(1).forEach(([n, col], i) => { const x = M + i * (cw + gap); c.fillStyle = col; c.beginPath(); c.roundRect(x, y + 34, cw, 84, 14); c.fill(); const t = n; fit(800, 34, t, cw - 36); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = i === 2 ? '#fff' : INK; c.fillText(t, x + cw / 2, y + 78); });
   let q = y + 176; if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, q, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
   const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24); text(raw || !D.force ? 'Land height: Terrain Tiles on AWS' : 'Edges fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
+  return [o, now];
+}
+$('save').onclick = async () => {
+  const got = await picture(); if (!got) return; const [o, now] = got;
   o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `hoco-snow-${now.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2e4); }, 'image/png');
 };
+
+publishing(picture, () => ({ title: D.title, sub: D.sub, note: D.foot }), () => !D.ops.length);
 
 // ---------- AROME ----------
 const inUK = (o) => (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), dayOf = inUK({ day: 'numeric', month: 'short' }), timeOf = inUK({ hour: '2-digit', minute: '2-digit', hour12: false });

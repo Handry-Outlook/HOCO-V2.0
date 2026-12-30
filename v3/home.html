@@ -156,6 +156,7 @@ a.dark.r:hover{background:#1f2630}
 }
 </style>
 <script src="analytics.js?v=1" defer></script>
+<link rel="stylesheet" href="snow-graphic.css?v=1">
 </head>
 <body>
 <nav class="site" data-page="home" aria-label="Main"></nav>
@@ -174,6 +175,15 @@ a.dark.r:hover{background:#1f2630}
   }).catch(function () { });
 })();
 </script>
+
+<!-- the forecaster's snow graphic, while one is published from snow-draw.html -->
+<section class="sg" id="snowGraphic" aria-labelledby="h-graphic" hidden>
+  <div class="sg-in">
+    <a class="sg-full" target="_blank" rel="noopener"><img alt="" width="1600" height="2000"></a>
+    <div><h2 id="h-graphic"></h2><p class="sg-sub"></p><p class="sg-note"></p><p class="sg-when"></p><div class="sg-links"><a class="sg-main" href="new-year.html">See the odds</a><a class="sg-full" target="_blank" rel="noopener">Open full size</a></div></div>
+  </div>
+</section>
+<script src="snow-graphic.js?v=1"></script>
 
 <header class="hero">
   <div class="wrap">

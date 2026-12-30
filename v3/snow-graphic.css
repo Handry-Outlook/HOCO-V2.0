@@ -1,0 +1,18 @@
+/* The published snow graphic on the home page and New Year Watch. */
+.sg{background:#fff;color:#1a2a44}
+.sg[hidden]{display:none}
+.sg .sg-in{max-width:1240px;margin:0 auto;padding:28px 20px 32px;display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);gap:20px 40px;align-items:center}
+.sg img{display:block;width:100%;height:auto;aspect-ratio:4/5;border:1px solid #cdd8e4;border-radius:12px;background:#d3e0ec}
+.sg h2{margin:0;font-size:clamp(28px,3.6vw,42px);font-weight:900;letter-spacing:-.02em;line-height:1.08}
+.sg p{margin:10px 0 0;font-size:17px;line-height:1.5;max-width:52ch}
+.sg p:empty{display:none}
+.sg .sg-note{font-weight:700}
+.sg .sg-when{font-size:14.5px;color:#4d5e75}
+.sg .sg-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.sg .sg-links a{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid #2c6092;color:#2c6092;font-weight:700;font-size:15px;text-decoration:none}
+.sg .sg-links a:hover{background:#eef3f8}
+.sg .sg-links a.sg-main{background:#2c6092;color:#fff}
+.sg .sg-links a.sg-main:hover{background:#244f79}
+.ny main>.sg .sg-in{padding:0}
+.ny main>.sg{background:none}
+@media (max-width:760px){.sg .sg-in{grid-template-columns:minmax(0,1fr);padding:18px 12px 24px}}

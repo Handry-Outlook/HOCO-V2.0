@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
 <link rel="stylesheet" href="new-year.css?v=7">
-<link rel="stylesheet" href="snow-draw.css?v=2">
+<link rel="stylesheet" href="snow-draw.css?v=3">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="site-body ny draw">
@@ -66,10 +66,33 @@
         <label>Area <select id="where"></select></label>
         <button id="save" class="btn main" type="button">Save as a picture</button>
       </fieldset>
-      <p class="note">Your drawing stays in this browser and is still here when you come back. Nobody else can see it.</p>
+      <fieldset id="publish"><legend>Publish on HOCO</legend>
+        <p class="note" id="pubNow" role="status">Checking what is on HOCO now…</p>
+        <button id="pubOpen" class="btn main" type="button">Publish on HOCO</button>
+        <form id="pubLogin" hidden>
+          <p class="note">Sign in with your Forecast Desk account.</p>
+          <label>Email <input id="pubEmail" type="email" autocomplete="username" required></label>
+          <label>Password <input id="pubPass" type="password" autocomplete="current-password" required></label>
+          <button class="btn main" type="submit">Sign in</button>
+          <button class="btn" type="button" id="pubCancel">Cancel</button>
+        </form>
+        <div id="pubCheck" hidden>
+          <img id="pubPic" alt="The picture that will be published">
+          <p class="note">Everyone will see this picture on the home page and New Year Watch. It replaces the one that is there.</p>
+          <label>Take it down by itself at <input id="pubUntil" type="datetime-local" required></label>
+          <button id="pubGo" class="btn main" type="button">Publish now</button>
+          <button id="pubCancel2" class="btn" type="button">Cancel</button>
+        </div>
+        <p class="note" id="pubSay" role="status"></p>
+        <button id="pubDown" class="btn" type="button" hidden>Take it down</button>
+        <p class="note"><span id="pubWho"></span></p>
+        <button id="pubOut" class="btn" type="button" hidden>Sign out</button>
+      </fieldset>
+      <p class="note">Your drawing stays in this browser and is still here when you come back. Nobody else sees it unless you publish the picture.</p>
     </aside>
   </div>
 </main>
-<script type="module" src="snow-draw.js?v=2"></script>
+<script src="snow-graphic.js?v=1"></script>
+<script type="module" src="snow-draw.js?v=3"></script>
 </body>
 </html>

@@ -12,6 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
 <link rel="stylesheet" href="new-year.css?v=7">
+<link rel="stylesheet" href="snow-graphic.css?v=1">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
 <script src="analytics.js?v=1" defer></script>
@@ -39,6 +40,12 @@
 </header>
 
 <main id="main" hidden>
+<section class="sg" id="snowGraphic" aria-labelledby="h-graphic" hidden>
+  <div class="sg-in">
+    <a class="sg-full" target="_blank" rel="noopener"><img alt="" width="1600" height="2000"></a>
+    <div><h2 id="h-graphic"></h2><p class="sg-sub"></p><p class="sg-note"></p><p class="sg-when"></p><div class="sg-links"><a class="sg-full" target="_blank" rel="noopener">Open full size</a></div></div>
+  </div>
+</section>
   <section aria-labelledby="h-snow" id="snow" hidden>
     <h2 id="h-snow">How far south will the snow get?</h2>
     <p class="sub" id="snowSay"></p>
@@ -156,6 +163,7 @@
   </section>
 </main>
 <footer class="site"></footer>
+<script src="snow-graphic.js?v=1"></script>
 <script type="module" src="new-year.js?v=7"></script>
 <script type="module" src="new-year-snow.js?v=5"></script>
 </body>

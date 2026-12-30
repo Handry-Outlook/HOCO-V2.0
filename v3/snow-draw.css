@@ -21,8 +21,8 @@
 .draw label[hidden],.draw .tools button[hidden]{display:none}
 .draw .note.warn{padding:8px 10px;border-radius:8px;background:#fff3d1;color:#4a3500}
 .draw output{float:right;font-weight:700;font-variant-numeric:tabular-nums}
-.draw input[type=text],.draw select,.draw input[type=range]{display:block;width:100%;margin-top:5px}
-.draw input[type=text],.draw select{min-height:40px;padding:0 10px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:500 15px Inter,system-ui,sans-serif}
+.draw input:is([type=text],[type=email],[type=password],[type=datetime-local]),.draw select,.draw input[type=range]{display:block;width:100%;margin-top:5px}
+.draw input:is([type=text],[type=email],[type=password],[type=datetime-local]),.draw select{min-height:40px;padding:0 10px;border:1px solid #b9c8da;border-radius:8px;background:#fff;color:var(--ink);font:500 15px Inter,system-ui,sans-serif}
 .draw input[type=range]{height:26px;accent-color:#2c6092}
 .draw .tick{display:flex;gap:9px;align-items:center;min-height:32px}
 .draw .tick input{width:19px;height:19px;accent-color:#2c6092}
@@ -32,3 +32,4 @@
 .draw .main:hover{background:#244f79}
 .draw :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
 @media (max-width:900px){.draw main{padding:14px 12px 40px}.draw .desk{grid-template-columns:minmax(0,1fr)}.draw .tools{display:grid;grid-template-columns:repeat(3,1fr)}.draw .tools button{justify-content:center;padding:0 6px;font-size:13px}.draw input[type=text],.draw select{font-size:16px}}
+#publish form,#publish div{display:grid;gap:11px}#publish [hidden]{display:none}#publish p:empty,#publish p:has(>span:empty:only-child){display:none}#publish img{display:block;width:100%;border:1px solid var(--rule);border-radius:8px}#publish .bad{color:#a3211b;font-weight:600}
