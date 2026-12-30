@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=9">
+<link rel="stylesheet" href="new-year.css?v=10">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -56,7 +56,8 @@
         <figcaption><b>Where the low is, and where the models put it</b><span id="lowSay"></span></figcaption>
         <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
         <div class="clock" role="group" aria-label="Time on the low's map"><button type="button" class="btn icon" id="lowBack" aria-label="One hour earlier">‹</button><input id="lowTime" type="range" step="1" aria-label="Time"><button type="button" class="btn icon" id="lowOn" aria-label="One hour later">›</button><output id="lowOut" for="lowTime"></output><button type="button" class="btn" id="lowNow" aria-pressed="true">Now</button></div>
-        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div></div>
+        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div><button type="button" class="btn" id="isoOn" aria-pressed="true" hidden>Measured isobars</button><button type="button" class="btn" id="saveLow">Save as a picture</button></div>
+        <p class="note isosay" id="isoSay" hidden></p>
         <div class="legend" id="lowKey"></div>
       </figure>
       <figure class="lv">
@@ -80,7 +81,7 @@
       <p class="note" id="offGridSay"></p>
       <div class="scroll"><table id="offRuns" class="offruns"></table></div>
     </div>
-    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. Analyses can be some tens of km out themselves, so small differences between models mean little. Radar: DTN, as on <a href="https://handry-outlook.github.io/RadarLoop/radarloop/">RadarLoop</a>. Its split into rain, sleet and snow is an estimate too.</p>
+    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. Analyses can be some tens of km out themselves, so small differences between models mean little. The green isobars use no model at all: only pressure measured at airports, buoys and platforms, with the smoothest surface through it. Lines stop about 200 km from the nearest measurement. Radar: DTN, as on <a href="https://handry-outlook.github.io/RadarLoop/radarloop/">RadarLoop</a>. Its split into rain, sleet and snow is an estimate too.</p>
   </section>
   <section aria-labelledby="h-snow" id="snow" hidden>
     <h2 id="h-snow">How far south will the snow get?</h2>
@@ -201,8 +202,8 @@
 </main>
 <footer class="site"></footer>
 <script src="snow-graphic.js?v=5"></script>
-<script type="module" src="new-year.js?v=8"></script>
-<script type="module" src="new-year-snow.js?v=6"></script>
-<script type="module" src="new-year-live.js?v=1"></script>
+<script type="module" src="new-year.js?v=9"></script>
+<script type="module" src="new-year-snow.js?v=7"></script>
+<script type="module" src="new-year-live.js?v=2"></script>
 </body>
 </html>

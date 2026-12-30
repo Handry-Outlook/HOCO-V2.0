@@ -1,6 +1,6 @@
 // New Year Watch, the live part: where the low is, the radar, and how far off each model is.
 // live.json and tracks.json come from scripts/new-year/live.py; the radar pictures come straight from DTN, as on RadarLoop.
-import { $, el, view, sheet, land, abroad, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M } from './new-year.js?v=8';
+import { $, el, view, sheet, land, abroad, shapes, soft, finer, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M } from './new-year.js?v=9';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const NAMES = { ifs: ['ECMWF ENS', 'ECMWF'], aifs: ['ECMWF AIFS', 'AIFS'], mogreps: ['Met Office MOGREPS-G', 'MOGREPS'], gefs: ['NOAA GEFS', 'GEFS'], aigefs: ['NOAA AIGEFS', 'AIGEFS'], icon: ['German ICON-EPS', 'ICON'], geps: ['Canadian GEPS', 'GEPS'] };
@@ -67,6 +67,28 @@ const formed = () => real.length && pos(real, present()) !== null;
 const ZL = lens(() => low(), 8), shownHour = () => hour ?? (formed() ? present() : Math.max(present(), median(runs(chosen()).map(r => r.t[0][0]))));      // before it forms: when most models have it
 const inBox = () => area || (real.length && pos(real, present())?.[0] > -17 ? 'isles' : 'sea');
 let spots = [];
+
+// ---------- isobars from measurements ----------
+const GREEN = '#1c6b57'; let O = null, isoOn = true; const lines = new Map();      // O: isobars.json
+/** The hour of measurements that belongs to a time on the map: the same hour, or for now the newest one of the last 2 hours. */
+function sounding(H) { if (!O) return null; const x = O.hours.filter(q => q.h <= H + .6 && q.h > H - 2.1).at(-1); return x && (hour === null || Math.abs(x.h - H) < .6) ? x : null; }
+function isobars(q) {
+  const k = q.h + ':' + Object.keys(q.p).length + q.error; if (lines.has(k)) return lines.get(k);
+  const [lon0, lat0, st, nx, ny] = O.grid, z = soft(Uint8Array.from(atob(q.z), c => c.charCodeAt(0)), nx, ny, 1), G = [lon0, lat0, st / 3, (nx - 1) * 3 + 1, (ny - 1) * 3 + 1];
+  const levels = []; for (let p = Math.ceil(q.base / 2) * 2; p < q.base + 63; p += 2) if (p > q.base) levels.push((p - q.base) * 4);
+  const o = { edge: ([a, b]) => a <= lon0 + .01 || a >= lon0 + (nx - 1) * st - .01 || b >= lat0 - .01 || b <= lat0 - (ny - 1) * st + .01, sets: shapes(finer(z, nx, ny, 3), G, levels).map(g => ({ p: g.value / 4 + q.base, rings: g.rings })) };
+  lines.set(k, o); return o;
+}
+function drawIso(c, v, q, s, free, taken) {
+  const all = v.k > 17 * s, sets = isobars(q), put = [], at = Object.keys(q.p).map(i => O.places[i]).filter(Boolean); c.save(); c.beginPath();
+  for (const [, lo, la] of at) { const x = v.x(lo), y = v.y(la), rx = 1.8 / Math.cos(la * rad) * v.k, r = Math.abs(rx); c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); } c.clip();
+  for (const { p, rings } of sets.sets) {
+    const major = p % 4 === 0; if (!major && !all) continue; c.beginPath(); c.lineWidth = (major ? 1.7 : .9) * s; c.strokeStyle = GREEN + (major ? 'dd' : '99');
+    for (const r of rings) { let pen = false, since = 60 * s; r.forEach((a, i) => { if (i && !(sets.edge(a) && sets.edge(r[i - 1]))) { const x = v.x(a[0]), y = v.y(a[1]), x0 = v.x(r[i - 1][0]), y0 = v.y(r[i - 1][1]); if (!pen) c.moveTo(x0, y0); c.lineTo(x, y); pen = true; since += Math.hypot(x - x0, y - y0); if (major && since > 150 * s && x > 14 * s && y > 10 * s && x < v.w - 14 * s && y < v.h - 10 * s && at.some(([, lo, la]) => Math.hypot(v.x(lo) - x, v.y(la) - y) < 1.2 / Math.cos(la * rad) * v.k)) { put.push([x, y, p]); since = 0; } } else pen = false; }); }
+    c.stroke();
+  }
+  c.restore(); return put;
+}
 function drawLow(c, w, h, s, Z = null) {
   const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = chosen(), list = runs(T), here = real.length ? pos(real, H) : null, taken = [];
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
@@ -80,6 +102,7 @@ function drawLow(c, w, h, s, Z = null) {
     }
     if (must) halo(c, text, x + g, y, col, '#fff', 3.5 * s); return false;
   };
+  const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s) : [];
   for (const r of list) if (r.id !== on) line(r.t, GREY + '99', 1.3);
   const pick = list.find(r => r.id === on); if (pick) line(pick.t, PICK, 2.6);
   if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
@@ -93,8 +116,10 @@ function drawLow(c, w, h, s, Z = null) {
     label(hpa(here[2]), x + 3 * s, y, INK, true, 14.5, true);
   }
   for (const m of marks) label(NAMES[m.id][1], v.x(m.p[0]), v.y(m.p[1]), m.id === on ? PICK : '#3f5168', m.id === on, 12.5, m.id === on);
+  c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, GREEN, '#fff', 4 * s); } }
   // measured pressure, once there is room for it
-  if (Z && Z.s >= 2 && hour === null) for (const [name, lo, la, p] of L.measured) { const x = v.x(lo), y = v.y(la); if (x < 0 || y < 0 || x > w || y > h) continue; const b = [x - 14 * s, y - 8 * s, x + 14 * s, y + 8 * s]; if (!free(b)) continue; taken.push(b); c.font = `600 ${11 * s}px ${FONT}`; c.textAlign = 'center'; halo(c, String(Math.round(p)), x, y, '#1c6b57', '#fff', 3 * s); spots.push([x, y, null, null, name, p]); }
+  if (seen && v.k > 38 * s) for (const [i, p] of Object.entries(seen.p)) { const [name, lo, la] = O.places[i] || []; if (!name) continue; const x = v.x(lo), y = v.y(la); if (x < 0 || y < 0 || x > w || y > h) continue; const b = [x - 14 * s, y - 8 * s, x + 14 * s, y + 8 * s]; if (!free(b)) continue; taken.push(b); c.font = `600 ${11 * s}px ${FONT}`; c.textAlign = 'center'; halo(c, String(Math.round(p)), x, y, '#33475f', '#fff', 3 * s); spots.push([x, y, null, null, name, p]); }
   c.restore();
 }
 function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL); }
@@ -102,7 +127,7 @@ zoomable($('lowMap'), ZL);
 $('lowMap').addEventListener('pointermove', (e) => {
   const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
   const [, , m, here, name, p] = b[1], T = $('lowTip'), H = shownHour();
-  if (name) return tip(T, x, y, r, el('b', { textContent: name }), `${p} hPa measured`);
+  if (name) return tip(T, x, y, r, el('b', { textContent: name }), `${Math.round(p)} hPa measured`);
   if (here) return tip(T, x, y, r, el('b', { textContent: `Storm Eric, ${hpa(here[2])}` }), `${where(here)} at ${stamp(H)}`);
   const o = real.length ? off(m.t, H) : null; tip(T, x, y, r, el('b', { textContent: NAMES[m.id][0] }), `Run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
 });
@@ -120,7 +145,9 @@ function words() {
     put(late ? `Position at ${stamp(h)}` : 'Position now', where(p), `Estimate for ${stamp(h)}`);
     put('Pressure in the middle', hpa(p[2]), d == null ? '' : d ? `${Math.abs(d)} hPa ${d < 0 ? 'deeper' : 'weaker'} than 3 hours ago` : 'The same as 3 hours ago');
     put('Moving', sp > 5 ? `${way(m)[0].toUpperCase() + way(m).slice(1)} at ${Math.round(sp / 5) * 5} mph` : 'Hardly moving', '');
-    put('Lowest pressure measured nearby', near ? hpa(near[3]) : 'None yet', near ? `${near[0]}, ${clock(at(near[4] / 60))}` : 'No airport or buoy within 300 km lately');
+    const q = O?.hours.filter(q => q.h <= h + .1 && q.h > h - 2.1).at(-1), w = q?.low && pos(real, q.h);
+    if (w) put('Middle by measurements alone', hpa(q.low[2]), `${far(w, q.low) < 15 ? 'In the same place' : `${Math.round(far(w, q.low) / 5) * 5} km ${way(from(w, q.low))} of the tracked position`}, ${clock(at(q.h))}`);
+    else put('Lowest pressure measured nearby', near ? hpa(near[3]) : 'None yet', near ? `${near[0]}, ${clock(at(near[4] / 60))}` : 'No airport or buoy within 300 km lately');
   }
   $('liveFacts').replaceChildren(...facts);
 }
@@ -154,17 +181,20 @@ function grid(h, th) {
 }
 function keys() {
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
-  $('lowKey').replaceChildren(...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), it(GREY, `The models, runs from ${runName(chosen())}`), ...(on ? [it(PICK, NAMES[on][0])] : []));
+  $('lowKey').replaceChildren(...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), it(GREY, `The models, runs from ${runName(chosen())}`), ...(isoOn && O?.hours.length ? [it(GREEN, 'Isobars from measurements, hPa')] : []), ...(on ? [it(PICK, NAMES[on][0])] : []));
 }
 function clockLow() {
   const a = real.length ? real[0][0] : Math.min(...runs(chosen()).map(r => r.t[0][0])), z = Math.max(...runs(chosen()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
-  $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); $('lowNow').hidden = !formed(); $('lowNow').setAttribute('aria-pressed', hour === null); $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
+  $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
+  $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
+  $('isoSay').textContent = q ? `Green isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no green isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
   const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'from the analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
   $('lowMap').ariaLabel = `Map of the low and the models at ${$('lowSay').textContent}`; for (const b of $('lowArea').children) b.setAttribute('aria-pressed', b.dataset.a === inBox());
 }
 function all() { words(); clockLow(); low(); table(); keys(); }
 const go = (h) => { hour = h; clockLow(); low(); table(); };
-$('lowTime').oninput = (e) => go(+e.target.value); $('lowNow').onclick = () => go(null);
+$('lowTime').oninput = (e) => go(+e.target.value); $('lowNow').onclick = () => go(formed() ? null : Math.floor(present()));
+$('isoOn').onclick = () => { isoOn = !isoOn; clockLow(); low(); keys(); };
 $('lowBack').onclick = () => go(Math.max(+$('lowTime').min, Math.ceil(shownHour()) - 1)); $('lowOn').onclick = () => go(Math.min(+$('lowTime').max, Math.floor(shownHour()) + 1));
 for (const b of $('lowArea').children) b.onclick = () => { area = b.dataset.a; whole(ZL); clockLow(); low(); };
 for (const b of $('offKind').children) b.onclick = () => { kind = b.dataset.k; for (const x of $('offKind').children) x.setAttribute('aria-pressed', x === b); all(); };
@@ -248,6 +278,12 @@ $('saveRadar').onclick = async () => {
   F(800, 30); text(`Radar at ${stamp((t - start) / 36e5)}`, M, y + 8, INK); F(600, 23); for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, y + 36, 34, 24); x += 34; } text(n, x + 10, y + 56, INK); x += c.measureText(n).width + 50; }
   foot(P, W, H, 'Dark circle with L: middle of the low, where it is on the map. The split into rain, sleet and snow is an estimate.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
 };
+$('saveLow').onclick = async () => {
+  await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 190, q = isoOn ? sounding(H0) : null;
+  c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
+  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [GREY, `Models, runs from ${runName(chosen())}`, 1], [PICK, on && NAMES[on][0], on], [GREEN, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
+  foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
+};
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
   const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 480, 660, 900, 1120, 1410];
@@ -259,8 +295,9 @@ $('saveOff').onclick = async () => {
 // ---------- loading ----------
 let place = LIVE;
 async function load() {
-  await started; let l, t; const local = new URLSearchParams(location.search).has('local');
+  await started; place = LIVE; let l, t; const local = new URLSearchParams(location.search).has('local');
   try { if (local) throw 0; [l, t] = await Promise.all([open('live.json', 'json', LIVE), open('tracks.json', 'json', LIVE)]); if (l.form !== 1) throw 0; } catch { if (L) return; place = HERE;[l, t] = await Promise.all([open('live.json', 'json', HERE), open('tracks.json', 'json', HERE)]); }
+  O = await open('isobars.json', 'json', place).then(o => o.form === 1 && o.hours.length ? o : O).catch(() => O);
   L = l; R = t.runs; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); $('live').hidden = false; all(); radar();
 }
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) { low(); radar(); } }, 120); });

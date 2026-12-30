@@ -224,3 +224,4 @@
 .ny table.offruns th:first-child{text-align:left;padding-right:16px;white-space:nowrap;position:sticky;left:0;background:#f4f8fc;z-index:1}
 @media (max-width:900px){.ny .livemaps{grid-template-columns:minmax(0,1fr)}.ny .livefacts{grid-template-columns:repeat(2,minmax(0,1fr))}.ny .lv figcaption{min-height:0}}
 @media (max-width:480px){.ny .livefacts div{padding:10px 12px}.ny .livefacts dd{font-size:16.5px}.ny .lv .clock{gap:6px;padding:10px 10px 4px}.ny .lv .clock output{min-width:92px;font-size:13px}}
+.ny .isosay{margin:0;padding:0 16px 12px;max-width:none}

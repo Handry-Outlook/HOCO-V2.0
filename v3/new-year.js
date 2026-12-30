@@ -424,6 +424,6 @@ let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setT
 document.fonts?.ready.then(() => D && all());
 const started = load().catch(() => { $('lead').textContent = 'The forecasts could not be loaded. Try again in a few minutes.'; });
 const abroad = (c, v) => land(c, v, 0, coast.other);      // all but Britain and Ireland
-export { $, el, view, sheet, land, abroad, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js and new-year-live.js
+export { $, el, view, sheet, land, abroad, shapes, soft, fine as finer, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M, CHANCE };      // for new-year-snow.js and new-year-live.js
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - Date.parse(D.made) > 6e5) load().catch(() => { }); });

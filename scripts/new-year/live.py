@@ -6,10 +6,11 @@ The real position comes from analyses: a model's picture of the weather at that 
   - further out: NOAA's GFS and ECMWF, every 6 hours; when both have the hour, the point half way between them
 Between and after the analyses it is a forecast of a few hours. The low is found in the same way as in the ensembles (track.py), on the
 same grid, so that the pressures can be compared. Hours count from 00:00 UTC on 31 December."""
-import csv, glob, io, json, os, sys
+import base64, csv, glob, io, json, os, sys
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import h5py, numpy as np
+from scipy.interpolate import RBFInterpolator
 import eccodes
 from sources import LAT, LON, MODELS, UTC, Missing, bilinear, get, http
 import track
@@ -236,6 +237,101 @@ def measured():
     return sorted(last.values(), key=lambda m: m[3])
 
 
+# ---------- isobars from measurements alone ----------
+BOXES = ("43,-25,52,-2", "43,-2,52,13", "52,-25,66,-2", "52,-2,66,13")      # the server gives at most 400 reports at a time
+ILON, ILAT = np.arange(-20, 12.01, .5), np.arange(64, 43.99, -.5)
+flat = lambda lo, la: np.c_[np.asarray(lo) * np.cos(np.radians(54.5)) * 1.112, np.asarray(la) * 1.112]      # about 100 km
+
+
+def airports(t):
+    """The report of every airport closest to the hour t: {id: [name, lon, lat, hPa]}. They round pressure down to whole hPa, hence + 0.5."""
+    got = {}
+
+    def box(b):
+        return http().get(f"https://aviationweather.gov/api/data/metar?format=json&bbox={b}&hours=1&date={t + dt.timedelta(minutes=30):%Y%m%d_%H%M}", timeout=20).json()
+    with ThreadPoolExecutor(4) as ex:
+        asked = [(b, ex.submit(box, b)) for b in BOXES]
+    for b, r in asked:
+        try:
+            for m in r.result():
+                if None in (m.get("altim"), m.get("obsTime"), m.get("lat"), m.get("lon")) or not 900 < m["altim"] < 1070 or (m.get("elev") or 0) > 350:
+                    continue
+                d = abs(m["obsTime"] - t.timestamp())
+                if d <= 2100 and (m["icaoId"] not in got or d < got[m["icaoId"]][0]):
+                    got[m["icaoId"]] = d, [(m.get("name") or m["icaoId"]).split(",")[0].replace(" Intl", "").replace(" Arpt", ""), round(m["lon"], 2), round(m["lat"], 2), m["altim"] + .5]
+        except Exception as x:
+            print(f"airports {b}: {type(x).__name__}")
+    return {i: v[1] for i, v in got.items()}
+
+
+def buoys():
+    """The last report of every buoy, ship and platform: {hour: {id: [name, lon, lat, hPa]}}"""
+    got = {}
+    try:
+        for r in http().get("https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt", timeout=25).text.splitlines():
+            f = r.split()
+            if f[0].startswith("#") or f[15] == "MM":
+                continue
+            la, lo, h = float(f[1]), float(f[2]), (dt.datetime(*map(int, f[3:8]), tzinfo=UTC) - START).total_seconds() / 3600
+            if 43 < la < 66 and -25 < lo < 13 and abs(h - round(h)) < .6:
+                got.setdefault(round(h), {})[f[0]] = [f"Buoy {f[0]}", lo, la, float(f[15])]
+    except Exception as x:
+        print(f"buoys: {type(x).__name__}")
+    return got
+
+
+def surface(obs, near=None):
+    """The smoothest surface through the measurements (a thin plate spline), without those that do not fit the others.
+    -> the field on ILON x ILAT, the ids used, the usual error at a place left out, and the centre of the low if the measurements surround it"""
+    ids = list(obs)
+    a = np.array([obs[i][1:4] for i in ids], float)
+    X, p, k = flat(a[:, 0], a[:, 1]), a[:, 2], np.ones(len(ids), bool)
+    X = X + np.random.default_rng(1).normal(0, 1e-4, X.shape)      # two reports from one place
+    for _ in range(5):
+        H = RBFInterpolator(X[k], np.eye(k.sum()), smoothing=.2, kernel="thin_plate_spline")(X[k])
+        e = (p[k] - H @ p[k]) / (1 - np.diag(H))                   # how far off it is at each place without its own report
+        if np.abs(e).max() < 3:
+            break
+        w = np.where(k)[0]
+        k[w[np.abs(e) >= max(3, .7 * np.abs(e).max())]] = False
+    s = RBFInterpolator(X[k], p[k], smoothing=.2, kernel="thin_plate_spline")
+    lo, la = np.meshgrid(ILON, ILAT)
+    f, centre = s(flat(lo.ravel(), la.ravel())).reshape(lo.shape), None
+    if near is not None:
+        x, y = np.meshgrid(np.arange(near[0] - 4.5, near[0] + 4.51, .1), np.arange(near[1] - 2.7, near[1] + 2.71, .1))
+        z = s(flat(x.ravel(), y.ravel())).reshape(x.shape)
+        j, i = np.unravel_index(z.argmin(), z.shape)
+        d = X[k] - flat(x[j, i], y[j, i])
+        r = np.hypot(*d.T)
+        t = np.sort(np.arctan2(*d[r < 2.5].T))
+        flatland = z < z.min() + 1                                   # a broad, flat low has no certain centre
+        wide = np.hypot(*(flat(x[flatland], y[flatland]) - flat(x[j, i], y[j, i])).T).max()
+        if 0 < j < x.shape[0] - 1 and 0 < i < x.shape[1] - 1 and wide < 1.3 and len(t) > 3 and r.min() < 1.3 and np.diff(np.r_[t, t[0] + 2 * np.pi]).max() < np.radians(150):
+            centre = [round(float(x[j, i]), 2), round(float(y[j, i]), 2), round(float(z[j, i]), 1)]
+    return f, [i for i, q in zip(ids, k) if q], float(np.sqrt(np.mean(e ** 2))), centre
+
+
+def isobars(out, now, low):
+    """isobars.json: the measurements of every hour and the surface through them. An hour is done 2 hours later."""
+    old = read(out, "isobars.json")
+    names, hours = old.get("places", {}), {x["h"]: x for x in old.get("hours", [])}
+    last = int(np.floor((now - START).total_seconds() / 3600 + .1))
+    sea = buoys()
+    for h in [h for h in range(last, max(FIRST, last - 12) - 1, -1) if not hours.get(h, {}).get("done")][:6]:
+        t = START + dt.timedelta(hours=h)
+        was = {i: [*names[i], v] for i, v in hours.get(h, {}).get("p", {}).items() if i in names}
+        obs = {**was, **airports(t), **sea.get(h, {})}
+        if len(obs) < 40:
+            continue
+        f, used, err, centre = surface(obs, interp([x[:4] for x in low], h))
+        base = float(np.floor(max(930, f.min())))
+        z = np.clip(np.round((f - base) * 4), 0, 255).astype("u1")
+        hours[h] = {"h": h, "base": base, "z": base64.b64encode(z.tobytes()).decode(), "p": {i: round(obs[i][3], 1) for i in used}, "error": round(err, 1), "low": centre, "done": now - t > dt.timedelta(hours=2)}
+        names.update({i: obs[i][:3] for i in used})
+        print(f"isobars, hour {h}: {len(used)} of {len(obs)} measurements, error {err:.2f} hPa, centre {centre}", flush=True)
+    write(out, "isobars.json", {"form": 1, "grid": [float(ILON[0]), float(ILAT[0]), .5, len(ILON), len(ILAT)], "places": names, "hours": [hours[h] for h in sorted(hours)]})
+
+
 def main(out):
     now = NOW()
     old = read(out, "live.json")
@@ -262,6 +358,10 @@ def main(out):
     seen = [p[0] for p in low if p[1] is not None and p[5] == 0]
     write(out, "live.json", {"form": 1, "made": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "start": START.strftime("%Y-%m-%dT%H:%MZ"),
                              "analysed": max(seen, default=None), "low": low, "measured": measured()})
+    try:
+        isobars(out, now, [p for p in low if p[1] is not None])
+    except Exception as x:
+        print(f"::warning::isobars: {type(x).__name__} {x}")
     print(f"live: {len(todo)} hours read, {sum(p[1] is not None for p in low)} with the low, last analysis at hour {max(seen, default=None)}")
 
 
