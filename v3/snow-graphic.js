@@ -30,23 +30,34 @@
   function clock(d) { return d.toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false }); }
   window.snowGraphic = { current: current, clock: clock };
   var box = document.getElementById('snowGraphic'); if (!box) return;
-  var shown = null, open = false, go = box.querySelector('.sg-open'), pic = box.querySelector('.sg-pic'), map = box.querySelector('.sg-map'), say = box.querySelector('.sg-wait');
-  function close() { open = false; box.classList.remove('sg-on'); map.replaceChildren(); map.hidden = true; pic.hidden = false; go.textContent = 'Zoom and tap the map'; say.textContent = ''; }
-  go.addEventListener('click', function () {
-    if (open) { close(); return; } var g = shown; go.disabled = true; say.textContent = 'Loading the map…';
-    Promise.all([import('./snow-view.js?v=1'), recipe(g)]).then(function (r) { open = true; box.classList.add('sg-on'); pic.hidden = true; map.hidden = false; return r[0].open(map, r[1]); })
-      .then(function () { say.textContent = ''; go.textContent = 'Show the picture'; }).catch(function (e) { console.warn(e); close(); say.textContent = 'The map could not be loaded. Try again in a moment.'; }).then(function () { go.disabled = false; });
-  });
+  // The map comes first. The picture shows when the map cannot be loaded, when the graphic has none, or when somebody asks for it.
+  var shown = null, open = false, busy = false, go = box.querySelector('.sg-open'), pic = box.querySelector('.sg-pic'), map = box.querySelector('.sg-map'), say = box.querySelector('.sg-wait');
+  var able = 'DecompressionStream' in window && !(navigator.connection && navigator.connection.saveData);
+  function side(on) { open = on; box.classList.toggle('sg-on', on); map.hidden = !on; pic.hidden = on; go.textContent = on ? 'Show the picture' : 'Zoom and tap the map'; }
+  /** The picture, also behind Open full size. */
+  function image(g) {
+    return picture(g).then(function (url) {
+      if (shown !== g) return; box.querySelectorAll('a.sg-full').forEach(function (x) { x.href = url; x.hidden = false; });
+      var i = box.querySelector('img'); if (i.getAttribute('src') !== url) { i.alt = 'Snow map: ' + [g.title, g.sub, g.note].filter(Boolean).join('. '); i.src = url; }
+    });
+  }
+  function chart(g) {
+    busy = true; go.disabled = true; side(true); var wait = document.createElement('div'); wait.className = 'sg-hold sg-load'; wait.textContent = 'Loading the map…'; map.replaceChildren(wait);
+    return Promise.all([import('./snow-view.js?v=2'), recipe(g)]).then(function (r) { return r[0].open(map, r[1]); }).then(function () { say.textContent = ''; })
+      .catch(function (e) { console.warn(e); side(false); map.replaceChildren(); say.textContent = 'The map could not be loaded, so this is the picture.'; }).then(function () { busy = false; go.disabled = false; });
+  }
+  go.addEventListener('click', function () { if (busy) return; say.textContent = ''; if (!open) chart(shown); else { side(false); map.replaceChildren(); image(shown).catch(function () { say.textContent = 'The picture could not be loaded. Try again in a moment.'; }); } });
   function put() {
+    if (busy) return;
     current().then(function (g) {
-      if (!g) { box.hidden = true; return; }
-      return picture(g).then(function (url) {
-        box.querySelector('h2').textContent = g.title || 'Snow graphic';
+      if (!g) { shown = null; box.hidden = true; return; } if (shown && shown.id === g.id) return;
+      var first = g.map && able && (!shown || open || !shown.map);      // somebody who chose the picture keeps the picture
+      function words() {
+        shown = g; say.textContent = ''; go.hidden = !g.map; box.querySelector('h2').textContent = g.title || 'Snow graphic';
         box.querySelector('.sg-sub').textContent = g.sub; box.querySelector('.sg-note').textContent = g.note; box.querySelector('.sg-when').textContent = 'Drawn by our forecaster. Published ' + clock(g.made) + '.';
-        box.querySelectorAll('a.sg-full').forEach(function (x) { x.href = url; });
-        var i = box.querySelector('img'); if (i.getAttribute('src') !== url) { i.alt = 'Snow map: ' + [g.title, g.sub, g.note].filter(Boolean).join('. '); i.src = url; }
-        if (shown && shown.id !== g.id && open) close(); shown = g; go.hidden = !g.map; box.hidden = false;
-      });
+      }
+      if (first) { words(); box.querySelectorAll('a.sg-full').forEach(function (x) { x.hidden = true; }); box.hidden = false; return chart(g).then(function () { return image(g); }); }
+      return picture(g).then(function () { words(); side(false); map.replaceChildren(); box.hidden = false; return image(g); });
     }).catch(function () { /* the next look tries again */ });
   }
   put(); setInterval(function () { if (!document.hidden) put(); }, 3e5);

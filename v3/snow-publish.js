@@ -37,7 +37,7 @@ export function publishing(picture, words, empty, recipe) {
   const from = new Date(), usual = new Date('2027-01-02T12:00Z'); $('pubUntil').value = local(usual - from > 36e5 ? usual : new Date(+from + 864e5));
   $('pubOpen').onclick = () => run('Making the picture…', async () => {
     if (empty()) throw Error('Draw something first.'); const got = await picture(); if (!got) throw Error('The map is still loading. Try again in a moment.');
-    const map = recipe(); shot = { made: got[1], words: words(), picture: pack(got[0]), map: map && map.length < 42e4 ? map : null }; $('pubMap').textContent = shot.map ? 'Visitors can also open it as a map to zoom and tap.' : 'This drawing can only go out as a picture, not as a map to zoom.'; $('pubPic').src = shot.picture;
+    const map = recipe(); shot = { made: got[1], words: words(), picture: pack(got[0]), map: map && map.length < 42e4 ? map : null }; $('pubMap').textContent = shot.map ? 'Visitors see it as a map to zoom and tap, with this picture one press away.' : 'This drawing can only go out as a picture, not as a map to zoom.'; $('pubPic').src = shot.picture;
     try { await load(); } catch (e) { drop(); throw e; } say('');
   });
   $('pubCancel').onclick = $('pubCancel2').onclick = () => { drop(); say(''); show(); };

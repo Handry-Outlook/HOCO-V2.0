@@ -6,6 +6,7 @@ import { lens, through, zoomable } from './new-year-zoom.js?v=2';
 const bytes = (t) => Uint8Array.from(atob(t), x => x.charCodeAt(0));
 let ready = null;
 /** Puts the map in box. text: the recipe, from the published record. */
+// Loaded at once when the published graphic has a map.
 export async function open(box, text) {
   const m = JSON.parse(text); if (m.v !== 1 || !Array.isArray(m.ops)) throw Error('unknown map');
   await (ready ??= land0().catch(e => { ready = null; throw e; }));

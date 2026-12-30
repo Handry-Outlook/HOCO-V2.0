@@ -1,6 +1,6 @@
 // Draw a snow graphic by hand. The map itself is in snow-engine.js.
 import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, KINDS, AREAS, kind, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0 } from './snow-engine.js?v=1';
-import { publishing } from './snow-publish.js?v=3';
+import { publishing } from './snow-publish.js?v=4';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id);
