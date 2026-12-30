@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=11">
+<link rel="stylesheet" href="new-year.css?v=12">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -73,7 +73,7 @@
     <p class="note" id="offSay"></p>
     <div class="tools past" id="offTools">
       <div class="step" role="group" aria-label="Run time"><button type="button" class="btn icon" id="offOlder" aria-label="Earlier runs">‹</button><select id="offWhen" aria-label="Runs compared"></select><button type="button" class="btn icon" id="offNewer" aria-label="Later runs">›</button></div>
-      <div class="seg" id="offKind" role="group" aria-label="What is compared"><button type="button" data-k="avg" aria-pressed="true">Average of the members</button><button type="button" data-k="main" aria-pressed="false">Main run only</button></div>
+      <div class="seg" id="offKind" role="group" aria-label="What is compared"><button type="button" data-k="det" aria-pressed="true">Deterministic runs</button><button type="button" data-k="avg" aria-pressed="false">Ensemble averages</button></div>
       <button type="button" class="btn" id="saveOff">Save as a picture</button>
     </div>
     <div class="scroll"><table id="offTable" class="off"></table></div>
@@ -205,6 +205,6 @@
 <script src="snow-graphic.js?v=5"></script>
 <script type="module" src="new-year.js?v=9"></script>
 <script type="module" src="new-year-snow.js?v=7"></script>
-<script type="module" src="new-year-live.js?v=4"></script>
+<script type="module" src="new-year-live.js?v=5"></script>
 </body>
 </html>

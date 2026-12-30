@@ -1,5 +1,5 @@
 """Where the New Year low really is, hour by hour, for the live part of v3/new-year.html, and where every run said it would be.
-  python live.py OUT        writes OUT/live.json and OUT/tracks.json; build.py calls it, and it does nothing if it ran a few minutes ago
+  python live.py OUT        writes OUT/live.json, OUT/isobars.json and OUT/tracks.json; build.py calls it, and it does nothing if it ran a few minutes ago
 
 The real position comes from analyses: a model's picture of the weather at that hour, made from measurements.
   - over the British Isles: the Met Office's 2 km model, a new analysis every hour, about 3 hours late
@@ -13,7 +13,7 @@ import h5py, numpy as np
 from scipy.interpolate import RBFInterpolator
 import eccodes
 from sources import LAT, LON, MODELS, UTC, Missing, bilinear, get, http
-import track
+import single, track
 
 START = dt.datetime(2026, 12, 31, tzinfo=UTC)
 FIRST, LAST = -6, 66                 # hours followed
@@ -338,8 +338,17 @@ def main(out):
     if old.get("made") and (now - dt.datetime.fromisoformat(old["made"].replace("Z", "+00:00"))).total_seconds() < EVERY * 60:
         return
     t = runs(out)
-    if t != read(out, "tracks.json").get("runs"):
-        write(out, "tracks.json", {"form": 1, "start": START.strftime("%Y-%m-%dT%H:%MZ"), "runs": t})
+    had = read(out, "tracks.json")
+    det = {}                             # the single forecast of every centre
+    for d in (read(HERE, "seed", "tracks.json"), had):
+        for i, r in d.get("det", {}).items():
+            det.setdefault(i, {}).update(r)
+
+    def keep():
+        new = {"form": 1, "start": START.strftime("%Y-%m-%dT%H:%MZ"), "runs": t, "det": det}
+        if new != read(out, "tracks.json"):
+            write(out, "tracks.json", new)
+    keep()
     where = guess(t)
     known = {p[0]: p for p in old.get("low", []) if p[-1]}
     end = min(LAST, int(np.ceil((now - START).total_seconds() / 3600)) + 1)
@@ -362,6 +371,11 @@ def main(out):
         isobars(out, now, [p for p in low if p[1] is not None])
     except Exception as x:
         print(f"::warning::isobars: {type(x).__name__} {x}")
+    try:
+        det = single.update(det, now)
+        keep()
+    except Exception as x:
+        print(f"::warning::single runs: {type(x).__name__} {x}")
     print(f"live: {len(todo)} hours read, {sum(p[1] is not None for p in low)} with the low, last analysis at hour {max(seen, default=None)}")
 
 

@@ -5,11 +5,15 @@ import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const NAMES = { ifs: ['ECMWF ENS', 'ECMWF'], aifs: ['ECMWF AIFS', 'AIFS'], mogreps: ['Met Office MOGREPS-G', 'MOGREPS'], gefs: ['NOAA GEFS', 'GEFS'], aigefs: ['NOAA AIGEFS', 'AIGEFS'], icon: ['German ICON-EPS', 'ICON'], geps: ['Canadian GEPS', 'GEPS'] };
 const IDS = Object.keys(NAMES);
+// the deterministic run of the same centre: name, name on the map
+const SINGLE = { ifs: ['ECMWF IFS', 'ECMWF'], aifs: ['ECMWF AIFS Single', 'AIFS'], mogreps: ['Met Office Global', 'Met Office'], gefs: ['NOAA GFS', 'GFS'], aigefs: ['NOAA AIGFS', 'AIGFS'], icon: ['German ICON', 'ICON'], geps: ['Canadian GDPS', 'GDPS'] };
+const BOTH = { ifs: 'ECMWF: IFS, ENS', aifs: 'ECMWF AI: AIFS', mogreps: 'Met Office: Global, MOGREPS-G', gefs: 'NOAA: GFS, GEFS', aigefs: 'NOAA AI: AIGFS, AIGEFS', icon: 'Germany: ICON, ICON-EPS', geps: 'Canada: GDPS, GEPS' };
+const called = (r) => (r.k === 'det' ? SINGLE : NAMES)[r.id];
 // One fixed colour a model, wherever it appears. Every pair is far apart for normal and for colour-blind eyes; the lines have a white edge because gold and lilac are light.
 const COL = { ifs: '#0011ff', aifs: '#0088aa', mogreps: '#ee0077', gefs: '#cc8800', aigefs: '#883300', icon: '#8800aa', geps: '#bb77ff' };
 const BOX = { sea: [-58, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] }, RAD = [-10.9, 49.6, 2.3, 59.4];
 const PLACES = [['Galway', -9.05, 53.27], ['Kerry', -10.2, 52], ['Cork', -8.47, 51.9], ['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.6], ['Land\'s End', -5.71, 50.07], ['Plymouth', -4.14, 50.37], ['Pembroke', -4.91, 51.67], ['Cardiff', -3.18, 51.48], ['Bristol', -2.59, 51.45], ['Southampton', -1.4, 50.9], ['London', -.12, 51.5], ['Dover', 1.31, 51.13], ['Norwich', 1.3, 52.63], ['Birmingham', -1.9, 52.48], ['Aberystwyth', -4.08, 52.42], ['Liverpool', -2.98, 53.4], ['Leeds', -1.55, 53.8], ['Hull', -.33, 53.75], ['Newcastle', -1.61, 54.98], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Aberdeen', -2.1, 57.15], ['Inverness', -4.22, 57.48], ['Stornoway', -6.39, 58.2], ['Lerwick', -1.14, 60.15], ['Brest', -4.49, 48.39], ['Cherbourg', -1.62, 49.64], ['Calais', 1.86, 50.95], ['Amsterdam', 4.9, 52.37]];
-let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'avg', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
+let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'det', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
 
 // ---------- places and tracks ----------
 const rad = Math.PI / 180, median = (a) => a.sort((x, y) => x - y)[a.length >> 1];
@@ -40,10 +44,14 @@ function motion(h) { const a = pos(real, Math.max(real[0][0], h - 3)), z = Math.
 // ---------- the models ----------
 const times = () => [...new Set(IDS.flatMap(i => Object.keys(R[i] || {})))].sort();
 /** The run each model had at a run time: the newest one, no more than 12 hours older. */
-function runs(T) {
-  const o = []; for (const i of IDS) { const r = Object.keys(R[i] || {}).filter(r => r <= T && Date.parse(T) - Date.parse(r) <= 432e5).sort().at(-1), t = r && R[i][r][kind]; if (t?.length > 1) o.push({ id: i, run: r, t }); }
+/** What the table compares: the deterministic runs, or the averages of the ensembles (and those too as long as there are no others). */
+const sort = () => kind === 'det' && IDS.some(i => Object.values(R[i] || {}).some(r => r.det?.length > 1)) ? 'det' : 'avg';
+function runs(T, k = sort()) {
+  const o = []; for (const i of IDS) { const r = Object.keys(R[i] || {}).filter(r => r <= T && Date.parse(T) - Date.parse(r) <= 432e5 && R[i][r][k]?.length > 1).sort().at(-1); if (r) o.push({ id: i, run: r, k, t: R[i][r][k] }); }
   return o;
 }
+/** Every line of the map: the averages first, the deterministic runs on top. */
+const lots = (T) => [...runs(T, 'avg'), ...runs(T, 'det')];
 /** The run time shown at first: a day before the last analysis, so that the models had something to forecast; the newest until then. */
 function usual() { const T = times(), c = checked(); if (c == null) return T.at(-1); const old = T.filter(t => runHour(t) <= c - 24 && runs(t).length > 3); return old.at(-1) || T.find(t => runs(t).length > 3) || T[0]; }
 const chosen = () => asOf && times().includes(asOf) ? asOf : usual();
@@ -92,7 +100,7 @@ function drawIso(c, v, q, s, free, taken) {
   c.restore(); return put;
 }
 function drawLow(c, w, h, s, Z = null) {
-  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = chosen(), list = runs(T), here = real.length ? pos(real, H) : null, taken = [];
+  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = chosen(), list = lots(T), here = real.length ? pos(real, H) : null, taken = [];
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
@@ -106,21 +114,25 @@ function drawLow(c, w, h, s, Z = null) {
     if (must) write(x + g, y); return false;
   };
   const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s) : [];
-  const pick = list.find(r => r.id === on), faint = pick ? '59' : '';
-  for (const r of list) line(r.t, '#ffffffcc', 4); for (const r of list) if (r !== pick) line(r.t, COL[r.id] + faint, 2); if (pick) { line(pick.t, '#fff', 6.5); line(pick.t, COL[on], 3.8); }
+  const pick = list.some(r => r.id === on), DOTS = [.1, 5];      // solid: the deterministic run; dotted: the average of the ensemble
+  for (const r of list) line(r.t, '#ffffffb0', 4);
+  for (const r of list) if (!pick || r.id !== on) line(r.t, COL[r.id] + (pick ? '4d' : ''), r.k === 'avg' ? 2.6 : 2, r.k === 'avg' ? DOTS : []);
+  if (pick) for (const r of list) if (r.id === on) { line(r.t, '#fff', 6.5); line(r.t, COL[on], r.k === 'avg' ? 4 : 3.6, r.k === 'avg' ? [.1, 7.5] : []); }
   // the lines answer the pointer too, not only the dots
   for (const r of list) for (let h = r.t[0][0]; h <= r.t.at(-1)[0]; h += .25) { const q = pos(r.t, h); if (q) spots.push([v.x(q[0]), v.y(q[1]), { ...r, p: q, h }]); }
   if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
   // the low itself first, so that its number is never hidden
-  const marks = list.map(r => ({ ...r, p: pos(r.t, H) })).filter(r => r.p).sort((a, b) => (b.id === on) - (a.id === on)), dot = (p, r) => [v.x(p[0]) - r * s, v.y(p[1]) - r * s, v.x(p[0]) + r * s, v.y(p[1]) + r * s];
+  const K = sort(), all = list.map(r => ({ ...r, p: pos(r.t, H) })).filter(r => r.p), minor = all.filter(r => r.k !== K && all.some(q => q.id === r.id && q.k === K));
+  const marks = all.filter(r => !minor.includes(r)).sort((a, b) => (b.id === on) - (a.id === on)), dot = (p, r) => [v.x(p[0]) - r * s, v.y(p[1]) - r * s, v.x(p[0]) + r * s, v.y(p[1]) + r * s];
   if (here) taken.push(dot(here, 12)); for (const m of marks) taken.push(dot(m.p, 4));
   if (here && pick) { const q = marks.find(m => m.id === on); if (q) { c.beginPath(); c.moveTo(v.x(here[0]), v.y(here[1])); c.lineTo(v.x(q.p[0]), v.y(q.p[1])); c.lineWidth = 2 * s; c.strokeStyle = COL[on]; c.setLineDash([5 * s, 4 * s]); c.stroke(); c.setLineDash([]); } }
+  for (const m of minor) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), 3 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.8 * s; c.strokeStyle = COL[m.id] + (pick && m.id !== on ? '66' : ''); c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
   for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 6.5 : 4.8) * s, 0, 7); c.fillStyle = COL[m.id]; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
   if (here) {
     const x = v.x(here[0]), y = v.y(here[1]); c.beginPath(); c.arc(x, y, 11 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${13 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + .5 * s); spots.push([x, y, null, here]);
     label(hpa(here[2]), x + 3 * s, y, INK, true, 14.5, true);
   }
-  for (const m of marks) label(NAMES[m.id][1], v.x(m.p[0]), v.y(m.p[1]), INK, m.id === on, 12.5, m.id === on, COL[m.id]);
+  for (const m of marks) label(called(m)[1], v.x(m.p[0]), v.y(m.p[1]), INK, m.id === on, 12.5, m.id === on, COL[m.id]);
   c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, LINES, '#fff', 4 * s); } }
   // measured pressure, once there is room for it
@@ -134,7 +146,7 @@ $('lowMap').addEventListener('pointermove', (e) => {
   const [, , m, here, name, p] = b[1], T = $('lowTip'), H = m?.h ?? shownHour();
   if (name) return tip(T, x, y, r, el('b', { textContent: name }), `${Math.round(p)} hPa measured`);
   if (here) return tip(T, x, y, r, el('b', { textContent: `Storm Eric, ${hpa(here[2])}` }), `${where(here)} at ${stamp(H)}`);
-  const o = real.length && H <= Math.ceil(present()) ? off(m.t, H) : null; tip(T, x, y, r, el('b', {}, swatch(m.id), NAMES[m.id][0]), `${stamp(H)}, run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
+  const o = real.length && H <= Math.ceil(present()) ? off(m.t, H) : null; tip(T, x, y, r, el('b', {}, swatch(m.id), called(m)[0] + (m.k === 'avg' ? ', average' : '')), `${stamp(H)}, run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
 });
 $('lowMap').addEventListener('pointerleave', () => { $('lowTip').hidden = true; });
 
@@ -165,10 +177,10 @@ function table() {
   $('offTable').hidden = $('saveOff').hidden = $('offKind').hidden = h == null || !list.length;
   if (h == null) { $('offGrid').hidden = true; $('offSay').textContent = 'There is nothing to compare yet. The models are checked against the real low as soon as the first analysis has it. You can already choose which runs the map shows.'; return; }
   const best = list.filter(r => r.now).sort((a, b) => a.now.km - b.now.km)[0];
-  $('offSay').textContent = `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}. ${best ? `The closest model was ${NAMES[best.id][0]}, ${Math.round(best.now.km)} km off.` : 'These runs have no position for that hour.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over every third hour that all of these runs have (${list.hours} so far).` : ''}${hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
+  $('offSay').textContent = `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}. ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : 'These runs have no position for that hour.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over every third hour that all of these runs have (${list.hours} so far).` : ''}${hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
   $('offTable').replaceChildren(el('thead', {}, el('tr', {}, ...['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Timing', 'Side of the path', 'Pressure', 'Average so far'].map(t => th(t, 'col')))), el('tbody', {}, ...list.map(r => {
-    const o = r.now, b = el('button', { type: 'button', textContent: NAMES[r.id][0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
-    tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === NAMES[r.id][0])?.focus({ preventScroll: true }); };
+    const o = r.now, b = el('button', { type: 'button', textContent: called(r)[0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
+    tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === called(r)[0])?.focus({ preventScroll: true }); };
     const t = (x) => el('td', { textContent: x }); if (o) bar.style.width = 74 * o.km / top + 'px'; const hrs = o?.hours == null ? 0 : Math.round(Math.abs(o.hours) * 2) / 2, side = o?.side == null ? 0 : Math.round(Math.abs(o.side) / 5) * 5;
     tr.append(head, t(runName(r.run)), ...(o ? [el('td', {}, el('div', { className: 'km' }, bar, `${Math.round(o.km)} km`)), t(o.km < 15 ? 'On the spot' : `Too far ${o.way}`), t(o.hours == null ? '–' : hrs ? `${hrs} h ${o.hours > 0 ? 'too fast' : 'too slow'}` : 'On time'), t(o.side == null ? '–' : side >= 15 ? `${side} km too far ${o.sideWay}` : 'On the path'), t(signed(Math.abs(o.p), `hPa too ${o.p > 0 ? 'weak' : 'deep'}`, 'About right'))] : [t('–'), t('–'), t('–'), t('–'), t('–')]), t(r.mean == null ? '–' : `${Math.round(r.mean)} km`));
     return tr;
@@ -179,21 +191,23 @@ const SHADE = [[0, '#e4eef8', INK], [50, '#bcd3eb', INK], [100, '#8cb2da', INK],
 const shade = (km) => SHADE.findLast(s => km >= s[0]);
 /** Every run of every model against the same hour. */
 function grid(h, th) {
-  const T = times().filter(t => runHour(t) < h), has = IDS.filter(i => T.some(t => R[i]?.[t]?.[kind]?.length > 1)); $('offGrid').hidden = !has.length;
+  const T = times().filter(t => runHour(t) < h), has = IDS.filter(i => T.some(t => R[i]?.[t]?.[sort()]?.length > 1)); $('offGrid').hidden = !has.length;
   $('offGridSay').textContent = `Km off at ${stamp(h)}, by run. From left to right, the runs get newer and closer to that hour. A dash means the model has no run at that time here, or no low at that hour.`;
   $('offRuns').replaceChildren(el('thead', {}, el('tr', {}, th('Model', 'col'), ...T.map((t, k) => { const x = th('', 'col'); x.append(t.slice(11, 13) + 'z', el('br'), k && T[k - 1].slice(0, 10) === t.slice(0, 10) ? '\u00a0' : day(new Date(t))); return x; }))),
-    el('tbody', {}, ...has.map(i => el('tr', {}, el('th', { scope: 'row' }, swatch(i), NAMES[i][0]), ...T.map(t => { const q = R[i][t]?.[kind], o = q && off(q, h), d = el('td', { textContent: o ? Math.round(o.km) : '–' }); if (o) { const [, a, b] = shade(o.km); d.style.background = a; d.style.color = b; } return d; })))));
+    el('tbody', {}, ...has.map(i => el('tr', {}, el('th', { scope: 'row' }, swatch(i), called({ id: i, k: sort() })[0]), ...T.map(t => { const q = R[i][t]?.[sort()], o = q && off(q, h), d = el('td', { textContent: o ? Math.round(o.km) : '–' }); if (o) { const [, a, b] = shade(o.km); d.style.background = a; d.style.color = b; } return d; })))));
   $('offRuns').parentNode.scrollLeft = 1e5;
 }
 const swatch = (id) => { const i = el('i', { className: 'mc' }); i.style.background = COL[id]; return i; };
+const shownIds = () => IDS.filter(i => lots(chosen()).some(r => r.id === i));
 function choose(id) { on = on === id ? '' : id; low(); table(); keys(); }
 function keys() {
-  $('lowModels').replaceChildren(el('span', { textContent: `Models, runs from ${runName(chosen())}:` }), ...runs(chosen()).map(r => { const b = el('button', { type: 'button', title: `Pick out ${NAMES[r.id][0]}` }, swatch(r.id), NAMES[r.id][0]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === NAMES[r.id][0])?.focus({ preventScroll: true }); }; return b; }));
+  $('lowModels').replaceChildren(el('span', { textContent: `Models, runs from ${runName(chosen())}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
-  $('lowKey').replaceChildren(...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
+  const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
+  $('lowKey').replaceChildren(...(lots(chosen()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
 }
 function clockLow() {
-  const a = real.length ? real[0][0] : Math.min(...runs(chosen()).map(r => r.t[0][0])), z = Math.max(...runs(chosen()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
+  const a = real.length ? real[0][0] : Math.min(...lots(chosen()).map(r => r.t[0][0])), z = Math.max(...lots(chosen()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
   $('isoSay').textContent = q ? `Grey isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
@@ -291,15 +305,15 @@ $('saveLow').onclick = async () => {
   await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 290, q = isoOn ? sounding(H0) : null;
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
   F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
-  text(`Models, runs from ${runName(chosen())}:`, real.length || q ? x : M, y + 45, SOFT); runs(chosen()).forEach((r, i) => { const X = M + i % 4 * 380, Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[r.id]; c.fillRect(X, Y - 12, 34, 9); F(r.id === on ? 800 : 600, 24); text(NAMES[r.id][0], X + 46, Y, INK); });
+  text(`Runs from ${runName(chosen())}. Solid: deterministic; dotted: ensemble average`, real.length || q ? x : M, y + 45, SOFT); shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
   foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
   const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
-  for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(NAMES[r.id][0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
-  foot(P, W, H, `Dark line and L: the low from the analyses, at ${stamp(h)}. Coloured lines: ${kind === 'avg' ? 'the average of the members of each ensemble' : 'the main run of each ensemble'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
+  for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(called(r)[0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
+  foot(P, W, H, `Dark line and L: the low from the analyses, at ${stamp(h)}. Solid lines: deterministic runs; dotted: ensemble averages. The table is about the ${sort() === 'avg' ? 'averages' : 'deterministic runs'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
 };
 
 // ---------- loading ----------
@@ -308,7 +322,7 @@ async function load() {
   await started; place = LIVE; let l, t; const local = new URLSearchParams(location.search).has('local');
   try { if (local) throw 0; [l, t] = await Promise.all([open('live.json', 'json', LIVE), open('tracks.json', 'json', LIVE)]); if (l.form !== 1) throw 0; } catch { if (L) return; place = HERE;[l, t] = await Promise.all([open('live.json', 'json', HERE), open('tracks.json', 'json', HERE)]); }
   O = await open('isobars.json', 'json', place).then(o => o.form === 1 && o.hours.length ? o : O).catch(() => O);
-  L = l; R = t.runs; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); $('live').hidden = false; all(); radar();
+  L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); $('live').hidden = false; all(); radar();
 }
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) { low(); radar(); } }, 120); });
 document.fonts?.ready.then(() => { if (L) { low(); radar(); } });
