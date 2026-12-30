@@ -111,12 +111,11 @@
 .ny .route figcaption span{display:block;margin-top:2px;font-size:13.5px;line-height:1.4;color:var(--soft)}
 .ny .route canvas{width:100%;aspect-ratio:3/2;display:block}
 .ny .route .key{padding:12px 16px 14px}
-.ny .key.wide{margin:12px 0 0}.ny .key.wide span:first-child{width:52px}
-.ny .routes~* .key span,.ny .key.wide span{white-space:nowrap}
+.ny .route .key span{white-space:nowrap}.ny .route .key span:first-child{width:52px}
 .ny .both>div{min-width:0}
-.ny .both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px;margin-top:24px;align-items:start}
-.ny #snowPlaces td,.ny #snowPlaces tbody th{height:35px}
-@media (max-width:760px){.ny .routes,.ny .both{grid-template-columns:minmax(0,1fr)}.ny .split{grid-template-columns:minmax(0,1fr)!important;gap:14px}.ny .split b{font-size:38px}.ny #snow .seg{display:flex;width:100%}.ny #snow .seg button{flex:1 1 auto;padding:0 6px;font-size:13px}.ny #snow .step{flex:1}.ny #snow .step select{width:100%}}
+.ny .both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;align-items:start}
+.ny #snowPlaces td,.ny #snowPlaces tbody th{height:35px}.ny #snowPlaces td{white-space:nowrap}
+@media (max-width:760px){.ny .routes,.ny .both{grid-template-columns:minmax(0,1fr)}.ny .split{grid-template-columns:minmax(0,1fr)!important;gap:14px}.ny .split b{font-size:38px}.ny #snowModels tr>:nth-child(3){display:none}.ny #snowModels :is(th,td),.ny #snowPlaces :is(th,td){padding-left:4px;padding-right:4px;font-size:13px}.ny #snowModels tr>:first-child,.ny #snowPlaces tr>:first-child{padding-left:0}.ny #snow .seg{display:flex;width:100%}.ny #snow .seg button{flex:1 1 auto;padding:0 6px;font-size:13px}.ny #snow .step{flex:1}.ny #snow .step select{width:100%}}
 .ny .models{margin-top:16px;display:grid;gap:0}
 .ny .model{display:grid;grid-template-columns:230px minmax(0,1fr) 210px;gap:20px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
 .ny .model.total{border-bottom:2px solid #b9c8da}

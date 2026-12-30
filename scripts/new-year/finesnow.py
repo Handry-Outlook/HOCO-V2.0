@@ -287,14 +287,16 @@ PLACES = [("Swansea", -3.94, 51.62), ("Cardiff", -3.18, 51.48), ("Newport", -3.0
           ("Stow-on-the-Wold", -1.72, 51.93), ("Oxford", -1.26, 51.75), ("Birmingham", -1.9, 52.48), ("Luton", -0.42, 51.88), ("Cambridge", 0.12, 52.2), ("Norwich", 1.29, 52.63), ("Ipswich", 1.15, 52.06),
           ("Salisbury", -1.8, 51.07), ("Guildford", -0.57, 51.24), ("Maidstone", 0.52, 51.27), ("Canterbury", 1.08, 51.28)]      # along the M4, then north of it, then south
 SPOT = [near(lon, lat, 2.2) for _, lon, lat in PLACES]
-IDS = ("one", "two", "none")
-FORM = 3          # of snow.json and the kept members; v3/new-year-snow.js reads only this one
+IDS = ("one", "mid", "two", "none")
+SNOWY = IDS[:3]
+FORM = 4          # of snow.json and the kept members; v3/new-year-snow.js reads only this one
 
 
 def routes(fall):
-    """two: 1 cm of snow or more falls on at least half of the land within 15 km of the M4. one: not that, but on a quarter or more of the 65 km north of the M4. none: neither."""
-    two = (fall[:, BAND] >= 1).mean(1) >= .5
-    return np.where(two, 1, np.where((fall[:, NORTH] >= 1).mean(1) >= .25, 0, 2))
+    """By the part of the land within 15 km of the M4 on which 1 cm of snow or more falls. two: 60 percent or more. mid: 20 to 60 percent.
+    one: less, but it falls on a quarter or more of the 65 km north of the M4. none: neither."""
+    band, north = (fall[:, BAND] >= 1).mean(1), (fall[:, NORTH] >= 1).mean(1)
+    return np.where(band >= .6, 2, np.where(band >= .2, 1, np.where(north >= .25, 0, 3)))
 
 
 def median(x, w):
@@ -312,7 +314,7 @@ def whole(v):
 
 def tracks(out, sets, route):
     """The mean path of the low on each route, from the members whose tracks build.py has from the same run."""
-    got = {0: {}, 1: {}}; cross = {0: [], 1: []}
+    got = {k: {} for k in range(len(SNOWY))}; cross = {k: [] for k in got}
     for s, r in zip(sets, route):
         try:
             d = json.load(open(os.path.join(out, "models", f"{s['id']}.json")))
@@ -322,7 +324,7 @@ def tracks(out, sets, route):
             continue
         by = {m["m"]: m for m in d["members"]}
         for m, k in zip(s["m"].tolist(), r):
-            if k < 2 and m in by and by[m]["t"]:
+            if k in got and m in by and by[m]["t"]:
                 for h, lon, lat, p in by[m]["t"]:
                     got[k].setdefault(h, []).append((lon, lat, p))
                 if by[m]["c"]:
@@ -337,7 +339,7 @@ def publish(out, sets, now):
     w = np.concatenate([np.full(k, 1 / k / len(sets)) for k in n]); route = routes(fall); cut = np.cumsum(n)[:-1]
     line, cross = tracks(out, sets, np.split(route, cut))
     blob, layers = b"", []
-    for g, on in (("one", route == 0), ("two", route == 1), ("all", route < 3)):
+    for g, on in (*((g, route == k) for k, g in enumerate(SNOWY)), ("all", route >= 0)):
         if on.sum() < 5:
             continue
         for kind, x in (("fall", fall[on]), ("lie", lie[on])):
@@ -352,18 +354,18 @@ def publish(out, sets, now):
     for (name, lon, lat), at in zip(PLACES, SPOT):
         f, l = fall[:, at].mean(1), lie[:, at].mean(1); p = lambda x, on, c: round(100 * float(np.average(x[on] >= c, weights=w[on])))
         places.append({"name": name, "at": [lon, lat], "up": int(HEIGHT[at].mean()),      # each group and kind: low, middle and high amount in cm, chance of 1 and of 5 cm
-                       **{g: {n: [q(x, on), p(x, on, 1), p(x, on, 5)] for n, x in (("fall", f), ("lie", l))} for g, on in (("one", route == 0), ("two", route == 1), ("all", route < 3)) if on.sum() >= 5}})
+                       **{g: {n: [q(x, on), p(x, on, 1), p(x, on, 5)] for n, x in (("fall", f), ("lie", l))} for g, on in (*((g, route == k) for k, g in enumerate(SNOWY)), ("all", route >= 0)) if on.sum() >= 5}})
     name = f"snow-{now:%Y%m%d%H%M%S}.bin.gz"
     for f in glob.glob(os.path.join(out, "snow-*.bin.gz")):
         os.remove(f)
     with open(os.path.join(out, name), "wb") as f:
         f.write(gzip.compress(blob, 9, mtime=0))
-    share = lambda r, u: [float(u[r == k].sum() / u.sum()) for k in range(3)]
+    share = lambda r, u: [float(u[r == k].sum() / u.sum()) for k in range(len(IDS))]
     page = {"form": FORM, "made": f"{now:%Y-%m-%dT%H:%MZ}", "start": f"{START:%Y-%m-%dT%H:%MZ}", "end": f"{END:%Y-%m-%dT%H:%MZ}", "file": name, "layers": layers, "grid": [float(LON[0]), float(LAT[0]), .015, .01, len(LON), len(LAT)],
             "odds": dict(zip(IDS, whole(share(route, w)))), "count": {g: int((route == k).sum()) for k, g in enumerate(IDS)}, "members": len(route), "m4": M4.tolist(), "places": places,
-            "when": {g: when(route == k) for k, g in enumerate(IDS[:2]) if (route == k).sum() >= 5}, "track": {g: line[k] for k, g in enumerate(IDS[:2])}, "cross": {g: cross[k] for k, g in enumerate(IDS[:2])},
+            "when": {g: when(route == k) for k, g in enumerate(SNOWY) if (route == k).sum() >= 5}, "track": {g: line[k] for k, g in enumerate(SNOWY)}, "cross": {g: cross[k] for k, g in enumerate(SNOWY)},
             "models": [{"id": s["id"], "name": s["name"], "run": s["run"], "n": len(s["m"]), "share": dict(zip(IDS, whole(share(r, np.ones(len(r))))))} for s, r in zip(sets, np.split(route, cut))]}
-    old = os.path.join(out, "snow.json"); past = json.load(open(old)).get("past", []) if os.path.exists(old) else []
+    old = os.path.join(out, "snow.json"); past = json.load(open(old)) if os.path.exists(old) else {}; past = past["past"] if past.get("form") == FORM else []
     if not past or past[-1]["odds"] != page["odds"]:
         past.append({"made": page["made"], "odds": page["odds"]})
     page["past"] = past[-60:]
