@@ -3,3 +3,4 @@ scipy
 requests
 h5py
 eccodes
+pillow

@@ -233,6 +233,9 @@
 .ny table.off tbody tr[data-on]{background:#e6edf5}
 .ny .lv .legend i.dot{height:5px;width:24px;border-radius:0}
 .ny .lv .legend i.spot{height:9px;width:9px;border-radius:50%;border:2px solid var(--ink,#121e33);box-sizing:border-box;vertical-align:0}
+.ny #offTools .seg{flex:none;flex-wrap:nowrap}.ny #offTools .seg button{white-space:nowrap}
+@media (max-width:760px){.ny #offTools .seg button{padding:0 13px;font-size:13.5px}}
+.ny .lv .legend i.chartmark{height:9px;width:9px;margin-left:2px;border:2px solid var(--ink,#121e33);border-radius:0;box-sizing:border-box;background:#ffe27a;transform:rotate(45deg);vertical-align:0}
 .ny .lv .legend b.low{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:7px;border-radius:50%;background:#121e33;color:#fff;font-size:10px;font-weight:900;line-height:1}
 .ny .fold{margin:0;font-size:inherit}.ny .fold>summary{cursor:pointer;list-style:none;position:relative;padding:16px 52px 16px 18px;background:#fff;border:1px solid var(--rule);border-radius:12px}
 .ny .fold>summary::-webkit-details-marker{display:none}.ny .fold>summary h2{margin:0;color:var(--ink)}.ny .fold>summary span{display:block;font-weight:400;margin-top:4px;font-size:15px;line-height:1.45;color:var(--soft)}

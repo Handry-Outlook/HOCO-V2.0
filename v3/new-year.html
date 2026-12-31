@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=14">
+<link rel="stylesheet" href="new-year.css?v=15">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -75,6 +75,7 @@
     <div class="tools past" id="offTools">
       <div class="step" role="group" aria-label="Run time"><button type="button" class="btn icon" id="offOlder" aria-label="Earlier runs">‹</button><select id="offWhen" aria-label="Runs compared"></select><button type="button" class="btn icon" id="offNewer" aria-label="Later runs">›</button></div>
       <div class="seg" id="offKind" role="group" aria-label="What is compared"><button type="button" data-k="det" aria-pressed="true">Deterministic runs</button><button type="button" data-k="avg" aria-pressed="false">Ensemble averages</button></div>
+      <div class="seg" id="offRef" role="group" aria-label="What they are compared with" hidden><button type="button" data-r="ours" aria-pressed="true">Our tracker</button><button type="button" data-r="chart" aria-pressed="false">Forecasters’ chart</button></div>
       <button type="button" class="btn" id="saveOff">Save as a picture</button>
     </div>
     <div class="scroll"><table id="offTable" class="off"></table></div>
@@ -83,7 +84,7 @@
       <p class="note" id="offGridSay"></p>
       <div class="scroll"><table id="offRuns" class="offruns"></table></div>
     </div>
-    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. Analyses can be some tens of km out themselves, so small differences between models mean little. The isobars use no model at all: only pressure measured at airports, buoys and platforms, with the smoothest surface through it. Lines stop about 200 km from the nearest measurement.</p>
+    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. As a second opinion, the yellow marks show where forecasters at <a href="https://opendata.dwd.de/weather/charts/analysis/">Deutscher Wetterdienst</a> mark the low on their surface chart, every 6 hours. The page reads the marks off the picture, to about 30 km. Analyses can be some tens of km out themselves, so small differences between models mean little. The isobars use no model at all: only pressure measured at airports, buoys and platforms, with the smoothest surface through it. Lines stop about 200 km from the nearest measurement.</p>
   </section>
   <section aria-labelledby="h-best" id="best" hidden>
     <h2 id="h-best">Most probable snow forecast</h2>
@@ -228,6 +229,6 @@
 <script src="snow-graphic.js?v=9"></script>
 <script type="module" src="new-year.js?v=10"></script>
 <script type="module" src="new-year-snow.js?v=8"></script>
-<script type="module" src="new-year-live.js?v=10"></script>
+<script type="module" src="new-year-live.js?v=11"></script>
 </body>
 </html>

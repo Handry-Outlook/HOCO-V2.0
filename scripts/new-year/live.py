@@ -4,6 +4,7 @@
 The real position comes from analyses: a model's picture of the weather at that hour, made from measurements.
   - over the British Isles: the Met Office's 2 km model, a new analysis every hour, about 3 hours late
   - further out: NOAA's GFS and ECMWF, every 6 hours; when both have the hour, the point half way between them
+As a check, the position on the chart that forecasters draw at Deutscher Wetterdienst goes with it (chart.py).
 Between and after the analyses it is a forecast of a few hours. The low is found in the same way as in the ensembles (track.py), on the
 same grid, so that the pressures can be compared. Hours count from 00:00 UTC on 31 December."""
 import base64, csv, glob, io, json, os, sys
@@ -13,7 +14,7 @@ import h5py, numpy as np
 from scipy.interpolate import RBFInterpolator
 import eccodes
 from sources import LAT, LON, MODELS, UTC, Missing, bilinear, get, http
-import single, track
+import chart, single, track
 
 START = dt.datetime(2026, 12, 31, tzinfo=UTC)
 FIRST, LAST = -6, 66                 # hours followed
@@ -365,8 +366,13 @@ def main(out):
                 known[p[0]] = p
     low = [known[h] for h in sorted(known)]
     seen = [p[0] for p in low if p[1] is not None and p[5] == 0]
+    drawn = old.get("chart", [])
+    try:
+        drawn = chart.update(drawn, START, lambda h: known[h][1:3] if h in known and known[h][1] is not None else where(h))
+    except Exception as x:
+        print(f"::warning::chart: {type(x).__name__} {x}")
     write(out, "live.json", {"form": 1, "made": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "start": START.strftime("%Y-%m-%dT%H:%MZ"),
-                             "analysed": max(seen, default=None), "low": low, "measured": measured()})
+                             "analysed": max(seen, default=None), "low": low, "chart": drawn, "measured": measured()})
     try:
         isobars(out, now, [p for p in low if p[1] is not None])
     except Exception as x:
