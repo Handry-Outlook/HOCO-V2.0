@@ -38,7 +38,7 @@
         <button type="button" data-t="0">Rub out</button>
         <button type="button" data-t="torn" hidden>Tornado line</button>
         <button type="button" data-t="path">Path of the low</button>
-        <button type="button" data-t="shift" hidden>Shift AROME</button>
+        <button type="button" data-t="shift" hidden>Shift the snow</button>
         <button type="button" data-t="move">Move map</button>
       </div>
       <div class="hold"><canvas id="map" role="img" aria-label="The map you draw on"></canvas></div>
@@ -47,9 +47,9 @@
     <aside class="panel">
       <div class="row"><button id="undo" class="btn" type="button">Undo</button><button id="redo" class="btn" type="button">Redo</button><button id="clear" class="btn" type="button">Clear map</button></div>
       <button id="noTorn" class="btn" type="button" hidden>Remove the tornado lines</button>
-      <fieldset id="fromRun"><legend>Start from AROME</legend>
-        <label>Run <select id="run"><option value="">Loading the runs…</option></select></label>
-        <p id="runNote" class="note">Loads the snow of one run of Météo-France's 1.3 km model, and its path of the low, for you to change.</p>
+      <fieldset id="fromRun"><legend>Start from a forecast</legend>
+        <label>Forecast <select id="run"><option value="">Loading the forecasts…</option></select></label>
+        <p id="runNote" class="note">Loads the most probable snow forecast of New Year Watch, or one run of Météo-France's 1.3 km model, with its path of the low, for you to change.</p>
       </fieldset>
       <fieldset><legend>How to draw</legend>
         <div class="seg" id="how"><button class="btn" type="button" data-h="area">Outline an area</button><button class="btn" type="button" data-h="brush">Brush</button></div>
@@ -102,7 +102,7 @@
     </aside>
   </div>
 </main>
-<script src="snow-graphic.js?v=5"></script>
-<script type="module" src="snow-draw.js?v=9"></script>
+<script src="snow-graphic.js?v=6"></script>
+<script type="module" src="snow-draw.js?v=10"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // The published maps (snow, gusts, thunderstorms) to zoom, move and tap. They are made again in the visitor's browser from what the forecaster drew
 // (the recipe of snow-draw.js) and the heights of the land, so they are sharp at every zoom. Loaded by snow-graphic.js when the published graphic has a map.
-import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw } from './snow-engine.js?v=2';
+import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, source } from './snow-engine.js?v=3';
 import { lens, through, zoomable } from './new-year-zoom.js?v=2';
 
 const bytes = (t) => Uint8Array.from(atob(t), x => x.charCodeAt(0));
@@ -15,8 +15,8 @@ export async function open(box, text) {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const show = used().length ? used() : ['snow'], many = show.length > 1, help = el('p', 'sg-help'), say = el('p', 'sg-say'), tabs = el('div', 'sg-tabs'), row = el('div', 'sg-maps'); say.setAttribute('role', 'status'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Which map');
   help.textContent = matchMedia('(pointer:coarse)').matches ? 'Pinch or press + to zoom in, then drag to move. Tap a place to see what it may get.' + (many ? ' The maps move together.' : '') : 'Press + or double-click to zoom in, then drag to move. Point at a place to see what it may get.' + (many ? ' The maps move together.' : '');
-  const uk = (t, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...o }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), day = (t) => uk(t, { day: 'numeric', month: 'long' }), r0 = m.ops[0] && m.ops[0].run ? m.ops[0] : null, from0 = document.createElement('p');
-  from0.className = 'sg-help'; from0.textContent = (r0 ? `${many ? 'The snow started' : 'Started'} from Météo-France's AROME of ${r0.run.slice(11, 13)}z on ${day(r0.run)}, with its snow up to ${uk(r0.until, { hour: '2-digit', minute: '2-digit', hour12: false })} on ${day(r0.until)}, and changed by hand. ` : '') + (m.raw || !(show.includes('snow') && m.force || show.includes('gust') && m.lift) ? 'Land height: Terrain Tiles on AWS.' : (many ? 'Edges of snow and gusts' : 'Edges') + ' fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS.');
+  const r0 = m.ops[0] && m.ops[0].run ? m.ops[0] : null, from0 = document.createElement('p');
+  from0.className = 'sg-help'; from0.textContent = (r0 ? `${many ? 'The snow started' : 'Started'} from ${source(r0)}, and changed by hand. ${r0.data ? `Contains data from ${r0.data}. ` : ''}` : '') + (m.raw || !(show.includes('snow') && m.force || show.includes('gust') && m.lift) ? 'Land height: Terrain Tiles on AWS.' : (many ? 'Edges of snow and gusts' : 'Edges') + ' fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS.');
   const maps = show.map((k) => {
     const M = MAPS[k], part = el('div', 'sg-one'), hold = el('div', 'sg-hold'), cv = el('canvas'), tip = el('div', 'tip'), key = el('ul', 'sg-key'); tip.hidden = true; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${M.name} map. The key is below it.`);
     M.kinds.slice(1).forEach(([name, colour], i) => { const li = el('li'), b = el('i'); b.style.background = colour; li.append(b, many || k === 'storm' ? M.short[i] : name.replace('Risk of ', '').replace(/^./, x => x.toUpperCase())); key.append(li); });

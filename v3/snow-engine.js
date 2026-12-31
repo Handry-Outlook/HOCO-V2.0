@@ -78,8 +78,8 @@ export function trail(c, p, closed) {
   else { c.moveTo(...p[0]); for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(...p[i], ...(i === p.length - 2 ? p[i + 1] : mid(p[i], p[i + 1]))); }
 }
 /** Km from the path, above 0 to the north of it. */
-export function away(lon, lat) {
-  const kx = 111.2 * Math.cos(lat * Math.PI / 180), P = D.path; let best = 1e9;
+export function away(lon, lat, P = D.path) {
+  const kx = 111.2 * Math.cos(lat * Math.PI / 180); let best = 1e9;
   for (let i = 1; i < P.length; i++) {
     const ax = (P[i - 1][0] - lon) * kx, ay = (P[i - 1][1] - lat) * 111.2, ux = (P[i][0] - P[i - 1][0]) * kx, uy = (P[i][1] - P[i - 1][1]) * 111.2, k = Math.max(0, Math.min(1, -(ax * ux + ay * uy) / (ux * ux + uy * uy || 1)));
     best = Math.min(best, Math.hypot(ax + k * ux, ay + k * uy));
@@ -187,6 +187,24 @@ export function marks(c, v, s, page, which = 'snow') {
 export async function unpack(gz, top, wide, tall, by) {
   const b = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), c = plate(G.nx / 2, G.ny / 2), im = c.createImageData(wide, tall);
   c.fillStyle = '#000'; c.fillRect(0, 0, G.nx / 2, G.ny / 2); for (let i = 0; i < b.length; i++) { im.data[i * 4] = b[i] * 60 / by; im.data[i * 4 + 3] = 255; } c.putImageData(im, 0, top); return c.canvas;
+}
+/** Where a run that was loaded comes from, for the small print. */
+export function source(o) {
+  const f = (t, x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), day = (t) => f(t, { day: 'numeric', month: 'short' }), at = (t) => f(t, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return o.best ? `HOCO's most probable snow forecast of ${at(o.made)} on ${day(o.made)} (${o.best}, ${o.odds}%)` : `Météo-France's AROME of ${o.run.slice(11, 13)}z ${day(o.run)}, with its snow up to ${at(o.until)} on ${day(o.until)}`;
+}
+/** A map of snow as a run to load, packed: cm(lon, lat) is the snow there, below 0 where the map has nothing. As areas() in scripts/snow-draw/arome.py: what a place
+ *  at the usual height around it would get, with the map's own hills and valleys taken out, because solve() puts the height back: 86% of the places get the map's own category. */
+export async function pack(cm, path) {
+  const { nx, ny } = G, top = 555, wide = nx / 2, tall = ny / 2 - top, by = 60, z = new Float32Array(wide * tall), wx = nx / 4, plain = snowline(75) - D.air * PER_DEGREE;
+  for (let y = 0; y < tall; y++) for (let x = 0; x < wide; x++) {
+    const Y = (y + top) * 2, lon = G.lon + (x * 2 + .5) * G.dx, lat = G.lat - (Y + .5) * G.dy, v = cm(lon, lat); if (v < .05) continue;
+    const S = path.length > 1 ? snowline(away(lon, lat, path)) - D.air * PER_DEGREE : plain, k = Y * nx + x * 2, h = (high[k] + high[k + 1] + high[k + nx] + high[k + nx + 1]) / 4 * G.m, r = usual[(Y >> 2) * wx + (x >> 1)];
+    const move = Math.max(-MOST, Math.min(MOST, Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP)), c = 1 + Math.log(v / .35) / STEP;
+    z[y * wide + x] = Math.max(0, Math.min(4, c - move)) * Math.max(0, Math.min(1, (c + .4) / .6));
+  }
+  blur(z, wide, tall, 1, 2); const b = Uint8Array.from(z, a => Math.round(Math.max(0, Math.min(4, a)) * by));
+  return { top, wide, tall, by, gz: new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()) };
 }
 /** The heights of the land and the coasts. */
 export async function land0() {

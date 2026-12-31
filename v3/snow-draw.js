@@ -1,5 +1,5 @@
 // Draw the maps of snow, gusts and thunderstorms by hand. The maps themselves are in snow-engine.js.
-import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0 } from './snow-engine.js?v=2';
+import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0, pack, source } from './snow-engine.js?v=3';
 import { publishing } from './snow-publish.js?v=5';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
@@ -35,7 +35,7 @@ cv.addEventListener('pointerdown', (e) => {
   try { cv.setPointerCapture(e.pointerId); } catch { /* it has just gone */ } live = { p: [where(e)], ...(tool === 'path' ? { path: 1 } : tool === 'shift' ? { shift: 1 } : tool === 'torn' ? { torn: 1 } : { k: tool, ...(D.how === 'brush' ? { w: D.size } : {}) }), at: [e.clientX, e.clientY], long: 0 }; over();
 });
 cv.addEventListener('pointermove', (e) => {
-  if (!live) return void look(e); const d = Math.hypot(e.clientX - live.at[0], e.clientY - live.at[1]); if (d < 3) return; live.p.push(where(e)); live.long += d; live.at = [e.clientX, e.clientY]; if (live.shift) $('read').textContent = `Let go to shift AROME ${far2(live.p[0], live.p.at(-1))}.`; requestAnimationFrame(() => live && over());
+  if (!live) return void look(e); const d = Math.hypot(e.clientX - live.at[0], e.clientY - live.at[1]); if (d < 3) return; live.p.push(where(e)); live.long += d; live.at = [e.clientX, e.clientY]; if (live.shift) $('read').textContent = `Let go to shift the snow ${far2(live.p[0], live.p.at(-1))}.`; requestAnimationFrame(() => live && over());
 });
 for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => {
   if (!down.delete(e.pointerId) || !live) return; const o = live; live = null; if (k === 'pointercancel' || (o.long < 14 && !o.w)) return void over();
@@ -111,8 +111,8 @@ async function picture() {
     names.forEach((t, j) => { const x = x0 + j * (cw + g), h = one ? 84 : 58, yy = y + (one ? 34 : 16), col = m.kinds[j + 1][1]; c.fillStyle = col; c.beginPath(); c.roundRect(x, yy, cw, h, one ? 14 : 10); c.fill(); fit(800, one ? 34 : 25, longest, cw - (one ? 30 : 14)); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = onto(col); c.fillText(t, x + cw / 2, yy + h / 2 + 2); });      // the longest one sets the size of them all
   });
   if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, one ? y + 176 : y + 122, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
-  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from Météo-France's AROME of ${runName(run().run)}, with its snow up to ${clockDay(run().until)}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
-  const fitted = !raw && ((show.includes('snow') && D.force) || (show.includes('gust') && D.lift)); text((fitted ? `${one ? 'Edges' : 'Edges of ' + show.filter(k => k !== 'storm' && (k === 'snow' ? D.force : D.lift)).map(k => MAPS[k].name.toLowerCase()).join(' and ')} fitted to the height of the land on 500 m squares. ` : '') + 'Land height: Terrain Tiles on AWS', M, H - 28, '#4d5e75');
+  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from ${source(run())}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
+  const data = run()?.data ? `Contains data from ${run().data}. ` : '', fitted = !raw && ((show.includes('snow') && D.force) || (show.includes('gust') && D.lift)); const last = data + (fitted ? `${one ? 'Edges' : 'Edges of ' + show.filter(k => k !== 'storm' && (k === 'snow' ? D.force : D.lift)).map(k => MAPS[k].name.toLowerCase()).join(' and ')} fitted to the height of the land on 500 m squares. ` : '') + 'Land height: Terrain Tiles on AWS'; fit(500, 24, last, W - 2 * M); text(last, M, H - 28, '#4d5e75');
   return [o, now];
 }
 $('save').onclick = async () => {
@@ -134,20 +134,44 @@ const runName = (t) => `${t.slice(11, 13)}z ${dayOf(t)}`, clockDay = (t) => `${t
 let list = null, from = RUNS;
 function about() {
   const r = run(), n = $('runNote'); n.classList.toggle('warn', !!r && !r.whole);
+  if (r?.best && runs[r.run]) { n.textContent = `The most probable snow forecast of ${clockDay(r.made)} is loaded: ${r.best}, ${r.odds}%. It has the snow from 00:00 on 1 Jan to 06:00 on 2 Jan, for southern England, the Midlands and most of Wales only; further north, draw it yourself. Shift it, paint over it or rub parts out.`; return; }
   n.textContent = r ? (runs[r.run] ? `${runName(r.run)} is loaded, with the snow from 00:00 on 1 Jan up to ${clockDay(r.until)}.` + (r.whole ? '' : ' The run ends there, so later snow is missing.') + ' Shift it, paint over it or rub parts out.' : 'The snow of this run could not be loaded.')
-    : 'Loads the snow of one run of Météo-France\'s 1.3 km model, and its path of the low, for you to change. It replaces your drawing; Undo brings that back.';
+    : 'Loads the most probable snow forecast of New Year Watch, or one run of Météo-France\'s 1.3 km model, with its path of the low, for you to change. It replaces your drawing; Undo brings that back.';
 }
+const readJson = async (u) => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw 0; return r.json(); };
+let snow = null, snowFrom = RUNS;      // New Year Watch's newest snow update
+const NAMES = { one: 'strictly north of the M4', mid: 'in between', two: 'along the M4 and around it' };
+/** Its most likely snowy scenario: the forecast picked for it or, without one, the middle value of its forecasts. */
+const leading = () => { const g = snow.best?.route || Object.keys(NAMES).filter(k => snow.layers.includes(`${k}-fall-likely`)).sort((a, b) => snow.odds[b] - snow.odds[a])[0]; return g && { g, layer: snow.best ? 'best-fall-likely' : `${g}-fall-likely`, path: (snow.best?.track || snow.track[g] || []).map(q => [+q[1].toFixed(3), +q[2].toFixed(3)]) }; };
 async function runList() {
-  let d; const get = async (b) => { const r = await fetch(b + 'arome.json', { cache: 'no-cache' }); if (!r.ok) throw 0; const j = await r.json(); if (j.form !== 1 || !j.runs.length) throw 0; return j; };
-  try { d = await get(RUNS); from = RUNS; } catch { if (list) return; try { d = await get(SEEDS); from = SEEDS; } catch { $('run').replaceChildren(new Option('The runs could not be loaded', '')); return; } }
-  list = d; $('run').replaceChildren(new Option('Choose a run', ''), ...d.runs.map((r, i) => new Option(`${runName(r.run)}${i ? '' : ', newest'} (snow to ${timeOf(r.until)}, ${dayOf(r.until)})`, r.run)));
+  const arome = async (b) => { const j = await readJson(b + 'arome.json'); if (j.form !== 1 || !j.runs.length) throw 0; return j; }, watch = async (b) => { const j = await readJson(b + 'snow.json'); if (j.form !== 4) throw 0; return j; };
+  await Promise.all([(async () => { try { list = await arome(RUNS); from = RUNS; } catch { if (!list) try { list = await arome(SEEDS); from = SEEDS; } catch { /* said below */ } } })(),
+    (async () => { try { snow = await watch(RUNS); snowFrom = RUNS; } catch { if (!snow) try { snow = await watch('data/new-year/'); snowFrom = 'data/new-year/'; } catch { /* said below */ } } })()]);
+  const group = (label, o) => { const g = document.createElement('optgroup'); g.label = label; g.append(...o); return g; }, L = snow && leading();
+  if (!list && !L) { $('run').replaceChildren(new Option('The forecasts could not be loaded', '')); return; }
+  $('run').replaceChildren(new Option('Choose a forecast', ''), ...(L ? [group('New Year Watch', [new Option(`Most probable snow: ${NAMES[L.g]}, ${snow.odds[L.g]}% (${clockDay(snow.made)})`, 'best')])] : []),
+    ...(list ? [group('AROME, Météo-France', list.runs.map((r, i) => new Option(`${runName(r.run)}${i ? '' : ', newest'} (snow to ${timeOf(r.until)}, ${dayOf(r.until)})`, r.run)))] : []));
+}
+/** Unpacks a run, and keeps it in this browser. */
+async function loaded(id, m) {
+  runs[id] = await unpack(m.gz, m.top, m.wide, m.tall, m.by); let s = ''; for (const x of m.gz) s += String.fromCharCode(x);
+  try { localStorage.setItem(KEY + '-run', JSON.stringify({ id, top: m.top, wide: m.wide, tall: m.tall, by: m.by, gz: btoa(s) })); } catch { /* a private window */ }
+}
+async function loadBest() {
+  const S = snow, L = leading(), id = 'best-' + S.made, q = await fetch(snowFrom + S.file); if (!q.ok) throw 0;
+  const all = new Uint8Array(await new Response(q.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), [lon0, lat0, dx, dy, nx, ny] = S.grid, k = S.layers.indexOf(L.layer), z = all.subarray(k * nx * ny, (k + 1) * nx * ny);
+  if (z.length !== nx * ny) throw 0;
+  const cm = (lon, lat) => { const x = (lon - lon0) / dx, y = (lat0 - lat) / dy; if (x < 0 || y < 0 || x >= nx - 1 || y >= ny - 1) return -1; const i = x | 0, j = y | 0, e = x - i, f = y - j, a = j * nx + i; return ((1 - f) * ((1 - e) * z[a] + e * z[a + 1]) + f * ((1 - e) * z[a + nx] + e * z[a + nx + 1])) / 10; };
+  await loaded(id, await pack(cm, L.path)); D.over = true; D.where = 1; $('where').value = 1; whole(Z);
+  change({ ops: [{ run: id, best: NAMES[L.g], odds: S.odds[L.g], made: S.made, data: S.best ? S.best.name : S.models.map(m => m.name).join(', '), until: S.end, whole: true, x: 0, y: 0 }], ...(L.path.length > 1 ? { path: L.path, runPath: true } : {}) });
 }
 $('run').onchange = async () => {
-  const id = $('run').value, r = list && list.runs.find(x => x.run === id); $('run').value = ''; if (!r || !G) return; $('runNote').textContent = 'Loading the run…';
+  const id = $('run').value, r = list && list.runs.find(x => x.run === id); $('run').value = ''; if (!r && id !== 'best' || !G) return; $('runNote').textContent = 'Loading the forecast…';
   try {
-    if (!runs[id]) { const q = await fetch(from + r.file); if (!q.ok) throw 0; const gz = new Uint8Array(await q.arrayBuffer()), [top, wide, tall] = list.grid; runs[id] = await unpack(gz, top, wide, tall, list.by); let s = ''; for (const x of gz) s += String.fromCharCode(x); try { localStorage.setItem(KEY + '-run', JSON.stringify({ id, top, wide, tall, by: list.by, gz: btoa(s) })); } catch { /* a private window */ } }
+    if (id === 'best') return void await loadBest();
+    if (!runs[id]) { const q = await fetch(from + r.file); if (!q.ok) throw 0; const [top, wide, tall] = list.grid; await loaded(id, { gz: new Uint8Array(await q.arrayBuffer()), top, wide, tall, by: list.by }); }
     D.over = true; change({ ops: [{ run: id, until: r.until, whole: r.whole, x: 0, y: 0 }], ...(r.path.length > 1 ? { path: r.path, runPath: true } : {}) });
-  } catch { $('runNote').textContent = 'That run could not be loaded. Try again in a moment.'; }
+  } catch { $('runNote').textContent = 'That forecast could not be loaded. Try again in a moment.'; }
 };
 /** The run of a drawing from before, kept in this browser because the server only has the newest ones. */
 async function again0() { const r = run(); if (!r) return; try { const k = JSON.parse(localStorage.getItem(KEY + '-run')); if (k.id === r.run) runs[k.id] = await unpack(Uint8Array.from(atob(k.gz), x => x.charCodeAt(0)), k.top, k.wide, k.tall, k.by); } catch { /* said on the page */ } }
