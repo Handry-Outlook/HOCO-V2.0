@@ -55,6 +55,10 @@ const lots = (T) => [...runs(T, 'avg'), ...runs(T, 'det')];
 /** The run time shown at first: a day before the last analysis, so that the models had something to forecast; the newest until then. */
 function usual() { const T = times(), c = checked(); if (c == null) return T.at(-1); const old = T.filter(t => runHour(t) <= c - 24 && runs(t).length > 3); return old.at(-1) || T.find(t => runs(t).length > 3) || T[0]; }
 const chosen = () => asOf && times().includes(asOf) ? asOf : usual();
+/** The run time of the lines on the map: the newest, unless one was picked; the picture of the comparison shows what it compares. */
+let same = false;
+const drawn = () => same || (asOf && times().includes(asOf)) ? chosen() : times().at(-1);
+const drawnName = () => drawn() === times().at(-1) ? 'Latest run of each model' : `Runs from ${runName(drawn())}`;
 /** The hour the tables compare: the one on the map, or the last analysis when that has not come yet. */
 function against() { const c = checked(); if (c == null) return null; const h = hour ?? c; return Math.max(real[0][0], Math.min(c, h)); }
 /** A model against the low at hour h: km off, east and north; its part along the path in hours and across it in km; hPa. */
@@ -74,7 +78,7 @@ function compare(T, h) {
 
 // ---------- the map of the low ----------
 const formed = () => real.length && pos(real, present()) !== null;
-const ZL = lens(() => low(), 8), shownHour = () => hour ?? (formed() ? present() : Math.max(present(), median(runs(chosen()).map(r => r.t[0][0]))));      // before it forms: when most models have it
+const ZL = lens(() => low(), 8), shownHour = () => hour ?? (formed() ? present() : Math.max(present(), median(runs(drawn()).map(r => r.t[0][0]))));      // before it forms: when most models have it
 const inBox = () => area || (real.length && pos(real, present())?.[0] > -17 ? 'isles' : 'sea');
 let spots = [];
 
@@ -100,7 +104,7 @@ function drawIso(c, v, q, s, free, taken) {
   c.restore(); return put;
 }
 function drawLow(c, w, h, s, Z = null) {
-  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = chosen(), list = lots(T), here = real.length ? pos(real, H) : null, taken = [];
+  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = drawn(), list = lots(T), here = real.length ? pos(real, H) : null, taken = [];
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
@@ -177,7 +181,7 @@ function table() {
   $('offTable').hidden = $('saveOff').hidden = $('offKind').hidden = h == null || !list.length;
   if (h == null) { $('offGrid').hidden = true; $('offSay').textContent = 'There is nothing to compare yet. The models are checked against the real low as soon as the first analysis has it. You can already choose which runs the map shows.'; return; }
   const best = list.filter(r => r.now).sort((a, b) => a.now.km - b.now.km)[0];
-  $('offSay').textContent = `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}. ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : 'These runs have no position for that hour.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over every third hour that all of these runs have (${list.hours} so far).` : ''}${hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
+  $('offSay').textContent = `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}. ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : kind === 'avg' ? 'The averages have no position for that hour yet: they start at 06:00 on 31 December, once most members have the low.' : 'These runs have no position for that hour.'}${asOf ? '' : ' These are runs from about a day before, so that they had something to forecast; the map shows the newest ones.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over every third hour that all of these runs have (${list.hours} so far).` : ''}${hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
   $('offTable').replaceChildren(el('thead', {}, el('tr', {}, ...['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Timing', 'Side of the path', 'Pressure', 'Average so far'].map(t => th(t, 'col')))), el('tbody', {}, ...list.map(r => {
     const o = r.now, b = el('button', { type: 'button', textContent: called(r)[0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
     tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === called(r)[0])?.focus({ preventScroll: true }); };
@@ -198,16 +202,16 @@ function grid(h, th) {
   $('offRuns').parentNode.scrollLeft = 1e5;
 }
 const swatch = (id) => { const i = el('i', { className: 'mc' }); i.style.background = COL[id]; return i; };
-const shownIds = () => IDS.filter(i => lots(chosen()).some(r => r.id === i));
+const shownIds = () => IDS.filter(i => lots(drawn()).some(r => r.id === i));
 function choose(id) { on = on === id ? '' : id; low(); table(); keys(); }
 function keys() {
-  $('lowModels').replaceChildren(el('span', { textContent: `Models, runs from ${runName(chosen())}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
+  $('lowModels').replaceChildren(el('span', { textContent: `${drawnName()}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
   const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
-  $('lowKey').replaceChildren(...(lots(chosen()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
+  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
 }
 function clockLow() {
-  const a = real.length ? real[0][0] : Math.min(...lots(chosen()).map(r => r.t[0][0])), z = Math.max(...lots(chosen()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
+  const a = real.length ? real[0][0] : Math.min(...lots(drawn()).map(r => r.t[0][0])), z = Math.max(...lots(drawn()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
   $('isoSay').textContent = q ? `Grey isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
@@ -305,12 +309,12 @@ $('saveLow').onclick = async () => {
   await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 290, q = isoOn ? sounding(H0) : null;
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
   F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
-  text(`Runs from ${runName(chosen())}. Solid: deterministic; dotted: ensemble average`, real.length || q ? x : M, y + 45, SOFT); shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
+  text(`${drawnName()}. Solid: deterministic; dotted: ensemble average`, real.length || q ? x : M, y + 45, SOFT); shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
   foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
-  const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
+  const was = hour, box = area; hour = h; if (pos(real, h)[0] < -17) area = 'sea'; same = true; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); same = false; hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
   for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(called(r)[0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
   foot(P, W, H, `Dark line and L: the low from the analyses, at ${stamp(h)}. Solid lines: deterministic runs; dotted: ensemble averages. The table is about the ${sort() === 'avg' ? 'averages' : 'deterministic runs'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
