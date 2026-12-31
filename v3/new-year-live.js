@@ -27,7 +27,7 @@ function pos(t, h) {
   for (let i = 1; i < t.length; i++) { const a = t[i - 1], b = t[i]; if (h >= a[0] && h <= b[0] && b[0] - a[0] <= 12) { const f = (h - a[0]) / (b[0] - a[0]); return [1, 2, 3].map(k => a[k] + f * (b[k] - a[k])); } }
   return t.length === 1 && t[0][0] === h ? t[0].slice(1, 4) : null;
 }
-let drawnBy = [], ref = 'ours';                          // the marks on the forecasters' charts: [hour, lon, lat, issued]; what the table compares with
+let drawnBy = [], ref = '';                          // the marks on the forecasters' charts: [hour, lon, lat, issued]; what the table compares with
 let real = [];                                           // the low's path: the hours that have it
 const nowHour = () => (Date.now() - start) / 36e5;
 /** The time the page calls now: the real one, or the last hour of the data when that has not come for a while. */
@@ -54,18 +54,20 @@ function runs(T, k = sort()) {
 /** Every line of the map: the averages first, the deterministic runs on top. */
 const lots = (T) => [...runs(T, 'avg'), ...runs(T, 'det')];
 /** The run time shown at first: a day before the last analysis, so that the models had something to forecast; the newest until then. */
-function usual() { const T = times(), c = checked(); if (c == null) return T.at(-1); const old = T.filter(t => runHour(t) <= c - 24 && runs(t).length > 3); return old.at(-1) || T.find(t => runs(t).length > 3) || T[0]; }
+function usual() { const T = times(), c = Math.max(...nearUK(), ...drawnBy.map(p => p[0]), checked() ?? -99); if (c === -99) return T.at(-1); const old = T.filter(t => runHour(t) <= c - 24 && runs(t).length > 3); return old.at(-1) || T.find(t => runs(t).length > 3) || T[0]; }
 const chosen = () => asOf && times().includes(asOf) ? asOf : usual();
 /** The run time of the lines on the map: the newest, unless one was picked; the picture of the comparison shows what it compares. */
 let same = false;
 const drawn = () => same || (asOf && times().includes(asOf)) ? chosen() : times().at(-1);
 const drawnName = () => drawn() === times().at(-1) ? 'Latest run of each model' : `Runs from ${runName(drawn())}`;
 /** The hour the tables compare: the one on the map, or the last analysis when that has not come yet. */
+/** The hours with an analysis of the Met Office's 2 km model. Out at sea our position is made from the models themselves, so only these and the charts can be used to check them. */
+const nearUK = () => real.filter(p => p[4] === 'ukv' && p[5] === 0).map(p => p[0]);
 function against() {
-  if (ref === 'chart' && drawnBy.length) { const H = shownHour(); return drawnBy.reduce((a, b) => Math.abs(b[0] - H) < Math.abs(a[0] - H) ? b : a)[0]; }
-  const c = checked(); if (c == null) return null; const h = hour ?? c; return Math.max(real[0][0], Math.min(c, h));
+  if (charted()) { const H = shownHour(); return drawnBy.reduce((a, b) => Math.abs(b[0] - H) < Math.abs(a[0] - H) ? b : a)[0]; }
+  const a = nearUK(); return a.length ? Math.max(a[0], Math.min(a.at(-1), Math.round(hour ?? a.at(-1)))) : null;
 }
-const charted = () => ref === 'chart' && drawnBy.length > 0;
+const charted = () => { const a = nearUK(); return drawnBy.length > 0 && (!a.length || (ref ? ref === 'chart' : hour !== null && hour < a[0])); };
 /** Where the low was, for the table: on the forecasters' chart, or by our tracker. */
 const truth = (h) => { if (!charted()) return pos(real, h); const q = drawnBy.find(p => p[0] === h); return q ? [q[1], q[2], null] : null; };
 /** A model against the low at hour h: km off, east and north; its part along the path in hours and across it in km; hPa. */
@@ -76,9 +78,9 @@ function off(t, h, a = truth(h)) {
   return o;
 }
 function compare(T, h) {
-  const list = runs(T).map(r => ({ ...r, now: runHour(r.run) < h ? off(r.t, h) : null })), c = checked(), H = [];
-  // the average over the hours that all of them have: those of the charts, or every 3 hours up to the last analysis
-  const hours = []; if (charted()) hours.push(...drawnBy.map(p => p[0])); else if (c != null) for (let x = Math.ceil(real[0][0] / 3) * 3; x <= c; x += 3) hours.push(x);
+  const list = runs(T).map(r => ({ ...r, now: runHour(r.run) < h ? off(r.t, h) : null })), H = [];
+  // the average over the hours that all of them have: those of the charts, or of the 2 km analyses
+  const hours = []; if (charted()) hours.push(...drawnBy.map(p => p[0])); else hours.push(...nearUK());
   for (const x of hours) { const q = list.map(r => runHour(r.run) < x ? off(r.t, x) : null); if (q.length && q.every(Boolean)) H.push(q); }
   list.forEach((r, i) => { r.mean = H.length ? H.reduce((a, q) => a + q[i].km, 0) / H.length : null; }); list.hours = H.length;
   return list.sort((a, b) => (a.mean ?? a.now?.km ?? 1e9) - (b.mean ?? b.now?.km ?? 1e9));
@@ -216,12 +218,13 @@ function words() {
     const N = runs(times().at(-1)), first = N.map(r => r.t[0]), reach = N.map(r => { for (let x = r.t[0][0]; x <= r.t.at(-1)[0]; x += .5) if (pos(r.t, x)?.[0] >= -10) return x; return null; }).filter(x => x !== null);
     $('liveSay').textContent = `Storm Eric has not formed yet. ${real.length && real[0][0] > h ? `It should appear about ${stamp(real[0][0])}, far out in the Atlantic. ` : ''}${first.length ? `The models have it in the middle of the Atlantic by ${stamp(median(first.map(q => q[0])))}` : ''}${reach.length ? `, and at the west coast of Ireland about ${stamp(median(reach))}` : ''}. Tracking starts by itself when the low appears. Until then, the map shows where the models expect it.`;
   } else {
-    const m = motion(h), sp = m && Math.hypot(...m) / 1.609, b = pos(real, h - 3), d = b && Math.round(p[2]) - Math.round(b[2]), near = L.measured.filter(q => far([q[1], q[2]], p) < 300 && Math.abs(q[4] / 60 - h) < 2.5).sort((a, b) => a[3] - b[3])[0], c = checked();
-    $('liveSay').textContent = `${where(p)}${late ? '' : ' now'}. The last analysis is from ${c == null ? 'before the low formed' : stamp(c)}; after that it is a forecast of a few hours.`;
+    const m = motion(h), sp = m && Math.hypot(...m) / 1.609, b = pos(real, h - 3), d = b && Math.round(p[2]) - Math.round(b[2]), sea = real.findLast(q => q[0] <= h && q[4] === 'five'), near = L.measured.filter(q => far([q[1], q[2]], p) < 300 && Math.abs(q[4] / 60 - h) < 2.5).sort((a, b) => a[3] - b[3])[0], c = checked();
+    $('liveSay').textContent = `${where(p)}${late ? '' : ' now'}. ${sea && sea === real.findLast(q => q[0] <= h) ? `That is the middle of where ${sea[8]} models have it, by their newest runs. Near the UK, the Met Office\u2019s 2 km model takes over.` : `The last analysis is from ${c == null ? 'before the low formed' : stamp(c)}; after that it is a forecast of a few hours.`}`;
     put(late ? `Position at ${stamp(h)}` : 'Position now', where(p), `Estimate for ${stamp(h)}`);
     put('Pressure in the middle', hpa(p[2]), d == null ? '' : d ? `${Math.abs(d)} hPa ${d < 0 ? 'deeper' : 'weaker'} than 3 hours ago` : 'The same as 3 hours ago');
     const dir = way(m)[0].toUpperCase() + way(m).slice(1);
     if (sp > 75) put('Moving', dir, 'Too early for a speed: its middle still jumps while it forms'); else put('Moving', sp > 5 ? `${dir} at ${Math.round(sp / 5) * 5} mph` : 'Hardly moving', '');
+    if (sea && sea === real.findLast(q => q[0] <= h)) put('The models agree', `To within ${Math.max(10, Math.round(sea[6] / 10) * 10)} km`, `The furthest of the ${sea[8]} from the middle`);
     const C = drawnBy.at(-1), at0 = C && h - C[0] < 14 && pos(real, C[0]); if (at0) { const t = apart(at0, C); put('On the forecasters\u2019 chart', t[0].toUpperCase() + t.slice(1), `Deutscher Wetterdienst, ${stamp(C[0])}`); }
     const q = O?.hours.filter(q => q.h <= h + .1 && q.h > h - 2.1).at(-1), w = q?.low && pos(real, q.h);
     if (w) put('Middle by measurements alone', hpa(q.low[2]), `${far(w, q.low) < 15 ? 'In the same place' : `${Math.round(far(w, q.low) / 5) * 5} km ${way(from(w, q.low))} of the tracked position`}, ${clock(at(q.h))}`);
@@ -234,10 +237,10 @@ function table() {
   const T = chosen(), all = times(), h = against(), list = h == null ? [] : compare(T, h), top = Math.max(1, ...list.map(r => r.now?.km || 0)), th = (t, s) => { const x = el('th', { textContent: t }); x.scope = s; return x; };
   $('offWhen').replaceChildren(...all.slice().reverse().map(t => { const o = el('option', { value: t, textContent: `Runs from ${runName(t)}` }); o.selected = t === T; return o; }));
   const i = all.indexOf(T); $('offOlder').disabled = i <= 0; $('offNewer').disabled = i >= all.length - 1;
-  $('offRef').hidden = !drawnBy.length; $('offTable').hidden = $('saveOff').hidden = $('offKind').hidden = h == null || !list.length;
-  if (h == null) { $('offGrid').hidden = true; $('offSay').textContent = 'There is nothing to compare yet. The models are checked against the real low as soon as the first analysis has it. You can already choose which runs the map shows.'; return; }
+  $('offRef').hidden = !drawnBy.length || !nearUK().length; for (const x of $('offRef').children) x.setAttribute('aria-pressed', (x.dataset.r === 'chart') === charted()); $('offTable').hidden = $('saveOff').hidden = $('offKind').hidden = h == null || !list.length;
+  if (h == null) { $('offGrid').hidden = true; $('offSay').textContent = 'There is nothing to compare yet. The models are checked against the forecasters\u2019 charts, and against the Met Office\u2019s 2 km model once the low is near the UK. You can already choose which runs the map shows.'; return; }
   const best = list.filter(r => r.now).sort((a, b) => a.now.km - b.now.km)[0];
-  $('offSay').textContent = `${charted() ? `At ${stamp(h)}, forecasters at Deutscher Wetterdienst marked the low ${where(truth(h)).replace(/^C/, 'c')}. The page reads that off their chart, to about 30 km; a chart has no exact pressure.` : `At ${stamp(h)}, the low was at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}.`} ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : kind === 'avg' ? 'The averages have no position for that hour yet: they start at 06:00 on 31 December, once most members have the low.' : 'These runs have no position for that hour.'}${asOf ? '' : ' These are runs from about a day before, so that they had something to forecast; the map shows the newest ones.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over ${charted() ? 'the charts' : 'every third hour'} that all of these runs have (${list.hours} so far).` : ''}${charted() ? ' There is a chart every 6 hours, so this is the closest one to the hour on the map.' : hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
+  $('offSay').textContent = `${charted() ? `At ${stamp(h)}, forecasters at Deutscher Wetterdienst marked the low ${where(truth(h)).replace(/^C/, 'c')}. The page reads that off their chart, to about 30 km; a chart has no exact pressure.` : `At ${stamp(h)}, the Met Office\u2019s 2 km model had the low at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}.`} ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : kind === 'avg' ? 'The averages have no position for that hour yet: they start at 06:00 on 31 December, once most members have the low.' : 'These runs have no position for that hour.'}${asOf ? '' : ' These are runs from about a day before, so that they had something to forecast; the map shows the newest ones.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over ${charted() ? 'the charts' : 'the hours'} that all of these runs have (${list.hours} so far).` : ''}${charted() ? ' There is a chart every 6 hours, so this is the closest one to the hour on the map.' : hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
   $('offTable').replaceChildren(el('thead', {}, el('tr', {}, ...['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Timing', 'Side of the path', ...(charted() ? [] : ['Pressure']), 'Average so far'].map(t => th(t, 'col')))), el('tbody', {}, ...list.map(r => {
     const o = r.now, b = el('button', { type: 'button', textContent: called(r)[0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
     tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === called(r)[0])?.focus({ preventScroll: true }); };
@@ -279,7 +282,7 @@ function clockLow() {
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
   $('isoSay').textContent = q ? `Isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
-  const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'from the analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
+  const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'up to the last analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
   $('lowMap').ariaLabel = `Map of the low and the models at ${$('lowSay').textContent}`; for (const b of $('lowArea').children) b.setAttribute('aria-pressed', b.dataset.a === inBox());
 }
 function all() { words(); clockLow(); low(); table(); keys(); }
@@ -289,7 +292,7 @@ $('isoOn').onclick = () => { isoOn = !isoOn; clockLow(); low(); keys(); };
 $('lowBack').onclick = () => go(Math.max(+$('lowTime').min, Math.ceil(shownHour()) - 1)); $('lowOn').onclick = () => go(Math.min(+$('lowTime').max, Math.floor(shownHour()) + 1));
 for (const b of $('lowArea').children) b.onclick = () => { area = b.dataset.a; whole(ZL); clockLow(); low(); };
 for (const b of $('offKind').children) b.onclick = () => { kind = b.dataset.k; for (const x of $('offKind').children) x.setAttribute('aria-pressed', x === b); all(); };
-for (const b of $('offRef').children) b.onclick = () => { ref = b.dataset.r; for (const x of $('offRef').children) x.setAttribute('aria-pressed', x === b); table(); };
+for (const b of $('offRef').children) b.onclick = () => { ref = b.dataset.r; table(); };
 const pickRun = (t) => { asOf = t; clockLow(); low(); table(); keys(); }, stepRun = (d) => { const T = times(); pickRun(T[Math.max(0, Math.min(T.length - 1, T.indexOf(chosen()) + d))]); };
 const pickLow = (t) => pickRun(t === times().at(-1) ? null : t), stepLow = (d) => { const T = times(); pickLow(T[Math.max(0, Math.min(T.length - 1, T.indexOf(drawn()) + d))]); };
 $('lowRun').onchange = (e) => pickLow(e.target.value); $('lowRunOlder').onclick = () => stepLow(-1); $('lowRunNewer').onclick = () => stepLow(1);
@@ -376,8 +379,8 @@ const foot = (P, W, H, a, b) => { P.fit(500, 19.5, a, W - 2 * M); P.text(a, M, H
 function how({ c, F, text, fit }, W, y, short = false) {
   const last = checked(), mark = (x, y) => { c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 11, y); c.lineTo(x, y + 11); c.lineTo(x - 11, y); c.closePath(); c.lineWidth = 5; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#ffe27a'; c.fill(); };
   F(800, 25); text('How the tracker works', M, y, INK);
-  const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the lowest pressure in weather analyses (NOAA, ECMWF, Met Office), made from real measurements.`],
-    ['dash', 'L: the low. Dotted: an estimate since the last analysis, from a short forecast (NOAA, or the Met Office 2 km model near the UK).'],
+  const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the middle of five models (ECMWF IFS and AIFS, ICON, Met Office, GDPS). Near the UK: the Met Office 2 km model.`],
+    ['dash', 'L: the low. Dotted: an estimate since then, a short forecast from the same models.'],
     ...(drawnBy.length ? [['mark', 'Yellow: where forecasters at Deutscher Wetterdienst mark the low on their chart, read to about 30 km.']] : []), ...(short ? [] : [['dot', 'Dots: where each run has the low at this time. Rings: the same, for an ensemble average.']])];
   L.forEach(([k, t], i) => {
     const Y = y + 40 + i * 34; c.fillStyle = INK; if (k === 'line') c.fillRect(M, Y - 11, 34, 6); else if (k === 'dash') for (const d of [0, 13, 26]) c.fillRect(M + d, Y - 11, 8, 6); else if (k === 'mark') mark(M + 17, Y - 8); else { c.beginPath(); c.arc(M + 9, Y - 8, 6, 0, 7); c.fill(); c.beginPath(); c.arc(M + 27, Y - 8, 5, 0, 7); c.lineWidth = 3; c.strokeStyle = INK; c.stroke(); }
@@ -392,7 +395,7 @@ $('saveRadar').onclick = async () => {
   const v = radView(W, h, ZR.s > 1 ? ZR : null); await Promise.race([Promise.all(cover(v, 1.4).map(a => tile(t, ...a).done)), new Promise(r => setTimeout(r, 9000))]);
   c.save(); c.translate(0, 196); drawRadar(c, W, h, 2, ZR.s > 1 ? ZR : null, 1.4, t); c.restore(); let x = M; const y = 196 + h + 42;
   F(800, 30); text(`Radar at ${stamp((t - start) / 36e5)}`, M, y + 8, INK); F(600, 23); for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, y + 36, 34, 24); x += 34; } text(n, x + 10, y + 56, INK); x += c.measureText(n).width + 50; }
-  foot(P, W, H, 'L: the low by our tracker, from weather analyses and then a forecast of a few hours. The split into rain, sleet and snow is an estimate too.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
+  foot(P, W, H, 'L: the low by our tracker: the middle of five models, or the Met Office 2 km model near the UK. The split into rain, sleet and snow is an estimate too.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
 };
 $('saveLow').onclick = async () => {
   await ready(); const W = 1600, H = 1770 + howHigh(), H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = 1314, q = isoOn ? sounding(H0) : null;
@@ -412,7 +415,7 @@ $('saveOff').onclick = async () => {
   const was = hour, box = area; hour = h; if (truth(h)[0] < -17) area = 'sea'; same = true; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); same = false; hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', charted() ? '' : 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
   for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(called(r)[0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); if (o.p !== null) text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
-  { const t = charted() ? `Compared with the yellow mark of ${stamp(h)}. A chart gives no exact pressure. Small differences mean little.` : `Compared with the tracker at ${stamp(h)}, the last analysis or an earlier one. Small differences mean little.`; P.fit(500, 22, t, W - 2 * M); text(t, M, y + 52, SOFT); }
+  { const t = charted() ? `Compared with the yellow mark of ${stamp(h)}. A chart gives no exact pressure. Small differences mean little.` : `Compared with the Met Office 2 km model\u2019s analysis of ${stamp(h)}. Small differences mean little.`; P.fit(500, 22, t, W - 2 * M); text(t, M, y + 52, SOFT); }
   how(P, W, y + 104, true); credit(P, W, H, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
 };
 

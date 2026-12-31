@@ -1,9 +1,11 @@
 """Where the New Year low really is, hour by hour, for the live part of v3/new-year.html, and where every run said it would be.
   python live.py OUT        writes OUT/live.json, OUT/isobars.json and OUT/tracks.json; build.py calls it, and it does nothing if it ran a few minutes ago
 
-The real position comes from analyses: a model's picture of the weather at that hour, made from measurements.
+The position, hour by hour:
+  - out at sea: the middle of where five models have the low, each by its newest main run (single.py). At the start of a run that is
+    its analysis, a picture of the weather made from measurements; after that a forecast of a few hours. NOAA's models are not used:
+    their newest runs had the low furthest from the forecasters' charts on 31 December
   - over the British Isles: the Met Office's 2 km model, a new analysis every hour, about 3 hours late
-  - further out: NOAA's GFS and ECMWF, every 6 hours; when both have the hour, the point half way between them
 As a check, the position on the chart that forecasters draw at Deutscher Wetterdienst goes with it (chart.py).
 Between and after the analyses it is a forecast of a few hours. The low is found in the same way as in the ensembles (track.py), on the
 same grid, so that the pressures can be compared. Hours count from 00:00 UTC on 31 December."""
@@ -12,15 +14,15 @@ import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import h5py, numpy as np
 from scipy.interpolate import RBFInterpolator
-import eccodes
-from sources import LAT, LON, MODELS, UTC, Missing, bilinear, get, http
+from scipy.ndimage import distance_transform_edt
+from sources import LAT, MODELS, UTC, Missing, get, http
 import chart, single, track
 
 START = dt.datetime(2026, 12, 31, tzinfo=UTC)
 FIRST, LAST = -6, 66                 # hours followed
 EVERY = 8                            # minutes between two updates
 UKV = "https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/uk-deterministic-2km"
-GFS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
+FIVE = ("ifs", "aifs", "icon", "mogreps", "geps")      # whose main runs make the position out at sea
 AREA = (46, -20, 63, 6)              # of the measurements: south, west, north, east
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -99,22 +101,6 @@ def guess(t):
 
 
 # ---------- the maps ----------
-def gfs(run, h):
-    u = f"{GFS}/gfs.{run:%Y%m%d/%H}/atmos/gfs.t{run:%H}z.pgrb2.0p25.f{h:03d}"
-    rows = [r.split(":") for r in get(u + ".idx", tries=3).decode().splitlines() if r]
-    k = next(i for i, r in enumerate(rows) if r[3] == "PRMSL")
-    m = eccodes.codes_new_from_message(get(u, int(rows[k][1]), int(rows[k + 1][1]) - int(rows[k][1])))
-    try:
-        a = eccodes.codes_get_values(m).reshape(721, 1440) / 100
-    finally:
-        eccodes.codes_release(m)
-    return bilinear(90, -.25, 0, .25, a, LAT, WEST, True)
-
-
-def ecmwf(run):
-    return MODELS["ifs"].field(run, 0, 0, "msl")
-
-
 WEST = np.arange(-50, 20.01, .5)     # further west than the page's grid, where the low forms
 
 
@@ -166,43 +152,42 @@ def newest(ready, t, step, back):
     return None
 
 
-def one(h, near):
-    """The low at one hour: [h, lon, lat, pressure, source, hours ahead, km between the analyses or None, final] or [h, None]."""
+def middle_of_five(h, det):
+    """Where the newest main runs that had started by hour h put the low: [lon, lat, pressure], how many hours old they are then (the
+    median), and how far the furthest one is from the middle in km. None when fewer than three of them have it."""
+    found = []
+    for i in FIVE:
+        for run in sorted(det.get(i, {}), reverse=True):
+            began = (dt.datetime.fromisoformat(run.replace("Z", "+00:00")) - START).total_seconds() / 3600
+            if h - 24 <= began <= h and (p := interp(det[i][run], h)):
+                found.append((h - began, p))
+                break
+    if len(found) < 3:
+        return None
+    p = np.array([q for _, q in found])
+    c = np.median(p, 0)
+    return c, int(np.median([a for a, _ in found])), int(round(max(track.km(*q[:2], *c[:2]) for q in p))), len(found)
+
+
+def one(h, near, det):
+    """The low at one hour: [h, lon, lat, pressure, source, hours ahead, km, final, models] or [h, None, ...]. The source is "ukv", and
+    km how far that is from the middle of the five models, or "five", and km how far the furthest of them is from the middle."""
     t = START + dt.timedelta(hours=h)
-    far = newest(gfs, t, 6, 5)
-    a = far and find(far[2], WEST, near)
-    others = []
-    if h % 6 == 0:
-        try:
-            e = find(ecmwf(t), LON, near) if near[0] > -38 else None
-            if e:
-                others.append(e)
-        except (Missing, RuntimeError, OSError):
-            pass
-    place = a[:2] if a else near
+    five = middle_of_five(h, det)
+    place = five[0][:2] if five else near
     X, Y = laea(np.array(place[0]), np.array(place[1]))
     if -1010e3 < X < 775e3 and -885e3 < Y < 750e3:       # at least 150 km inside the 2 km model
         fine = newest(ukv, t, 1, 9)
         if fine:
             m = fine[2]
-            bad = np.isnan(m)
-            if far:
-                m = np.where(bad, far[2] + np.nanmean(m - far[2]), m)
-            elif bad.any():
-                m = np.where(bad, np.nanmean(m), m)
+            m = m[tuple(distance_transform_edt(np.isnan(m), return_distances=False, return_indices=True))]      # outside the model: its nearest value
             u = find(m, WEST, place, 300)
             if u:
-                gap = max([track.km(*u[:2], *o[:2]) for o in others + ([a] if a and far[1] == 0 else [])], default=None)
-                return [h, *np.round(u[:2], 2).tolist(), round(u[2], 1), "ukv", fine[1], gap if gap is None else int(round(gap)), fine[1] == 0]
-    if not a:
-        return [h, None, "gfs", far[1] if far else None, bool(far) and far[1] < 6]
-    gap = None
-    if others and far[1] == 0:
-        gap = int(round(track.km(*a[:2], *others[0][:2])))
-        a = np.mean([a, others[0]], 0)
-    # done when the last run before the hour has been used and, for the hours of ECMWF, that too, or 12 hours have passed
-    done = far[1] < 6 and (h % 6 != 0 or gap is not None or near[0] <= -38 or NOW() - t > dt.timedelta(hours=12))
-    return [h, *np.round(a[:2], 2).tolist(), round(float(a[2]), 1), "both" if gap is not None else "gfs", far[1], gap, bool(done)]
+                return [h, *np.round(u[:2], 2).tolist(), round(u[2], 1), "ukv", fine[1], int(round(track.km(*u[:2], *place))) if five else None, fine[1] == 0, 1]
+    if not five:
+        return [h, None, "five", None, None, None, False, 0]
+    c, age, apart, n = five
+    return [h, *np.round(c[:2], 2).tolist(), round(float(c[2]), 1), "five", age, apart, False, n]
 
 
 NOW = lambda: dt.datetime.now(UTC)
@@ -351,13 +336,13 @@ def main(out):
             write(out, "tracks.json", new)
     keep()
     where = guess(t)
-    known = {p[0]: p for p in old.get("low", []) if p[-1]}
+    known = {p[0]: p for p in old.get("low", []) if p[1] is not None and p[4] == "ukv" and p[5] == 0}      # the rest is worked out again
     end = min(LAST, int(np.ceil((now - START).total_seconds() / 3600)) + 1)
     todo = [(h, g) for h in range(FIRST, end + 1) if h not in known and (g := where(h)) is not None]
 
     def safe(j):
         try:
-            return one(*j)
+            return one(*j, det)
         except Exception as x:
             print(f"::warning::live, hour {j[0]}: {type(x).__name__} {x}")
     with ThreadPoolExecutor(6) as ex:
