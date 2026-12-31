@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=18">
+<link rel="stylesheet" href="new-year.css?v=19">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -53,7 +53,7 @@
     <dl class="livefacts" id="liveFacts"></dl>
     <figure class="lv joined">
       <figcaption><b>Where the low is, with the radar, the satellite and the models</b><span id="lowSay"></span></figcaption>
-      <div class="onoff" id="liveLayers" role="group" aria-label="Layers on the map"><button type="button" data-l="runs" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Models</button><button type="button" data-l="radar" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Radar</button><button type="button" data-l="sat" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Satellite</button><button type="button" data-l="iso" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Isobars</button></div>
+      <div class="onoff" id="liveLayers" role="group" aria-label="Layers on the map"><button type="button" data-l="runs" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Models</button><button type="button" data-l="radar" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Radar</button><button type="button" data-l="sat" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Satellite</button><button type="button" data-l="iso" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Isobars</button><button type="button" data-l="chart" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>DWD charts</button></div>
       <div class="cols">
         <div class="view">
           <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
@@ -66,6 +66,7 @@
           <section data-for="radar"><h3>Radar</h3><p class="note" id="radSay" role="status"></p><div class="radkey" id="radKey"></div></section>
           <section data-for="sat"><h3>Satellite</h3><div class="seg" id="satKind" role="group" aria-label="Kind of satellite picture"><button type="button" data-s="clouds">Clouds</button><button type="button" data-s="air">Air masses</button></div><p class="note" id="satSay"></p></section>
           <section data-for="iso"><h3>Isobars</h3><p class="note" id="isoSay"></p></section>
+          <section data-for="chart"><h3>DWD charts</h3><p class="note" id="chartSay"></p></section>
         </div>
       </div>
     </figure>
@@ -75,7 +76,7 @@
         <li><i class="k line"></i><span><b>Dark line: the middle of five models.</b> Out at sea, it is the middle of where the newest main runs of ECMWF IFS, ECMWF AIFS, German ICON, Met Office Global and Canadian GDPS have the low. Each run starts from an analysis, a picture of the weather made from real measurements.</span></li>
         <li><i class="k dash"></i><span><b>Dotted part: an estimate.</b> Since the last analyses, the position is a forecast of a few hours from the same models. It is replaced when newer runs come in.</span></li>
         <li><i class="k near"></i><span><b>Near the British Isles: the Met Office.</b> Its 2 km model takes over once it has an analysis with the low inside its area. It makes a new one every hour, about 3 hours late.</span></li>
-        <li><i class="k mark"></i><span><b>Yellow marks: a second opinion.</b> This is where forecasters at <a href="https://opendata.dwd.de/weather/charts/analysis/">Deutscher Wetterdienst</a> mark the low on their surface chart, every 6 hours. The page reads the marks off the picture, to about 30 km.</span></li>
+        <li><i class="k mark"></i><span><b>Yellow marks: a second opinion.</b> This is where forecasters at <a href="https://opendata.dwd.de/weather/charts/analysis/">Deutscher Wetterdienst</a> mark the low on their surface chart, every 6 hours. The page reads the marks off the picture, to about 30 km, and shows every chart since 00:00 on 30 December. The first three, in white, are of an older low over eastern Canada.</span></li>
         <li><i class="k iso"></i><span><b>Isobars: measurements only.</b> They use the pressure at airports, buoys and platforms, and no model. The lines stop about 200 km from the nearest measurement.</span></li>
       </ul>
       <p class="note">It is not a direct measurement: hardly any ship or buoy is close to the low out at sea. The position can be some tens of km out, so small differences between models mean little. To keep it fair, the table below compares the models with the forecasters’ charts, or with the 2 km model near the UK, not with the middle of the models themselves. NOAA’s models are left out of the position, because their newest runs had the low furthest from the forecasters’ charts on 31 December. It updates about every 10 minutes.</p>
@@ -238,6 +239,6 @@
 <script src="snow-graphic.js?v=9"></script>
 <script type="module" src="new-year.js?v=10"></script>
 <script type="module" src="new-year-snow.js?v=8"></script>
-<script type="module" src="new-year-live.js?v=14"></script>
+<script type="module" src="new-year-live.js?v=15"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@ const BOTH = { ifs: 'ECMWF: IFS, ENS', aifs: 'ECMWF AI: AIFS', mogreps: 'Met Off
 const called = (r) => (r.k === 'det' ? SINGLE : NAMES)[r.id];
 // One fixed colour a model, wherever it appears. Every pair is far apart for normal and for colour-blind eyes; the lines have a white edge because gold and lilac are light.
 const COL = { ifs: '#0011ff', aifs: '#0088aa', mogreps: '#ee0077', gefs: '#cc8800', aigefs: '#883300', icon: '#8800aa', geps: '#bb77ff' };
-const BOX = { sea: [-58, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] };
+const BOX = { sea: [-68, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] };
 const PLACES = [['Galway', -9.05, 53.27], ['Kerry', -10.2, 52], ['Cork', -8.47, 51.9], ['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.6], ['Land\'s End', -5.71, 50.07], ['Plymouth', -4.14, 50.37], ['Pembroke', -4.91, 51.67], ['Cardiff', -3.18, 51.48], ['Bristol', -2.59, 51.45], ['Southampton', -1.4, 50.9], ['London', -.12, 51.5], ['Dover', 1.31, 51.13], ['Norwich', 1.3, 52.63], ['Birmingham', -1.9, 52.48], ['Aberystwyth', -4.08, 52.42], ['Liverpool', -2.98, 53.4], ['Leeds', -1.55, 53.8], ['Hull', -.33, 53.75], ['Newcastle', -1.61, 54.98], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Aberdeen', -2.1, 57.15], ['Inverness', -4.22, 57.48], ['Stornoway', -6.39, 58.2], ['Lerwick', -1.14, 60.15], ['Brest', -4.49, 48.39], ['Cherbourg', -1.62, 49.64], ['Calais', 1.86, 50.95], ['Amsterdam', 4.9, 52.37]];
 let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'det', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
 
@@ -28,6 +28,9 @@ function pos(t, h) {
   return t.length === 1 && t[0][0] === h ? t[0].slice(1, 4) : null;
 }
 let drawnBy = [], ref = '';                          // the marks on the forecasters' charts: [hour, lon, lat, issued]; what the table compares with
+// The marks from before our own tracker begins, read off the charts of 30 December, which the server only keeps for about two days. The first three are of an older low over
+// eastern Canada; the next mark is some 690 km further on, on the same front.
+const EARLY = [[-24, -65.18, 47.3], [-18, -64.48, 49.59], [-12, -63.63, 50.51], [-6, -55.55, 54.27]], PARENT = -12;
 let real = [];                                           // the low's path: the hours that have it
 const nowHour = () => (Date.now() - start) / 36e5;
 /** The time the page calls now: the real one, or the last hour of the data when that has not come for a while. */
@@ -93,8 +96,8 @@ const inBox = () => area || (real.length && pos(real, present())?.[0] > -17 ? 'i
 let spots = [];
 
 // ---------- the layers of the map ----------
-const layer = { runs: true, radar: true, sat: true, iso: true };      // the low itself is always there
-try { const k = localStorage.getItem('hocoStormLayers'); if (k !== null) for (const i in layer) layer[i] = k.split(' ').includes(i); else if (localStorage.getItem('hocoStormSat') === 'off') layer.sat = false; } catch { /* a private window */ }
+const layer = { runs: true, radar: true, sat: true, iso: true, chart: true };      // the low itself is always there
+try { const k = localStorage.getItem('hocoStormLayers'); if (k !== null) for (const i in layer) layer[i] = i === 'chart' ? !k.includes('-chart') : k.split(' ').includes(i); else if (localStorage.getItem('hocoStormSat') === 'off') layer.sat = false; } catch { /* a private window */ }
 
 // ---------- isobars from measurements ----------
 const LINES = '#5b6878'; let O = null; const lines = new Map();      // O: isobars.json
@@ -171,7 +174,7 @@ for (const b of $('satKind').children) b.onclick = () => { halt(); sat = b.datas
 /** still: for a picture to keep; rush: while something moves, with lighter tiles. */
 function drawLow(c, w, h, s, Z = null, still = false, rush = false) {
   const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = drawn(), list = layer.runs || same ? lots(T) : [], here = real.length ? pos(real, H) : null, taken = [];
-  const near = fine && v.k > 34 * s, coast = (line) => { if (near) ashore(c, v, w, h, line); else { land(c, v); if (line) c.stroke(); else c.fill('evenodd'); } };
+  const near = fine && v.k > 34 * s && v.lon(0) > -50, coast = (line) => { if (near) ashore(c, v, w, h, line); else { if (sea) outline(c, v, sea.rings); else land(c, v); if (line) c.stroke(); else c.fill('evenodd'); } };
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; coast(false);
   const photo = same ? 0 : satTime(H), rain = same ? 0 : radTime(H);
   if (photo) satState = drawSat(c, v, photo, Math.min(1.5, c.getTransform().a) * (timer ? .5 : 1));
@@ -186,6 +189,9 @@ function drawLow(c, w, h, s, Z = null, still = false, rush = false) {
   for (const r of list) line(r.t, photo ? '#ffffffe6' : '#ffffffb0', photo ? 4.6 : 4);
   for (const r of list) if (!pick || r.id !== on) line(r.t, COL[r.id] + (pick ? '4d' : ''), r.k === 'avg' ? 2.6 : 2, r.k === 'avg' ? DOTS : []);
   if (pick) for (const r of list) if (r.id === on) { line(r.t, '#fff', 6.5); line(r.t, COL[on], r.k === 'avg' ? 4 : 3.6, r.k === 'avg' ? [.1, 7.5] : []); }
+  // the forecasters' charts: a thin line from mark to mark, under the path of the low; dotted where the low formed anew
+  const charts = same ? drawnBy : layer.chart ? [...EARLY, ...drawnBy].filter(p => p[0] <= Math.max(H, present())) : [];
+  if (!same) for (let i = 1; i < charts.length; i++) { const q = [charts[i - 1], charts[i]], d = q[0][0] === PARENT ? [.1, 6] : []; line(q, INK, d.length ? 4.6 : 4.2, d); line(q, '#ffe27a', d.length ? 2.8 : 2, d); }
   // the lines answer the pointer too, not only the dots
   for (const r of list) for (let h = r.t[0][0]; h <= r.t.at(-1)[0]; h += .25) { const q = pos(r.t, h); if (q) spots.push([v.x(q[0]), v.y(q[1]), { ...r, p: q, h }]); }
   if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (photo) { if (b.length > 1) line(b, '#fff', 6); if (a.length > 1) line(a, '#fff', 6.4); } if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
@@ -196,12 +202,14 @@ function drawLow(c, w, h, s, Z = null, still = false, rush = false) {
   if (here && pick) { const q = marks.find(m => m.id === on); if (q) { c.beginPath(); c.moveTo(v.x(here[0]), v.y(here[1])); c.lineTo(v.x(q.p[0]), v.y(q.p[1])); c.lineWidth = 2 * s; c.strokeStyle = COL[on]; c.setLineDash([5 * s, 4 * s]); c.stroke(); c.setLineDash([]); } }
   for (const m of minor) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), 2.6 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = COL[m.id] + (pick && m.id !== on ? '66' : ''); c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
   for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 5.2 : 3.6) * s, 0, 7); c.fillStyle = COL[m.id]; c.fill(); c.lineWidth = 1.3 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
-  for (const p of drawnBy) if (p[0] <= Math.max(H, present())) {      // the forecasters' charts
-    const x = v.x(p[1]), y = v.y(p[2]), r = (Math.abs(p[0] - H) < .6 ? 7 : 5.4) * s; c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.lineWidth = 3.4 * s; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#ffe27a'; c.fill(); spots.push([x, y, null, null, null, null, p]);
+  for (const p of charts) {
+    const x = v.x(p[1]), y = v.y(p[2]), r = (Math.abs(p[0] - H) < .6 ? 7 : 5.4) * s; c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.lineWidth = 3.4 * s; c.strokeStyle = INK; c.stroke(); c.fillStyle = p[0] <= PARENT ? '#fff' : '#ffe27a'; c.fill(); spots.push([x, y, null, null, null, null, p]); taken.push([x - r, y - r, x + r, y + r]);
   }
   if (here) {
     const x = v.x(here[0]), y = v.y(here[1]); c.beginPath(); c.arc(x, y, 7.5 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 1.8 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${9.5 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + .5 * s); spots.push([x, y, null, here]);
   }
+  // their times, small, and only where there is room
+  if (!same) { c.font = `700 ${10.5 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const p of charts.slice().sort((a, b) => (a[0] % 24 !== 0) - (b[0] % 24 !== 0) || b[0] - a[0])) { const t = p[0] % 24 ? clock(at(p[0])) : stamp(p[0]), u = c.measureText(t).width / 2 + 3 * s, x = v.x(p[1]), y = v.y(p[2]); for (const d of [17, -17]) { const Y = y + d * s, b = [x - u, Y - 7 * s, x + u, Y + 7 * s]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || !free(b)) continue; taken.push(b); halo(c, t, x, Y, INK, '#ffffffe6', 3.4 * s); break; } } }
   c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, LINES, '#fff', 4 * s); } }
   // towns, to find your way on the radar
@@ -215,7 +223,7 @@ zoomable($('lowMap'), ZL);
 $('lowMap').addEventListener('pointermove', (e) => {
   const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y) + (s[2]?.h != null ? 6 : 0), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
   const [, , m, here, name, p, chart] = b[1], T = $('lowTip'), H = m?.h ?? shownHour();
-  if (chart) { const q = pos(real, chart[0]); return tip(T, x, y, r, el('b', { textContent: 'On the forecasters\u2019 chart (DWD)' }), `${stamp(chart[0])}${q ? `: ${apart(q, chart)}` : ''}`); }
+  if (chart) { const q = pos(real, chart[0]); return tip(T, x, y, r, el('b', { textContent: 'On the forecasters\u2019 chart (DWD)' }), `${stamp(chart[0])}${q ? `: ${apart(q, chart)}` : chart[0] <= PARENT ? ': the older low it came from' : ''}`); }
   if (name) return tip(T, x, y, r, el('b', { textContent: name }), `${Math.round(p)} hPa measured`);
   if (here) return tip(T, x, y, r, el('b', { textContent: `Storm Eric, ${hpa(here[2])}` }), `${where(here)} at ${stamp(H)}`);
   const o = real.length && H <= Math.ceil(present()) ? off(m.t, H, pos(real, H)) : null; tip(T, x, y, r, el('b', {}, swatch(m.id), called(m)[0] + (m.k === 'avg' ? ', average' : '')), `${stamp(H)}, run ${runName(m.run)}: ${hpa(m.p[2])}${o ? `, ${Math.round(o.km)} km ${o.way} of the low` : ''}`);
@@ -277,11 +285,12 @@ const swatch = (id) => { const i = el('i', { className: 'mc' }); i.style.backgro
 const shownIds = () => IDS.filter(i => lots(drawn()).some(r => r.id === i));
 function choose(id) { on = on === id ? '' : id; if (on && !layer.runs) turn('runs'); low(); table(); keys(); }
 function keys() {
+  { const C = drawnBy.at(-1), q = C && pos(real, C[0]); $('chartSay').textContent = `${C ? `Newest chart: ${stamp(C[0])}${q ? `, ${apart(q, C)}` : ''}. ` : ''}One every 6 hours, 2 to 5 hours late. White: an older low over Canada. From there the mark jumps 690 km (dotted), so the low probably formed anew.`; }
   $('lowModels').replaceChildren(el('span', { textContent: `${drawnName()}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
   const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
   const round = (fill, t) => { const x = it(INK, t); x.firstChild.className = 'spot'; x.firstChild.style.background = fill; return x; };
-  $('lowKey').replaceChildren(...(!layer.runs ? [] : [...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average')]), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(drawnBy.length ? [(() => { const x = it(INK, 'On the forecasters\u2019 chart (DWD), every 6 hours'); x.firstChild.className = 'chartmark'; x.firstChild.style.background = ''; return x; })()] : []), ...(layer.iso && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${layer.sat ? ' (white on the satellite)' : ''}`)] : []));
+  $('lowKey').replaceChildren(...(!layer.runs ? [] : [...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average')]), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(layer.chart ? [['On the forecasters\u2019 chart (DWD), every 6 hours', ''], ['The older low it came from', '#fff']].map(([t, b]) => { const x = it(INK, t); x.firstChild.className = 'chartmark'; x.firstChild.style.background = b; return x; }) : []), ...(layer.iso && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${layer.sat ? ' (white on the satellite)' : ''}`)] : []));
   for (const b of $('liveLayers').querySelectorAll('button')) b.setAttribute('aria-pressed', layer[b.dataset.l]); for (const d of document.querySelectorAll('#live [data-for]')) d.hidden = !layer[d.dataset.for];
 }
 /** The picker of runs next to the satellite: the newest ones, or those from an earlier run time. The comparison below follows it. */
@@ -313,7 +322,7 @@ $('lowBack').onclick = () => { halt(); const T = ticks(), i = T.findLastIndex(h 
 $('lowOn').onclick = () => { halt(); const T = ticks(), i = T.findIndex(h => h > shownHour() + .01); toTick(T, i < 0 ? T.length - 1 : i); };
 for (const b of $('lowSpan').children) b.onclick = () => { halt(); span = +b.dataset.h; hour = null; all(); };
 function turn(k) {
-  halt(); layer[k] = !layer[k]; try { localStorage.setItem('hocoStormLayers', Object.keys(layer).filter(i => layer[i]).join(' ')); } catch { /* a private window */ }
+  halt(); layer[k] = !layer[k]; try { localStorage.setItem('hocoStormLayers', [...Object.keys(layer).filter(i => layer[i]), ...(layer.chart ? [] : ['-chart'])].join(' ')); } catch { /* a private window */ }
   if (k === 'runs' && hour > ticks().at(-1)) hour = null; clockLow(); keys(); low(); if (k === 'sat') latestSat(); if (k === 'radar') latest();
 }
 for (const b of $('liveLayers').querySelectorAll('button')) b.onclick = () => turn(b.dataset.l);
@@ -357,7 +366,7 @@ function ashore(c, v, w, h, line) {
   if (!line) { shore(c, v); return go(); }
   c.beginPath(); for (const r of fine.rings) for (let j = 2, on = false; j < r.length; j += 2) { if (rim(r[j], r[j + 1]) && rim(r[j - 2], r[j - 1])) { on = false; continue; } if (!on) c.moveTo(v.x(r[j - 2]), v.y(r[j - 1])); c.lineTo(v.x(r[j]), v.y(r[j + 1])); on = true; } go();
 }
-const shore = (c, v) => { c.beginPath(); for (const r of fine.rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } };
+const shore = (c, v) => outline(c, v, fine.rings), outline = (c, v, rings) => { c.beginPath(); for (const r of rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } };
 /** Draws the rain of time t. While something moves, the light tiles do. How many tiles are here, and how many it needs. */
 function drawRain(c, v, t, sharp, rush) {
   const need = cover(v, sharp), got = ([z, x, y]) => tiles.get(`${t}/${z}/${x}/${y}`), ask = (p) => { const q = tile(t, ...p); if (q.ok === null) q.done.then((ok) => { if (ok && t === radTime(shownHour())) soonLow(); }); return q; }, all = need.every(p => got(p)?.ok), light = all ? [] : cover(v, Math.min(sharp, lighter()));
@@ -399,22 +408,22 @@ $('radKey').replaceChildren(...KEY.map(([n, cols]) => el('div', {}, el('span', {
 // ---------- pictures ----------
 const foot = (P, W, H, a, b) => { P.fit(500, 19.5, a, W - 2 * M); P.text(a, M, H - 56, SOFT); P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
 /** How the tracker works, in a few lines on a picture, from height y down; short leaves out what only the map of the low needs. */
-function how({ c, F, text, fit }, W, y, short = false) {
+function how({ c, F, text, fit }, W, y, short = false, marked = true) {
   const last = checked(), mark = (x, y) => { c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 11, y); c.lineTo(x, y + 11); c.lineTo(x - 11, y); c.closePath(); c.lineWidth = 5; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#ffe27a'; c.fill(); };
   F(800, 25); text('How the tracker works', M, y, INK);
   const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the middle of five models (ECMWF IFS and AIFS, ICON, Met Office, GDPS). Near the UK: the Met Office 2 km model.`],
     ['dash', 'L: the low. Dotted: an estimate since then, a short forecast from the same models.'],
-    ...(drawnBy.length ? [['mark', 'Yellow: where forecasters at Deutscher Wetterdienst mark the low on their chart, read to about 30 km.']] : []), ...(short ? [] : [['dot', 'Dots: where each run has the low at this time. Rings: the same, for an ensemble average.']])];
+    ...(marked ? [['mark', `Yellow: where forecasters at Deutscher Wetterdienst mark the low on their charts, read to about 30 km.${same ? '' : ' White: the older low it came from.'}`]] : []), ...(short ? [] : [['dot', 'Dots: where each run has the low at this time. Rings: the same, for an ensemble average.']])];
   L.forEach(([k, t], i) => {
     const Y = y + 40 + i * 34; c.fillStyle = INK; if (k === 'line') c.fillRect(M, Y - 11, 34, 6); else if (k === 'dash') for (const d of [0, 13, 26]) c.fillRect(M + d, Y - 11, 8, 6); else if (k === 'mark') mark(M + 17, Y - 8); else { c.beginPath(); c.arc(M + 9, Y - 8, 6, 0, 7); c.fill(); c.beginPath(); c.arc(M + 27, Y - 8, 5, 0, 7); c.lineWidth = 3; c.strokeStyle = INK; c.stroke(); }
     fit(500, 22, t, W - 2 * M - 50); text(t, M + 50, Y, SOFT);
   });
   return y + 40 + L.length * 34;
 }
-const howHigh = (short) => 40 + (2 + (drawnBy.length > 0) + !short) * 34;
+const howHigh = (short, marked) => 40 + (2 + marked + !short) * 34;
 const credit = (P, W, H, b) => { P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
 $('saveLow').onclick = async () => {
-  halt(); await ready(); const W = 1600, h = 1314, H0 = shownHour(), photo = satTime(H0), rain = radTime(H0), extra = photo || rain ? 30 : 0, y = 196 + h + 46, H = y + 129 + (layer.runs ? 85 : 0) + (rain ? 54 : 0) + howHigh(!layer.runs) + extra;
+  halt(); await ready(); const W = 1600, h = 1314, H0 = shownHour(), photo = satTime(H0), rain = radTime(H0), extra = photo || rain ? 30 : 0, y = 196 + h + 46, H = y + 129 + (layer.runs ? 85 : 0) + (rain ? 54 : 0) + howHigh(!layer.runs, layer.chart) + extra;
   const P = page(W, H, layer.runs ? 'Storm Eric: where the low is' : rain ? 'Storm Eric on the radar' : 'Storm Eric live', L.made), { cv, c, F, text } = P, q = layer.iso ? sounding(H0) : null;
   const base = view(W, h, BOX[inBox()], true), v = ZL.s > 1 ? through(base, ZL) : base; const B = $('saveLow'), after = (ms) => new Promise(r => setTimeout(r, ms)), jobs = [];
   if (rain) jobs.push(Promise.race([Promise.all(cover(v, 1.4).map(a => tile(rain, ...a).done)), after(9000)]));
@@ -430,16 +439,16 @@ $('saveLow').onclick = async () => {
     shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Z = Y + 47 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Z - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Z, INK); }); Y += 85;
   }
   if (rain) { Y += 54; x = M; F(600, 22); const t = `Radar at ${clock(new Date(rain))}:`; text(t, x, Y, INK); x += c.measureText(t).width + 22; for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, Y - 18, 30, 22); x += 30; } text(n, x + 10, Y, INK); x += c.measureText(n).width + 44; } }
-  how(P, W, Y + 54, !layer.runs); const b = 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.';
+  how(P, W, Y + 54, !layer.runs, layer.chart); const b = 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.';
   if (extra) foot(P, W, H, [photo && `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}.`, rain && 'Radar: DTN. Its split into rain, sleet and snow is an estimate.'].filter(Boolean).join(' '), b); else credit(P, W, H, b); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
-  const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 100 + howHigh(true) + 34, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
+  const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 100 + howHigh(true, drawnBy.length > 0) + 34, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
   const was = hour, box = area; hour = h; if (truth(h)[0] < -17) area = 'sea'; same = true; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); same = false; hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', charted() ? '' : 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
   for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(called(r)[0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); if (o.p !== null) text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
   { const t = charted() ? `Compared with the yellow mark of ${stamp(h)}. A chart gives no exact pressure. Small differences mean little.` : `Compared with the Met Office 2 km model\u2019s analysis of ${stamp(h)}. Small differences mean little.`; P.fit(500, 22, t, W - 2 * M); text(t, M, y + 52, SOFT); }
-  how(P, W, y + 104, true); credit(P, W, H, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
+  same = true; how(P, W, y + 104, true, drawnBy.length > 0); same = false; credit(P, W, H, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
 };
 
 // ---------- loading ----------
@@ -451,6 +460,8 @@ async function load() {
   L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); drawnBy = (l.chart || []).filter(p => p[1] !== null); $('live').hidden = false; all();
 }
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) low(); }, 120); });
+let sea = null;      // the coasts of the whole North Atlantic, from Canada to Europe
+fetch(HERE + 'coast-atlantic.json').then(r => r.json()).then(c => { sea = c; if (L) low(); }).catch(() => { });
 document.fonts?.ready.then(() => { if (L) low(); });
 load().then(() => { latest(); latestSat(); fetch('data/snow-draw/coast.json').then(r => r.json()).then(c => { fine = c; low(); }).catch(() => { }); }).catch(() => { });
 setInterval(() => { if (document.hidden || !L) return; latest(); latestSat(); if (hour === null && !timer) { words(); clockLow(); low(); } }, 6e4);
