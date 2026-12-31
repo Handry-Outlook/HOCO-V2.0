@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=17">
+<link rel="stylesheet" href="new-year.css?v=18">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -51,25 +51,24 @@
     <h2 id="h-live">Storm Eric live</h2>
     <p class="sub" id="liveSay" role="status"></p>
     <dl class="livefacts" id="liveFacts"></dl>
-    <div class="livemaps">
-      <figure class="lv">
-        <figcaption><b>Where the low is, and where the models put it</b><span id="lowSay"></span></figcaption>
-        <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
-        <div class="clock" role="group" aria-label="Time on the low's map"><button type="button" class="btn icon" id="lowBack" aria-label="One hour earlier">‹</button><input id="lowTime" type="range" step="1" aria-label="Time"><button type="button" class="btn icon" id="lowOn" aria-label="One hour later">›</button><output id="lowOut" for="lowTime"></output><button type="button" class="btn" id="lowNow" aria-pressed="true">Now</button></div>
-        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div><div class="seg" id="satKind" role="group" aria-label="Satellite picture"><button type="button" data-s="clouds">Satellite</button><button type="button" data-s="air">Air masses</button><button type="button" data-s="off">No satellite</button></div><div class="step" role="group" aria-label="Model runs on the map"><button type="button" class="btn icon" id="lowRunOlder" aria-label="Earlier runs on the map">‹</button><select id="lowRun" aria-label="Model runs on the map"></select><button type="button" class="btn icon" id="lowRunNewer" aria-label="Later runs on the map">›</button></div><button type="button" class="btn" id="isoOn" aria-pressed="true" hidden>Measured isobars</button><button type="button" class="btn" id="saveLow">Save as a picture</button></div>
-        <p class="note isosay" id="satSay" hidden></p>
-        <p class="note isosay" id="isoSay" hidden></p>
-        <div class="modelkey" id="lowModels" role="group" aria-label="Pick out a model on the map"></div>
-        <div class="legend" id="lowKey"></div>
-      </figure>
-      <figure class="lv">
-        <figcaption><b>Radar: rain, sleet and snow</b><span id="radSay" role="status"></span></figcaption>
-        <div class="hold"><canvas id="radMap" role="img" aria-label="Radar map of rain, sleet and snow over the British Isles"></canvas></div>
-        <div class="clock" role="group" aria-label="Time on the radar"><button type="button" class="btn icon" id="radPlay" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button><input id="radTime" type="range" min="0" step="1" aria-label="Radar time"><output id="radOut" for="radTime"></output><button type="button" class="btn" id="radNow" aria-pressed="true">Newest</button></div>
-        <div class="tools"><div class="seg" id="radSpan" role="group" aria-label="How far back"><button type="button" data-h="3" aria-pressed="true">3 hours</button><button type="button" data-h="6" aria-pressed="false">6</button><button type="button" data-h="12" aria-pressed="false">12</button><button type="button" data-h="24" aria-pressed="false">24</button></div><button type="button" class="btn" id="saveRadar">Save as a picture</button></div>
-        <div class="radkey" id="radKey"></div>
-      </figure>
-    </div>
+    <figure class="lv joined">
+      <figcaption><b>Where the low is, with the radar, the satellite and the models</b><span id="lowSay"></span></figcaption>
+      <div class="onoff" id="liveLayers" role="group" aria-label="Layers on the map"><button type="button" data-l="runs" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Models</button><button type="button" data-l="radar" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Radar</button><button type="button" data-l="sat" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Satellite</button><button type="button" data-l="iso" aria-pressed="true"><i><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.8 2.8L10 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>Isobars</button></div>
+      <div class="cols">
+        <div class="view">
+          <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
+          <div class="clock" role="group" aria-label="Time on the map"><button type="button" class="btn icon" id="lowPlay" aria-label="Play"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg></button><button type="button" class="btn icon" id="lowBack" aria-label="One step earlier">‹</button><input id="lowTime" type="range" step="1" aria-label="Time"><button type="button" class="btn icon" id="lowOn" aria-label="One step later">›</button><output id="lowOut" for="lowTime"></output><button type="button" class="btn" id="lowNow" aria-pressed="true">Now</button></div>
+          <div class="tools"><div class="seg" id="lowSpan" role="group" aria-label="Hours on the slider"><button type="button" data-h="0" aria-pressed="true">Whole storm</button><button type="button" data-h="3" aria-pressed="false">Last 3 h</button><button type="button" data-h="6" aria-pressed="false">6 h</button><button type="button" data-h="12" aria-pressed="false">12 h</button><button type="button" data-h="24" aria-pressed="false">24 h</button></div><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div><button type="button" class="btn" id="saveLow">Save as a picture</button></div>
+          <div class="legend" id="lowKey" role="group" aria-label="Lines and marks on the map"></div>
+        </div>
+        <div class="side">
+          <section data-for="runs"><h3>Models</h3><div class="step" role="group" aria-label="Model runs on the map"><button type="button" class="btn icon" id="lowRunOlder" aria-label="Earlier runs on the map">‹</button><select id="lowRun" aria-label="Model runs on the map"></select><button type="button" class="btn icon" id="lowRunNewer" aria-label="Later runs on the map">›</button></div><div class="modelkey" id="lowModels" role="group" aria-label="Pick out a model on the map"></div></section>
+          <section data-for="radar"><h3>Radar</h3><p class="note" id="radSay" role="status"></p><div class="radkey" id="radKey"></div></section>
+          <section data-for="sat"><h3>Satellite</h3><div class="seg" id="satKind" role="group" aria-label="Kind of satellite picture"><button type="button" data-s="clouds">Clouds</button><button type="button" data-s="air">Air masses</button></div><p class="note" id="satSay"></p></section>
+          <section data-for="iso"><h3>Isobars</h3><p class="note" id="isoSay"></p></section>
+        </div>
+      </div>
+    </figure>
     <div class="how" id="how">
       <h3 class="h3">How the tracker works</h3>
       <ul>
@@ -239,6 +238,6 @@
 <script src="snow-graphic.js?v=9"></script>
 <script type="module" src="new-year.js?v=10"></script>
 <script type="module" src="new-year-snow.js?v=8"></script>
-<script type="module" src="new-year-live.js?v=13"></script>
+<script type="module" src="new-year-live.js?v=14"></script>
 </body>
 </html>

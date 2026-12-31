@@ -1,4 +1,4 @@
-// New Year Watch, the live part: where the low is, the radar, and how far off each model is.
+// New Year Watch, the live part: one map of the low with the models, the radar, the satellite and measured isobars, and how far off each model is.
 // live.json and tracks.json come from scripts/new-year/live.py; the radar pictures come straight from DTN, as on RadarLoop.
 import { $, el, view, sheet, land, abroad, shapes, soft, finer, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M } from './new-year.js?v=10';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
@@ -11,7 +11,7 @@ const BOTH = { ifs: 'ECMWF: IFS, ENS', aifs: 'ECMWF AI: AIFS', mogreps: 'Met Off
 const called = (r) => (r.k === 'det' ? SINGLE : NAMES)[r.id];
 // One fixed colour a model, wherever it appears. Every pair is far apart for normal and for colour-blind eyes; the lines have a white edge because gold and lilac are light.
 const COL = { ifs: '#0011ff', aifs: '#0088aa', mogreps: '#ee0077', gefs: '#cc8800', aigefs: '#883300', icon: '#8800aa', geps: '#bb77ff' };
-const BOX = { sea: [-58, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] }, RAD = [-10.9, 49.6, 2.3, 59.4];
+const BOX = { sea: [-58, 45, 9, 65], isles: [-19, 47.6, 6, 60.8] };
 const PLACES = [['Galway', -9.05, 53.27], ['Kerry', -10.2, 52], ['Cork', -8.47, 51.9], ['Dublin', -6.26, 53.35], ['Belfast', -5.93, 54.6], ['Land\'s End', -5.71, 50.07], ['Plymouth', -4.14, 50.37], ['Pembroke', -4.91, 51.67], ['Cardiff', -3.18, 51.48], ['Bristol', -2.59, 51.45], ['Southampton', -1.4, 50.9], ['London', -.12, 51.5], ['Dover', 1.31, 51.13], ['Norwich', 1.3, 52.63], ['Birmingham', -1.9, 52.48], ['Aberystwyth', -4.08, 52.42], ['Liverpool', -2.98, 53.4], ['Leeds', -1.55, 53.8], ['Hull', -.33, 53.75], ['Newcastle', -1.61, 54.98], ['Edinburgh', -3.19, 55.95], ['Glasgow', -4.25, 55.86], ['Aberdeen', -2.1, 57.15], ['Inverness', -4.22, 57.48], ['Stornoway', -6.39, 58.2], ['Lerwick', -1.14, 60.15], ['Brest', -4.49, 48.39], ['Cherbourg', -1.62, 49.64], ['Calais', 1.86, 50.95], ['Amsterdam', 4.9, 52.37]];
 let L = null, R = {}, start = 0, hour = null, area = null, asOf = null, kind = 'det', on = '';      // hour: null for now; asOf: the run time compared, null for the usual one; on: the model picked out
 
@@ -88,12 +88,16 @@ function compare(T, h) {
 
 // ---------- the map of the low ----------
 const formed = () => real.length && pos(real, present()) !== null;
-const ZL = lens(() => low(), 8), shownHour = () => hour ?? (formed() ? present() : Math.max(present(), median(runs(drawn()).map(r => r.t[0][0]))));      // before it forms: when most models have it
+const ZL = lens(() => { hurry(); low(); }, 14), shownHour = () => hour ?? (formed() ? present() : Math.max(present(), median(runs(drawn()).map(r => r.t[0][0]))));      // before it forms: when most models have it
 const inBox = () => area || (real.length && pos(real, present())?.[0] > -17 ? 'isles' : 'sea');
 let spots = [];
 
+// ---------- the layers of the map ----------
+const layer = { runs: true, radar: true, sat: true, iso: true };      // the low itself is always there
+try { const k = localStorage.getItem('hocoStormLayers'); if (k !== null) for (const i in layer) layer[i] = k.split(' ').includes(i); else if (localStorage.getItem('hocoStormSat') === 'off') layer.sat = false; } catch { /* a private window */ }
+
 // ---------- isobars from measurements ----------
-const LINES = '#5b6878'; let O = null, isoOn = true; const lines = new Map();      // O: isobars.json
+const LINES = '#5b6878'; let O = null; const lines = new Map();      // O: isobars.json
 /** The hour of measurements that belongs to a time on the map: the same hour, or for now the newest one of the last 2 hours. */
 function sounding(H) { if (!O) return null; const x = O.hours.filter(q => q.h <= H + .6 && q.h > H - 2.1).at(-1); return x && (hour === null || Math.abs(x.h - H) < .6) ? x : null; }
 function isobars(q) {
@@ -122,9 +126,10 @@ const SATS = {
   air: { layer: 'msg_fes:rgb_airmass', step: 15, say: 'Red and orange: dry air sinking from high up, which can make a low deepen fast. Blue and violet: cold air. Green: warm air. White: thick, high cloud. Colours are less reliable towards the far north and west.' },
 };
 let sat = 'clouds', satBad = false, satLast = ''; const satNew = {}, sats = new Map(), SMAX = 6, MERC = 20037508.342789;
-try { const k = localStorage.getItem('hocoStormSat'); if (k === 'off' || SATS[k]) sat = k; } catch { /* a private window */ }
+try { const k = localStorage.getItem('hocoStormSat'); if (SATS[k]) sat = k; } catch { /* a private window */ }
 /** The time of the picture for an hour on the map: the last one before it, or 0 when that hour has none yet. */
-function satTime(H) { const S = SATS[sat], n = satNew[sat]; if (!S || !n) return 0; const t = start + H * 36e5; return t > n + 5.4e6 ? 0 : Math.min(n, Math.floor(t / S.step / 6e4) * S.step * 6e4); }
+function satTime(H) { const n = satNew[sat], st = (timer ? LOOP[span] : SATS[sat].step) * 6e4; if (!layer.sat || !n) return 0; const t = start + H * 36e5; return t > n + 5.4e6 ? 0 : Math.min(n, Math.floor(t / st) * st); }
+const LOOP = { 0: 180, 3: 30, 6: 60, 12: 120, 24: 180 };      // minutes between two satellite pictures while playing: that server is too slow for all of them
 let satOut = 0; const satQueue = [];                      // no more than 6 squares at a time: the server slows down whoever asks for more
 const satNext = () => { while (satOut < 6 && satQueue.length) { satOut++; satQueue.pop()(); } };
 function satTile(kind, t, z, x, y, tries = 0) {
@@ -151,26 +156,32 @@ function drawSat(c, v, t, sharp) {
 let nextLow = 0; const soonLow = () => { nextLow ||= setTimeout(() => { nextLow = 0; low(); }, 60); };
 /** The newest picture there is: tried from 15 minutes ago backwards. */
 async function latestSat() {
-  const k = sat, S = SATS[k]; if (!S || !L) return; const st = S.step * 6e4, t0 = Math.floor((Date.now() - 9e5) / st) * st;
+  const k = sat, S = SATS[k]; if (!layer.sat || !L) return; const st = S.step * 6e4, t0 = Math.floor((Date.now() - 9e5) / st) * st;
   if (!satNew[k]) for (const i of [1, 2]) satTile(k, t0 - i * st, 3, 3, 2, 9);      // the first time, the next two are asked for as well
-  for (let i = 0; i < 9; i++) { const t = t0 - i * st; if (t <= (satNew[k] || 0)) return; if (await satTile(k, t, 3, 3, 2, 9).done) { satNew[k] = t; satBad = false; if (sat === k) { low(); satWords(); } return; } if (sat !== k) return; }
+  for (let i = 0; i < 9; i++) { const t = t0 - i * st; if (t <= (satNew[k] || 0)) return; if (await satTile(k, t, 3, 3, 2, 9).done) { satNew[k] = t; satBad = false; if (sat === k) { low(); satWords(); } return; } if (sat !== k || !layer.sat) return; }
   if (!satNew[k]) { satBad = true; satWords(); }
 }
 let satState = [1, 1];
 function satWords() {
-  for (const b of $('satKind').children) b.setAttribute('aria-pressed', b.dataset.s === sat); const S = SATS[sat], t = S && satTime(shownHour()); $('satSay').hidden = !S; if (!S) return;
-  $('satSay').textContent = satBad && !satNew[sat] ? 'The satellite pictures cannot be reached at the moment. They are tried again every minute.' : !satNew[sat] ? 'Loading the satellite picture…' : !t ? 'No satellite picture for a time that is still to come.' : `Satellite picture of ${stamp((t - start) / 36e5)}${satState[0] < satState[1] ? ', loading…' : ''}. ${S.say} © EUMETSAT`;
+  for (const b of $('satKind').children) b.setAttribute('aria-pressed', b.dataset.s === sat); const S = SATS[sat], t = satTime(shownHour()); if (!layer.sat) return;
+  $('satSay').textContent = satBad && !satNew[sat] ? 'The satellite pictures cannot be reached at the moment. They are tried again every minute.' : !satNew[sat] ? 'Loading the satellite picture…' : !t ? 'No satellite picture for a time that is still to come.' : `Satellite picture of ${stamp((t - start) / 36e5)}${timer ? ': fewer and less sharp while playing' : satState[0] < satState[1] ? ', loading…' : ''}. ${S.say} © EUMETSAT`;
 }
-for (const b of $('satKind').children) b.onclick = () => { sat = b.dataset.s; satLast = ''; try { localStorage.setItem('hocoStormSat', sat); } catch { /* a private window */ } low(); keys(); latestSat(); };
+for (const b of $('satKind').children) b.onclick = () => { halt(); sat = b.dataset.s; satLast = ''; try { localStorage.setItem('hocoStormSat', sat); } catch { /* a private window */ } low(); keys(); latestSat(); };
 
-function drawLow(c, w, h, s, Z = null) {
-  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = drawn(), list = lots(T), here = real.length ? pos(real, H) : null, taken = [];
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd');
-  const photo = same ? 0 : satTime(H); if (photo) { satState = drawSat(c, v, photo, Math.min(1.5, c.getTransform().a)); land(c, v); c.lineWidth = 2.4 * s; c.strokeStyle = '#0b142480'; c.stroke(); } c.lineWidth = (photo ? 1.1 : .8) * s; c.strokeStyle = photo ? '#ffe27a' : '#93a5ba'; c.stroke();
+/** still: for a picture to keep; rush: while something moves, with lighter tiles. */
+function drawLow(c, w, h, s, Z = null, still = false, rush = false) {
+  const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = drawn(), list = layer.runs || same ? lots(T) : [], here = real.length ? pos(real, H) : null, taken = [];
+  const near = fine && v.k > 34 * s, coast = (line) => { if (near) ashore(c, v, w, h, line); else { land(c, v); if (line) c.stroke(); else c.fill('evenodd'); } };
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; coast(false);
+  const photo = same ? 0 : satTime(H), rain = same ? 0 : radTime(H);
+  if (photo) satState = drawSat(c, v, photo, Math.min(1.5, c.getTransform().a) * (timer ? .5 : 1));
+  if (photo && rain) { c.fillStyle = '#0b142438'; c.fillRect(0, 0, w, h); }      // a darker satellite, so that the radar stands out
+  if (rain) radState = drawRain(c, v, rain, still ? 1.4 : dense(), rush);
+  if (photo) { c.lineWidth = 2.4 * s; c.strokeStyle = '#0b142480'; coast(true); } c.lineWidth = (photo ? 1.1 : rain ? 1 : .8) * s; c.strokeStyle = photo ? '#ffe27a' : rain ? '#46566b' : '#93a5ba'; coast(true);
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
   const free = (b) => taken.every(t => b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]);
-  const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s, !!photo) : [];
+  const seen = layer.iso ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s, !!photo) : [];
   const pick = list.some(r => r.id === on), DOTS = [.1, 5];      // solid: the deterministic run; dotted: the average of the ensemble
   for (const r of list) line(r.t, photo ? '#ffffffe6' : '#ffffffb0', photo ? 4.6 : 4);
   for (const r of list) if (!pick || r.id !== on) line(r.t, COL[r.id] + (pick ? '4d' : ''), r.k === 'avg' ? 2.6 : 2, r.k === 'avg' ? DOTS : []);
@@ -193,11 +204,13 @@ function drawLow(c, w, h, s, Z = null) {
   }
   c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, LINES, '#fff', 4 * s); } }
+  // towns, to find your way on the radar
+  if (rain && v.k > 24 * s) { c.font = `600 ${11.5 * s}px ${FONT}`; for (const [n, lo, la] of ORDER) { const x = v.x(lo), y = v.y(la), b = [x - 6 * s, y - 9 * s, x + 8 * s + c.measureText(n).width, y + 9 * s]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || !free([b[0], b[1] - 5 * s, b[2] + 10 * s, b[3] + 5 * s])) continue; taken.push(b); c.beginPath(); c.arc(x, y, 2.4 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 1.2 * s; c.strokeStyle = '#fff'; c.stroke(); c.textAlign = 'left'; halo(c, n, x + 6 * s, y, INK, '#ffffffd9', 3 * s); } }
   // measured pressure, once there is room for it
   if (seen && v.k > 38 * s) for (const [i, p] of Object.entries(seen.p)) { const [name, lo, la] = O.places[i] || []; if (!name) continue; const x = v.x(lo), y = v.y(la); if (x < 0 || y < 0 || x > w || y > h) continue; const b = [x - 14 * s, y - 8 * s, x + 14 * s, y + 8 * s]; if (!free(b)) continue; taken.push(b); c.font = `600 ${11 * s}px ${FONT}`; c.textAlign = 'center'; halo(c, String(Math.round(p)), x, y, '#33475f', '#fff', 3 * s); spots.push([x, y, null, null, name, p]); }
   c.restore();
 }
-function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL); satWords(); }
+function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL, false, !calm || !!timer); satWords(); radWords(); }
 zoomable($('lowMap'), ZL);
 $('lowMap').addEventListener('pointermove', (e) => {
   const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y) + (s[2]?.h != null ? 6 : 0), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
@@ -262,13 +275,14 @@ function grid(h, th) {
 }
 const swatch = (id) => { const i = el('i', { className: 'mc' }); i.style.background = COL[id]; return i; };
 const shownIds = () => IDS.filter(i => lots(drawn()).some(r => r.id === i));
-function choose(id) { on = on === id ? '' : id; low(); table(); keys(); }
+function choose(id) { on = on === id ? '' : id; if (on && !layer.runs) turn('runs'); low(); table(); keys(); }
 function keys() {
   $('lowModels').replaceChildren(el('span', { textContent: `${drawnName()}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
   const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
   const round = (fill, t) => { const x = it(INK, t); x.firstChild.className = 'spot'; x.firstChild.style.background = fill; return x; };
-  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average'), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(drawnBy.length ? [(() => { const x = it(INK, 'On the forecasters\u2019 chart (DWD), every 6 hours'); x.firstChild.className = 'chartmark'; x.firstChild.style.background = ''; return x; })()] : []), ...(isoOn && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${SATS[sat] ? ' (white on the satellite)' : ''}`)] : []));
+  $('lowKey').replaceChildren(...(!layer.runs ? [] : [...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average')]), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(drawnBy.length ? [(() => { const x = it(INK, 'On the forecasters\u2019 chart (DWD), every 6 hours'); x.firstChild.className = 'chartmark'; x.firstChild.style.background = ''; return x; })()] : []), ...(layer.iso && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${layer.sat ? ' (white on the satellite)' : ''}`)] : []));
+  for (const b of $('liveLayers').querySelectorAll('button')) b.setAttribute('aria-pressed', layer[b.dataset.l]); for (const d of document.querySelectorAll('#live [data-for]')) d.hidden = !layer[d.dataset.for];
 }
 /** The picker of runs next to the satellite: the newest ones, or those from an earlier run time. The comparison below follows it. */
 function runPick() {
@@ -278,18 +292,31 @@ function runPick() {
 }
 function clockLow() {
   runPick();
-  const a = real.length ? real[0][0] : Math.min(...lots(drawn()).map(r => r.t[0][0])), z = Math.max(...lots(drawn()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
-  $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
-  $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
-  $('isoSay').textContent = q ? `Isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
+  const T = ticks(), H = shownHour(), E = $('lowTime'); E.min = 0; E.max = T.length - 1; E.value = spotOf(T); const now = hour === null;
+  $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').setAttribute('aria-pressed', now);
+  $('isoSay').textContent = q ? `Isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= T[0] + .01; $('lowOn').disabled = H >= T.at(-1) - .01 || (now && !!span); for (const b of $('lowSpan').children) b.setAttribute('aria-pressed', +b.dataset.h === span);
   const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'up to the last analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
   $('lowMap').ariaLabel = `Map of the low and the models at ${$('lowSay').textContent}`; for (const b of $('lowArea').children) b.setAttribute('aria-pressed', b.dataset.a === inBox());
 }
 function all() { words(); clockLow(); low(); table(); keys(); }
-const go = (h) => { hour = h; clockLow(); low(); table(); };
-$('lowTime').oninput = (e) => go(+e.target.value); $('lowNow').onclick = () => go(formed() ? null : Math.floor(present()));
-$('isoOn').onclick = () => { isoOn = !isoOn; clockLow(); low(); keys(); };
-$('lowBack').onclick = () => go(Math.max(+$('lowTime').min, Math.ceil(shownHour()) - 1)); $('lowOn').onclick = () => go(Math.min(+$('lowTime').max, Math.floor(shownHour()) + 1));
+// one slider for every layer: the whole storm by the hour, forecast included, or the last hours in the steps of the radar
+let span = 0; const STEP = { 3: 1, 6: 2, 12: 4, 24: 6 };              // steps of 5 minutes
+function ticks() {
+  if (span) { const st = STEP[span] / 12, z = newest ? (newest - start) / 36e5 : Math.floor(present() * 12) / 12, n = Math.round(span / st); return Array.from({ length: n + 1 }, (_, i) => z - (n - i) * st); }
+  const l = lots(drawn()), a = Math.floor(Math.min(real.length ? real[0][0] : Math.min(...l.map(r => r.t[0][0])), present())), z = Math.max(...(layer.runs ? l.map(r => r.t.at(-1)[0]) : []), Math.ceil(present())); return Array.from({ length: z - a + 1 }, (_, i) => a + i);
+}
+const spotOf = (T) => hour === null && span ? T.length - 1 : T.reduce((b, h, i) => Math.abs(h - shownHour()) < Math.abs(T[b] - shownHour()) ? i : b, 0);
+const go = (h, light = false) => { hour = h; clockLow(); low(); if (!light) table(); };
+const toTick = (T, i, light) => { i = Math.max(0, Math.min(T.length - 1, i)); go(span && i === T.length - 1 ? null : T[i], light); };
+$('lowTime').oninput = (e) => { halt(); hurry(); toTick(ticks(), +e.target.value); }; $('lowNow').onclick = () => { halt(); calm = true; go(null); };
+$('lowBack').onclick = () => { halt(); const T = ticks(), i = T.findLastIndex(h => h < shownHour() - .01); toTick(T, span && hour === null ? T.length - 2 : i); };
+$('lowOn').onclick = () => { halt(); const T = ticks(), i = T.findIndex(h => h > shownHour() + .01); toTick(T, i < 0 ? T.length - 1 : i); };
+for (const b of $('lowSpan').children) b.onclick = () => { halt(); span = +b.dataset.h; hour = null; all(); };
+function turn(k) {
+  halt(); layer[k] = !layer[k]; try { localStorage.setItem('hocoStormLayers', Object.keys(layer).filter(i => layer[i]).join(' ')); } catch { /* a private window */ }
+  if (k === 'runs' && hour > ticks().at(-1)) hour = null; clockLow(); keys(); low(); if (k === 'sat') latestSat(); if (k === 'radar') latest();
+}
+for (const b of $('liveLayers').querySelectorAll('button')) b.onclick = () => turn(b.dataset.l);
 for (const b of $('lowArea').children) b.onclick = () => { area = b.dataset.a; whole(ZL); clockLow(); low(); };
 for (const b of $('offKind').children) b.onclick = () => { kind = b.dataset.k; for (const x of $('offKind').children) x.setAttribute('aria-pressed', x === b); all(); };
 for (const b of $('offRef').children) b.onclick = () => { ref = b.dataset.r; table(); };
@@ -300,10 +327,10 @@ $('offWhen').onchange = (e) => pickRun(e.target.value); $('offOlder').onclick = 
 
 // ---------- the radar ----------
 const FIVE = 3e5, url = (t, z, x, y) => { const i = new Date(t).toISOString().slice(0, 19) + 'Z'; return `https://tiles.meteoguard.dtn.com/tiles/radar-precip-type-uk-contours/${i}/${i}/${z}/${x}/${y}.png`; };
-const STEP = { 3: 1, 6: 2, 12: 4, 24: 6 };              // frames of 5 minutes between two steps
 const KEY = [['Rain', ['#86cb6b', '#66b348', '#327130', '#295825', '#ebda43', '#f58e1f', '#e12620']], ['Sleet or a mix', ['#ccc4df', '#a495c3', '#765da0', '#563587']], ['Snow', ['#a6dbe4', '#53b1c7', '#1981a3', '#064866']]];
-let newest = 0, back = 0, span = 3, timer = 0, busy = 0; const tiles = new Map();      // back: how many steps before the newest one
-const frames = () => span * 12 / STEP[span], shown = () => newest - back * STEP[span] * FIVE;
+let newest = 0, timer = 0, busy = 0, radState = [1, 1], radBad = false; const tiles = new Map();
+/** The time of the radar picture for an hour on the map, or 0 when that hour has none yet. */
+function radTime(H) { if (!layer.radar || !newest) return 0; if (hour === null) return newest; const t = start + H * 36e5; return t > newest + 6e5 ? 0 : Math.min(newest, Math.round(t / FIVE) * FIVE); }
 function tile(t, z, x, y) {
   const k = `${t}/${z}/${x}/${y}`; let q = tiles.get(k); if (q) return q;
   q = { img: new Image(), ok: null }; q.img.crossOrigin = 'anonymous'; q.done = new Promise(r => { q.img.onload = () => { q.ok = true; r(true); }; q.img.onerror = () => { q.ok = false; setTimeout(() => tiles.delete(k), 45e3); r(false); }; }); q.img.src = url(t, z, x, y); tiles.set(k, q);
@@ -320,8 +347,7 @@ function cover(v, sharp) {
 /** How many points of the picture there are for one of the page: a sharp screen needs more detail. */
 const dense = () => navigator.connection?.saveData ? 1 : Math.min(2.5, devicePixelRatio || 1) * 1.4, lighter = () => Math.min(1.6, dense());
 let calm = true, calmer = 0;                             // nothing is moving: time for the sharp tiles. While playing, dragging or zooming the lighter ones do
-const hurry = () => { calm = false; clearTimeout(calmer); calmer = setTimeout(() => { calmer = 0; if (timer) return; calm = true; radar(); }, 220); };
-const ZR = lens(() => { hurry(); radar(); }, 14), radView = (w, h, Z) => { const v = view(w, h, RAD, true); return Z ? through(v, Z) : v; };
+const hurry = () => { calm = false; clearTimeout(calmer); calmer = setTimeout(() => { calmer = 0; if (timer) return; calm = true; low(); }, 220); };
 let fine = null;                                         // the sharp coastline
 const EDGE = [-10.62, 49.62, 2.45, 60.85], rim = (a, b) => a > EDGE[2] || b < EDGE[1];      // where the sharp coastline ends; the coarser one takes over outside it
 /** Land white, coast dark: first the fill, later the line. */
@@ -332,45 +358,42 @@ function ashore(c, v, w, h, line) {
   c.beginPath(); for (const r of fine.rings) for (let j = 2, on = false; j < r.length; j += 2) { if (rim(r[j], r[j + 1]) && rim(r[j - 2], r[j - 1])) { on = false; continue; } if (!on) c.moveTo(v.x(r[j - 2]), v.y(r[j - 1])); c.lineTo(v.x(r[j]), v.y(r[j + 1])); on = true; } go();
 }
 const shore = (c, v) => { c.beginPath(); for (const r of fine.rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } };
-function drawRadar(c, w, h, s, Z, sharp, t, rush = false) {
-  const v = radView(w, h, Z), need = cover(v, sharp), got = ([z, x, y]) => tiles.get(`${t}/${z}/${x}/${y}`), ask = (p) => { const q = tile(t, ...p); if (q.ok === null) q.done.then((ok) => { if (ok && t === shown()) soon(); }); return q; }, all = need.every(p => got(p)?.ok), light = all ? [] : cover(v, Math.min(sharp, lighter()));
+/** Draws the rain of time t. While something moves, the light tiles do. How many tiles are here, and how many it needs. */
+function drawRain(c, v, t, sharp, rush) {
+  const need = cover(v, sharp), got = ([z, x, y]) => tiles.get(`${t}/${z}/${x}/${y}`), ask = (p) => { const q = tile(t, ...p); if (q.ok === null) q.done.then((ok) => { if (ok && t === radTime(shownHour())) soonLow(); }); return q; }, all = need.every(p => got(p)?.ok), light = all ? [] : cover(v, Math.min(sharp, lighter()));
   for (const p of light) ask(p); if (!rush) for (const p of need) ask(p);      // the light ones first: something to see while the sharp ones come
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe6ec'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; ashore(c, v, w, h, false);
   c.imageSmoothingQuality = 'high';
   for (const [z, x, y] of need) for (let d = 0; d < 5; d++) { const q = got([z - d, x >> d, y >> d]); if (!q?.ok) continue; const n = q.img.naturalWidth / 2 ** d, a = v.x(lonOf(x, z)), b = v.y(latOf(y, z)); c.drawImage(q.img, (x & (1 << d) - 1) * n, (y & (1 << d) - 1) * n, n, n, a, b, v.x(lonOf(x + 1, z)) - a + .4, v.y(latOf(y + 1, z)) - b + .4); break; }
-  const count = rush && !all ? light : need, have = count.filter(p => got(p)?.ok).length;
-  c.lineWidth = s; c.strokeStyle = '#46566b'; ashore(c, v, w, h, true);
-  c.font = `600 ${11.5 * s}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const put = [];
-  for (const [n, lo, la] of ORDER) { const x = v.x(lo), y = v.y(la), b = [x - 6, y - 9 * s, x + 8 * s + c.measureText(n).width, y + 9 * s]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || put.some(q => b[0] < q[2] + 14 && b[2] + 14 > q[0] && b[1] < q[3] + 10 && b[3] + 10 > q[1])) continue; put.push(b); c.beginPath(); c.arc(x, y, 2.4 * s, 0, 7); c.fillStyle = INK; c.fill(); halo(c, n, x + 6 * s, y, INK, '#ffffffd9', 3 * s); }
-  const p = L && real.length ? pos(real, (t - start) / 36e5) : null; if (p) { const x = v.x(p[0]), y = v.y(p[1]); if (x > -20 && y > -20 && x < w + 20 && y < h + 20) { c.beginPath(); c.arc(x, y, 12 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${14 * s}px ${FONT}`; c.textAlign = 'center'; c.fillText('L', x, y + .5 * s); } }
-  c.restore(); return [have, count.length];
+  const count = rush && !all ? light : need; return [count.filter(p => got(p)?.ok).length, count.length];
 }
 const ORDER = ['London', 'Glasgow', 'Dublin', 'Cardiff', 'Birmingham', 'Leeds', 'Inverness', 'Belfast', 'Plymouth', 'Norwich', 'Newcastle', 'Aberdeen', 'Cork', 'Bristol', 'Galway', 'Southampton', 'Liverpool', 'Aberystwyth', 'Stornoway', 'Edinburgh', 'Hull', 'Dover', 'Pembroke'].map(n => PLACES.find(p => p[0] === n));
-let next = 0; const soon = () => { next ||= setTimeout(() => { next = 0; radar(); }, 60); };      // one drawing for tiles that come close together
-function radar() {
-  const cv = $('radMap'), [c, w, h] = sheet(cv); if (!w || !newest) return; const t = shown(), [have, need] = drawRadar(c, w, h, w < 420 ? .9 : 1, ZR, dense(), t, !calm || !!timer);
-  $('radOut').textContent = stamp((t - start) / 36e5); $('radTime').max = frames(); $('radTime').value = frames() - back; $('radTime').setAttribute('aria-valuetext', $('radOut').textContent); $('radNow').setAttribute('aria-pressed', back === 0);
-  const old = Math.round((Date.now() - t) / 6e4); $('radSay').textContent = have < need ? 'Loading…' : back ? 'Earlier picture' : `Newest picture, ${old} minutes old`;
+function radWords() {
+  if (!layer.radar) return; const t = radTime(shownHour()), old = Math.round((Date.now() - t) / 6e4);
+  $('radSay').textContent = !newest ? (radBad ? 'The radar cannot be reached at the moment. It is tried again every minute.' : 'Loading the radar…') : !t ? 'No radar for a time that is still to come.' : `Radar of ${stamp((t - start) / 36e5)}${radState[0] < radState[1] ? ', loading…' : t === newest ? `, the newest one, ${old} minutes old` : ''}.`;
 }
-zoomable($('radMap'), ZR);
 /** The newest time that DTN has: tried from 5 minutes ago backwards. */
 async function latest() {
+  if (!layer.radar || !L) return;
   const t0 = Math.floor(Date.now() / FIVE) * FIVE;
-  for (let k = 1; k <= 12; k++) { const t = t0 - k * FIVE; if (t <= newest) return; if (await tile(t, 6, 31, 20).done) { const moved = newest; newest = t; if (back && moved) back = Math.min(frames(), back + Math.round((t - moved) / FIVE / STEP[span])); radar(); return; } }
-  if (!newest) $('radSay').textContent = 'The radar cannot be reached at the moment. It is tried again every minute.';
+  for (let k = 1; k <= 12; k++) { const t = t0 - k * FIVE; if (t <= newest) return; if (await tile(t, 6, 31, 20).done) { newest = t; if (!timer) { clockLow(); low(); } return; } }
+  if (!newest) { radBad = true; radWords(); }
 }
-const halt = () => { busy++; clearTimeout(timer); timer = 0; if (!calmer) calm = true; $('radPlay').ariaLabel = 'Play'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1l11 6-11 6z'); };
-const load1 = (k) => { const r = $('radMap').getBoundingClientRect(); return Promise.all(cover(radView(r.width, r.height, ZR), lighter()).map(a => tile(newest - k * STEP[span] * FIVE, ...a).done)); };
-$('radPlay').onclick = async () => {
-  if (timer) { halt(); calm = true; return radar(); } if (!newest) return; const me = ++busy; timer = -1; $('radPlay').ariaLabel = 'Pause'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1h3.5v12H2zM8.5 1H12v12H8.5z');
-  if (!back) back = frames();
+const PLAY = 'M2 1l11 6-11 6z', face = (label, d) => { $('lowPlay').ariaLabel = label; $('lowPlay').querySelector('path').setAttribute('d', d); };
+const halt = () => { busy++; clearTimeout(timer); const was = timer; timer = 0; if (!calmer) calm = true; face('Play', PLAY); if (was) table(); };
+/** Fetches what step h of a loop needs: light radar tiles and a rough satellite picture. */
+function fetchStep(h, last) {
+  const b = $('lowMap').getBoundingClientRect(), base = view(b.width, b.height, BOX[inBox()], true), v = through(base, ZL), was = hour; hour = last ? null : h; const t = radTime(h), p = satTime(h); hour = was;
+  const wait = (a, ms) => Promise.race([Promise.all(a), new Promise(r => setTimeout(r, ms))]);
+  return Promise.all([t ? wait(cover(v, lighter()).map(a => tile(t, ...a).done), 4000) : 0, p ? wait(satCover(v, .5 * Math.min(1.5, devicePixelRatio || 1)).map(a => satTile(sat, p, ...a).done), 1500) : 0]);
+}
+$('lowPlay').onclick = async () => {
+  if (timer) { halt(); calm = true; return low(); } const me = ++busy; timer = -1; face('Pause', 'M2 1h3.5v12H2zM8.5 1H12v12H8.5z');
+  let i = hour === null ? 0 : spotOf(ticks()); if (i === ticks().length - 1) i = 0;
   while (me === busy) {
-    await Promise.race([load1(back), new Promise(r => setTimeout(r, 4000))]); if (me !== busy) return; radar(); for (const k of [1, 2, 3, 4]) if (back - k >= 0) load1(back - k);      // the next ones are fetched ahead
-    await new Promise(r => { timer = setTimeout(r, back ? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 260) : 1400); }); if (me !== busy) return; if (!document.hidden) back = back ? back - 1 : frames();
+    const T = ticks(), n = T.length - 1; await fetchStep(T[i], span && i === n); if (me !== busy) return; toTick(T, i, true); for (const k of [1, 2, 3, 4]) if (i + k <= n) fetchStep(T[i + k], span && i + k === n);      // the next ones are fetched ahead
+    await new Promise(r => { timer = setTimeout(r, i < n ? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 260) : 1400); }); if (me !== busy) return; if (!document.hidden) i = i < n ? i + 1 : 0;
   }
 };
-$('radTime').oninput = (e) => { halt(); hurry(); back = frames() - e.target.value; radar(); }; $('radNow').onclick = () => { halt(); calm = true; back = 0; radar(); };
-for (const b of $('radSpan').children) b.onclick = () => { halt(); span = +b.dataset.h; back = 0; for (const x of $('radSpan').children) x.setAttribute('aria-pressed', x === b); radar(); };
 $('radKey').replaceChildren(...KEY.map(([n, cols]) => el('div', {}, el('span', {}, ...cols.map(c => { const i = el('i'); i.style.background = c; return i; })), `${n}: light to heavy`)));
 
 // ---------- pictures ----------
@@ -390,25 +413,25 @@ function how({ c, F, text, fit }, W, y, short = false) {
 }
 const howHigh = (short) => 40 + (2 + (drawnBy.length > 0) + !short) * 34;
 const credit = (P, W, H, b) => { P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
-$('saveRadar').onclick = async () => {
-  if (!newest) return; halt(); await ready(); const W = 1600, H = 2000, t = shown(), P = page(W, H, 'Storm Eric on the radar', t), { cv, c, F, text } = P, h = H - 196 - 230;
-  const v = radView(W, h, ZR.s > 1 ? ZR : null); await Promise.race([Promise.all(cover(v, 1.4).map(a => tile(t, ...a).done)), new Promise(r => setTimeout(r, 9000))]);
-  c.save(); c.translate(0, 196); drawRadar(c, W, h, 2, ZR.s > 1 ? ZR : null, 1.4, t); c.restore(); let x = M; const y = 196 + h + 42;
-  F(800, 30); text(`Radar at ${stamp((t - start) / 36e5)}`, M, y + 8, INK); F(600, 23); for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, y + 36, 34, 24); x += 34; } text(n, x + 10, y + 56, INK); x += c.measureText(n).width + 50; }
-  foot(P, W, H, 'L: the low by our tracker: the middle of five models, or the Met Office 2 km model near the UK. The split into rain, sleet and snow is an estimate too.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
-};
 $('saveLow').onclick = async () => {
-  await ready(); const W = 1600, H = 1770 + howHigh(), H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = 1314, q = isoOn ? sounding(H0) : null;
-  const photo = satTime(H0), base = view(W, h, BOX[inBox()], true), v = ZL.s > 1 ? through(base, ZL) : base; const B = $('saveLow'), after = (ms) => new Promise(r => setTimeout(r, ms));
+  halt(); await ready(); const W = 1600, h = 1314, H0 = shownHour(), photo = satTime(H0), rain = radTime(H0), extra = photo || rain ? 30 : 0, y = 196 + h + 46, H = y + 129 + (layer.runs ? 85 : 0) + (rain ? 54 : 0) + howHigh(!layer.runs) + extra;
+  const P = page(W, H, layer.runs ? 'Storm Eric: where the low is' : rain ? 'Storm Eric on the radar' : 'Storm Eric live', L.made), { cv, c, F, text } = P, q = layer.iso ? sounding(H0) : null;
+  const base = view(W, h, BOX[inBox()], true), v = ZL.s > 1 ? through(base, ZL) : base; const B = $('saveLow'), after = (ms) => new Promise(r => setTimeout(r, ms)), jobs = [];
+  if (rain) jobs.push(Promise.race([Promise.all(cover(v, 1.4).map(a => tile(rain, ...a).done)), after(9000)]));
   if (photo) {      // the whole satellite picture first; a square that failed is asked for again
     const need = satCover(v, 1), rough = coarse(need), get = async () => { for (let i = 0; i < 4; i++) { const a = [...need.map(p => satTile(sat, photo, ...p)), ...rough.map(p => satTile(sat, photo, 3, ...p))]; if ((await Promise.all(a.map(q => q.done))).every(Boolean)) return; await after(2700); } };
-    B.disabled = true; B.textContent = 'Preparing the picture…'; await Promise.race([get(), after(1e4).then(() => Promise.all(rough.map(p => satTile(sat, photo, 3, ...p).done))), after(25e3)]); B.disabled = false; B.textContent = 'Save as a picture';
+    jobs.push(Promise.race([get(), after(1e4).then(() => Promise.all(rough.map(p => satTile(sat, photo, 3, ...p).done))), after(25e3)]));
   }
-  c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
-  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `${photo ? 'White isobars' : 'Isobars'}: ${q && Object.keys(q.p).length} measurements, ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
-  { const t = `${drawnName()}. Solid: deterministic; dotted: ensemble average`, X = real.length || q ? x : M; P.fit(600, 22, t, W - M - X); text(t, X, y + 45, SOFT); } shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
-  how(P, W, y + 184);
-  credit(P, W, H, (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
+  if (jobs.length) { B.disabled = true; B.textContent = 'Preparing the picture…'; await Promise.all(jobs); B.disabled = false; B.textContent = 'Save as a picture'; }
+  c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null, true); c.restore(); low(); F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M, Y = y + 45;
+  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `${photo ? 'White isobars' : 'Isobars'}: ${q && Object.keys(q.p).length} measurements, ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, Y, INK); x += 44 + c.measureText(t).width + 38; }
+  if (layer.runs) {
+    const t = `${drawnName()}. Solid: deterministic; dotted: ensemble average`, X = real.length || q ? x : M; P.fit(600, 22, t, W - M - X); text(t, X, Y, SOFT);
+    shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Z = Y + 47 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Z - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Z, INK); }); Y += 85;
+  }
+  if (rain) { Y += 54; x = M; F(600, 22); const t = `Radar at ${clock(new Date(rain))}:`; text(t, x, Y, INK); x += c.measureText(t).width + 22; for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, Y - 18, 30, 22); x += 30; } text(n, x + 10, Y, INK); x += c.measureText(n).width + 44; } }
+  how(P, W, Y + 54, !layer.runs); const b = 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.';
+  if (extra) foot(P, W, H, [photo && `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}.`, rain && 'Radar: DTN. Its split into rain, sleet and snow is an estimate.'].filter(Boolean).join(' '), b); else credit(P, W, H, b); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 100 + howHigh(true) + 34, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
@@ -425,11 +448,11 @@ async function load() {
   await started; place = LIVE; let l, t; const local = new URLSearchParams(location.search).has('local');
   try { if (local) throw 0; [l, t] = await Promise.all([open('live.json', 'json', LIVE), open('tracks.json', 'json', LIVE)]); if (l.form !== 1) throw 0; } catch { if (L) return; place = HERE;[l, t] = await Promise.all([open('live.json', 'json', HERE), open('tracks.json', 'json', HERE)]); }
   O = await open('isobars.json', 'json', place).then(o => o.form === 1 && o.hours.length ? o : O).catch(() => O);
-  L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); drawnBy = (l.chart || []).filter(p => p[1] !== null); $('live').hidden = false; all(); radar();
+  L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); drawnBy = (l.chart || []).filter(p => p[1] !== null); $('live').hidden = false; all();
 }
-let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) { low(); radar(); } }, 120); });
-document.fonts?.ready.then(() => { if (L) { low(); radar(); } });
-load().then(() => { latest(); latestSat(); fetch('data/snow-draw/coast.json').then(r => r.json()).then(c => { fine = c; radar(); }).catch(() => { }); }).catch(() => { });
-setInterval(() => { if (document.hidden || !L) return; latest(); latestSat(); if (hour === null) { words(); clockLow(); low(); } if (!back) radar(); }, 6e4);
+let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) low(); }, 120); });
+document.fonts?.ready.then(() => { if (L) low(); });
+load().then(() => { latest(); latestSat(); fetch('data/snow-draw/coast.json').then(r => r.json()).then(c => { fine = c; low(); }).catch(() => { }); }).catch(() => { });
+setInterval(() => { if (document.hidden || !L) return; latest(); latestSat(); if (hour === null && !timer) { words(); clockLow(); low(); } }, 6e4);
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && L) { latest(); latestSat(); if (Date.now() - Date.parse(L.made) > 6e5) load().catch(() => { }); } });
