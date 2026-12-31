@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bradley Stoke weather diary · HOCO</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=8">
+<link rel="stylesheet" href="bradley-stoke.css?v=1">
+<meta name="theme-color" content="#1a2a44">
+</head>
+<body class="site-body bs">
+<nav class="site" data-page="bradley-stoke"></nav>
+<script src="site.js?v=8"></script>
+<main>
+  <header>
+    <h1>Bradley Stoke weather diary</h1>
+    <p id="now" class="now"></p>
+  </header>
+  <dl class="tiles" id="tiles" hidden></dl>
+  <div class="desk">
+    <form id="form" class="card" novalidate>
+      <h2 id="formTitle">Add a reading</h2>
+      <p class="hint">Fill in only what you measured.</p>
+      <label class="wide">Time <span class="join"><input id="t" type="datetime-local" required><button id="tNow" type="button" class="btn" hidden>Now</button></span></label>
+      <fieldset class="types"><legend>What is falling</legend><div id="types" class="chips"></div></fieldset>
+      <fieldset id="forceRow" class="types" hidden><legend>How heavy</legend><div id="force" class="chips"></div></fieldset>
+      <div class="pair">
+        <label>Temperature, °C <span class="join"><input id="T" inputmode="decimal" autocomplete="off"><button type="button" class="btn sign" data-for="T" aria-label="Change temperature between plus and minus">±</button></span></label>
+        <label>Rain since the last reading, mm <input id="r" inputmode="decimal" autocomplete="off" aria-describedby="rHint"></label>
+        <label>Snow depth, cm <input id="d" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <p class="hint" id="rHint">For snow in the rain gauge, melt it first and write down the water.</p>
+      <details id="more"><summary>Wind, pressure and more</summary>
+        <div class="pair">
+          <label>Lowest temperature, °C <span class="join"><input id="lo" inputmode="decimal" autocomplete="off"><button type="button" class="btn sign" data-for="lo" aria-label="Change lowest temperature between plus and minus">±</button></span></label>
+          <label>Highest temperature, °C <span class="join"><input id="hi" inputmode="decimal" autocomplete="off"><button type="button" class="btn sign" data-for="hi" aria-label="Change highest temperature between plus and minus">±</button></span></label>
+          <label>Humidity, % <input id="h" inputmode="decimal" autocomplete="off"></label>
+          <label>Pressure, hPa <input id="p" inputmode="decimal" autocomplete="off"></label>
+          <label>Wind, mph <input id="w" inputmode="decimal" autocomplete="off"></label>
+          <label>Strongest gust, mph <input id="g" inputmode="decimal" autocomplete="off"></label>
+          <label>Wind from <select id="wd"><option value="">Not noted</option><option>N</option><option>NE</option><option>E</option><option>SE</option><option>S</option><option>SW</option><option>W</option><option>NW</option></select></label>
+        </div>
+        <p class="hint">Lowest and highest: since your last reading, from a max/min thermometer.</p>
+      </details>
+      <label class="wide">Note <input id="n" type="text" maxlength="200" placeholder="For example: settling on grass, roads wet"></label>
+      <p id="err" class="err" role="alert"></p>
+      <div class="row"><button class="btn main" type="submit" id="save">Save reading</button><button class="btn" type="button" id="cancel" hidden>Cancel</button></div>
+    </form>
+    <section class="card graphs" aria-labelledby="gTitle">
+      <div class="gtop">
+        <h2 id="gTitle">Graphs</h2>
+        <div class="seg" id="spans" role="group" aria-label="How much time to show"></div>
+      </div>
+      <div class="gnav"><button class="btn icon" id="older" type="button" aria-label="Earlier">‹</button><b id="spanSay"></b><button class="btn icon" id="newer" type="button" aria-label="Later">›</button><button class="btn" id="pic" type="button">Save as a picture</button></div>
+      <div class="hold"><canvas id="graph" tabindex="0" role="img" aria-label="Graphs of your readings. The table below has the numbers."></canvas><div id="tip" class="tip" hidden></div></div>
+      <p id="empty" class="empty"></p>
+      <p id="key" class="hint" hidden></p>
+    </section>
+  </div>
+  <div class="two">
+    <section class="card" id="fellCard" hidden><h2>What fell</h2><p class="hint" id="fellSay"></p><ul id="fell" class="bars"></ul></section>
+    <section class="card" id="bestCard" hidden><h2>Records so far</h2><dl id="best" class="best"></dl></section>
+  </div>
+  <section class="card" id="listCard" hidden>
+    <h2>Your readings</h2>
+    <div class="scroll"><table><thead><tr id="cols"></tr></thead><tbody id="list"></tbody></table></div>
+    <button class="btn" id="moreRows" type="button" hidden>Show more</button>
+  </section>
+  <section class="card" id="keep">
+    <h2>Keeping your readings</h2>
+    <p>They are saved in this browser. If its data is cleared they are gone, so sign in or save a file now and then.</p>
+    <div class="keep">
+      <div>
+        <h3>The same on your phone and computer</h3>
+        <p class="hint">Uses your Forecast Desk account. The copy is kept with HOCO's outlooks, in a database that other people can read if they know where to look, so leave private things out of the notes.</p>
+        <p id="who"></p>
+        <button id="wake" class="btn main" type="button">Sign in</button>
+        <form id="login" hidden>
+          <label>Email <input id="email" type="email" autocomplete="username" required></label>
+          <label>Password <input id="pass" type="password" autocomplete="current-password" required></label>
+          <div class="row"><button class="btn main" type="submit">Sign in</button><button class="btn" type="button" id="loginNo">Cancel</button></div>
+        </form>
+        <p id="syncSay" role="status"></p>
+        <button id="out" class="btn" type="button" hidden>Sign out</button>
+      </div>
+      <div>
+        <h3>As a file</h3>
+        <p class="hint">Opens in Excel or Google Sheets. Adding a file never removes readings.</p>
+        <div class="row"><button id="csv" class="btn" type="button">Save as a file</button><button id="load" class="btn" type="button">Add from a file</button></div>
+        <input id="file" type="file" accept=".csv,text/csv" hidden>
+        <p id="fileSay" role="status"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast" role="status" hidden><span></span><button type="button" hidden>Undo</button></div>
+<footer class="site"></footer>
+<script type="module" src="bradley-stoke.js?v=1"></script>
+</body>
+</html>
