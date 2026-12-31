@@ -160,14 +160,6 @@ function drawLow(c, w, h, s, Z = null) {
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
   const free = (b) => taken.every(t => b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]);
-  const label = (text, x, y, col, bold, size = 12.5, must = false, mark = '') => {      // mark: the colour of a short bar before the name
-    const lead = mark ? 14 * s : 0, write = (X, Y) => { if (mark) { c.fillStyle = '#fff'; c.fillRect(X - 1.5 * s, Y - 4 * s, 13 * s, 8 * s); c.fillStyle = mark; c.fillRect(X, Y - 2.5 * s, 10 * s, 5 * s); } halo(c, text, X + lead, Y, col, '#fff', 3.5 * s); };
-    c.font = `${bold ? 800 : 600} ${size * s}px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; const tw = c.measureText(text).width + lead, g = 9 * s, k = size * .62 * s;
-    for (const [dx, dy] of [[g, 0], [-g - tw, 0], [-tw / 2, -g - k], [-tw / 2, g + k], [g, -g - k * .4], [g, g + k * .4], [-g - tw, -g - k * .4], [-g - tw, g + k * .4], [g, -2.4 * g - k], [g, 2.4 * g + k], [-g - tw, -2.4 * g - k], [-g - tw, 2.4 * g + k]]) {
-      const b = [x + dx - 2 * s, y + dy - k, x + dx + tw + 2 * s, y + dy + k]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || !free(b)) continue; taken.push(b); write(x + dx, y + dy); return true;
-    }
-    if (must) write(x + g, y); return false;
-  };
   const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s, !!photo) : [];
   const pick = list.some(r => r.id === on), DOTS = [.1, 5];      // solid: the deterministic run; dotted: the average of the ensemble
   for (const r of list) line(r.t, photo ? '#ffffffe6' : '#ffffffb0', photo ? 4.6 : 4);
@@ -179,15 +171,13 @@ function drawLow(c, w, h, s, Z = null) {
   // the low itself first, so that its number is never hidden
   const K = sort(), all = list.map(r => ({ ...r, p: pos(r.t, H) })).filter(r => r.p), minor = all.filter(r => r.k !== K && all.some(q => q.id === r.id && q.k === K));
   const marks = all.filter(r => !minor.includes(r)).sort((a, b) => (b.id === on) - (a.id === on)), dot = (p, r) => [v.x(p[0]) - r * s, v.y(p[1]) - r * s, v.x(p[0]) + r * s, v.y(p[1]) + r * s];
-  if (here) taken.push(dot(here, 12)); for (const m of marks) taken.push(dot(m.p, 4));
+  if (here) taken.push(dot(here, 9)); for (const m of marks) taken.push(dot(m.p, 4));
   if (here && pick) { const q = marks.find(m => m.id === on); if (q) { c.beginPath(); c.moveTo(v.x(here[0]), v.y(here[1])); c.lineTo(v.x(q.p[0]), v.y(q.p[1])); c.lineWidth = 2 * s; c.strokeStyle = COL[on]; c.setLineDash([5 * s, 4 * s]); c.stroke(); c.setLineDash([]); } }
-  for (const m of minor) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), 3 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.8 * s; c.strokeStyle = COL[m.id] + (pick && m.id !== on ? '66' : ''); c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
-  for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 6.5 : 4.8) * s, 0, 7); c.fillStyle = COL[m.id]; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
+  for (const m of minor) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), 2.6 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.6 * s; c.strokeStyle = COL[m.id] + (pick && m.id !== on ? '66' : ''); c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
+  for (const m of marks.slice().reverse()) { c.beginPath(); c.arc(v.x(m.p[0]), v.y(m.p[1]), (m.id === on ? 5.2 : 3.6) * s, 0, 7); c.fillStyle = COL[m.id]; c.fill(); c.lineWidth = 1.3 * s; c.strokeStyle = '#fff'; c.stroke(); spots.push([v.x(m.p[0]), v.y(m.p[1]), m]); }
   if (here) {
-    const x = v.x(here[0]), y = v.y(here[1]); c.beginPath(); c.arc(x, y, 11 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${13 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + .5 * s); spots.push([x, y, null, here]);
-    label(hpa(here[2]), x + 3 * s, y, INK, true, 14.5, true);
+    const x = v.x(here[0]), y = v.y(here[1]); c.beginPath(); c.arc(x, y, 7.5 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 1.8 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${9.5 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('L', x, y + .5 * s); spots.push([x, y, null, here]);
   }
-  for (const m of marks) label(called(m)[1], v.x(m.p[0]), v.y(m.p[1]), INK, m.id === on, 12.5, m.id === on, COL[m.id]);
   c.font = `800 ${11 * s}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const [x, y, p] of tags) { const b = [x - 15 * s, y - 8 * s, x + 15 * s, y + 8 * s]; if (free(b)) { taken.push([b[0] - 24 * s, b[1] - 14 * s, b[2] + 24 * s, b[3] + 14 * s]); halo(c, String(p), x, y, LINES, '#fff', 4 * s); } }
   // measured pressure, once there is room for it
@@ -259,7 +249,8 @@ function keys() {
   $('lowModels').replaceChildren(el('span', { textContent: `${drawnName()}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
   const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
-  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${SATS[sat] ? ' (white on the satellite)' : ''}`)] : []));
+  const round = (fill, t) => { const x = it(INK, t); x.firstChild.className = 'spot'; x.firstChild.style.background = fill; return x; };
+  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average'), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${SATS[sat] ? ' (white on the satellite)' : ''}`)] : []));
 }
 function clockLow() {
   const a = real.length ? real[0][0] : Math.min(...lots(drawn()).map(r => r.t[0][0])), z = Math.max(...lots(drawn()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
@@ -366,7 +357,7 @@ $('saveLow').onclick = async () => {
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
   F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `${photo ? 'White isobars' : 'Isobars'}: ${q && Object.keys(q.p).length} measurements, ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
   { const t = `${drawnName()}. Solid: deterministic; dotted: ensemble average`, X = real.length || q ? x : M; P.fit(600, 22, t, W - M - X); text(t, X, y + 45, SOFT); } shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
-  foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
+  foot(P, W, H, 'Dots: where each run has the low at this time (ring: ensemble average). L: the low itself, from analyses, and from a forecast of a few hours after the last one.', (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
