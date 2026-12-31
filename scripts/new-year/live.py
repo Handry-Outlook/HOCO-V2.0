@@ -197,6 +197,32 @@ def too_soon(low):
     return [p[0] for p in low if p[4] == "ukv" and p[5] and (first is None or p[0] - p[5] < first)]
 
 
+def eased(low, det, ramp=3):
+    """The path to draw: {hour: [lon, lat, pressure]} for the hours where it differs from low. The five models and the 2 km model put
+    the low some tens of km apart, and an analysis wobbles from hour to hour. So the difference between the two, averaged over 3 hours,
+    comes in gradually from ramp hours before the first 2 km position to ramp hours after it, and goes out the same way. The models are scored against low itself."""
+    had = {p[0]: p for p in low if p[1] is not None}
+    fine = {}
+    for h, p in had.items():
+        if p[4] == "ukv" and (five := middle_of_five(h, det)):
+            fine[h] = np.array(p[1:4], float) - five[0]
+    if not fine:
+        return {}
+    first, last, out = min(fine), max(fine), {}
+    leaves = last < max(had)             # the low has left the 2 km model's area again
+    for h, p in had.items():
+        w = min(1, max(0, (h - first + ramp) / (2 * ramp)))
+        if leaves:
+            w = min(w, max(0, (last - h + ramp) / (2 * ramp)))
+        k = min(fine, key=lambda k: abs(k - h))      # the closest hour that has both
+        near = [fine[j] for j in (k - 1, k, k + 1) if j in fine]
+        five = middle_of_five(h, det)
+        if w > 0 and five:
+            q = five[0] + w * w * (3 - 2 * w) * np.mean(near, 0)
+            out[h] = [round(float(q[0]), 2), round(float(q[1]), 2), round(float(q[2]), 1)]
+    return out
+
+
 NOW = lambda: dt.datetime.now(UTC)
 
 
@@ -362,13 +388,18 @@ def main(out):
             known[h] = p
     low = [known[h] for h in sorted(known)]
     seen = [p[0] for p in low if p[1] is not None and p[5] == 0]
+    try:
+        path = eased(low, det)
+    except Exception as x:
+        print(f"::warning::path: {type(x).__name__} {x}")
+        path = {}
     drawn = old.get("chart", [])
     try:
         drawn = chart.update(drawn, START, lambda h: known[h][1:3] if h in known and known[h][1] is not None else where(h))
     except Exception as x:
         print(f"::warning::chart: {type(x).__name__} {x}")
     write(out, "live.json", {"form": 1, "made": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "start": START.strftime("%Y-%m-%dT%H:%MZ"),
-                             "analysed": max(seen, default=None), "low": low, "chart": drawn, "measured": measured()})
+                             "analysed": max(seen, default=None), "low": low, "path": path, "chart": drawn, "measured": measured()})
     try:
         isobars(out, now, [p for p in low if p[1] is not None])
     except Exception as x:

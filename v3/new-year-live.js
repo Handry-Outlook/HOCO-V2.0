@@ -27,6 +27,7 @@ function pos(t, h) {
   for (let i = 1; i < t.length; i++) { const a = t[i - 1], b = t[i]; if (h >= a[0] && h <= b[0] && b[0] - a[0] <= 12) { const f = (h - a[0]) / (b[0] - a[0]); return [1, 2, 3].map(k => a[k] + f * (b[k] - a[k])); } }
   return t.length === 1 && t[0][0] === h ? t[0].slice(1, 4) : null;
 }
+let exact = [];                                      // the positions as they were found; real is the smooth path made from them
 let drawnBy = [], ref = '';                          // the marks on the forecasters' charts: [hour, lon, lat, issued]; what the table compares with
 // The marks from before our own tracker begins, read off the charts of 30 December, which the server only keeps for about two days. The first three are of an older low over
 // eastern Canada; the next mark is some 690 km further on, on the same front.
@@ -57,7 +58,7 @@ function runs(T, k = sort()) {
 /** Every line of the map: the averages first, the deterministic runs on top. */
 const lots = (T) => [...runs(T, 'avg'), ...runs(T, 'det')];
 /** The marks the models are scored against. A mark can sit where the fronts meet, 100 km from the lowest pressure (18:00 on 31 December: buoys and Kerry fitted our position far better), so one this far from our position is only shown. */
-const FAR = 75, stray = (p) => { const q = pos(real, p[0]); return !!q && far(q, [p[1], p[2]]) > FAR; };
+const FAR = 75, stray = (p) => { const q = pos(exact, p[0]); return !!q && far(q, [p[1], p[2]]) > FAR; };
 const scored = () => drawnBy.filter(p => !stray(p));
 /** The run time shown at first: a day before the last analysis, so that the models had something to forecast; the newest until then. */
 function usual() { const T = times(), c = Math.max(...nearUK(), ...scored().map(p => p[0]), checked() ?? -99); if (c === -99) return T.at(-1); const old = T.filter(t => runHour(t) <= c - 24 && runs(t).length > 3); return old.at(-1) || T.find(t => runs(t).length > 3) || T[0]; }
@@ -75,7 +76,7 @@ function against() {
 }
 const charted = () => { const a = nearUK(); return scored().length > 0 && (!a.length || (ref ? ref === 'chart' : hour !== null && hour < a[0])); };
 /** Where the low was, for the table: on the forecasters' chart, or by our tracker. */
-const truth = (h) => { if (!charted()) return pos(real, h); const q = scored().find(p => p[0] === h); return q ? [q[1], q[2], null] : null; };
+const truth = (h) => { if (!charted()) return pos(exact, h); const q = scored().find(p => p[0] === h); return q ? [q[1], q[2], null] : null; };
 /** A model against the low at hour h: km off, east and north; its part along the path in hours and across it in km; hPa. */
 function off(t, h, a = truth(h)) {
   const b = pos(t, h); if (!a || !b) return null;
@@ -266,7 +267,7 @@ function table() {
   $('offRef').hidden = !scored().length || !nearUK().length; for (const x of $('offRef').children) x.setAttribute('aria-pressed', (x.dataset.r === 'chart') === charted()); $('offTable').hidden = $('saveOff').hidden = $('offKind').hidden = h == null || !list.length;
   if (h == null) { $('offGrid').hidden = true; $('offSay').textContent = 'There is nothing to compare yet. The models are checked against the forecasters\u2019 charts, and against the Met Office\u2019s 2 km model once the low is near the UK. You can already choose which runs the map shows.'; return; }
   const best = list.filter(r => r.now).sort((a, b) => a.now.km - b.now.km)[0];
-  $('offSay').textContent = `${charted() ? `At ${stamp(h)}, forecasters at Deutscher Wetterdienst marked the low ${where(truth(h)).replace(/^C/, 'c')}. The page reads that off their chart, to about 30 km; a chart has no exact pressure.${leftOut()}` : `At ${stamp(h)}, the Met Office\u2019s 2 km model had the low at ${hpa(pos(real, h)[2])}, ${where(pos(real, h)).replace(/^C/, 'c')}.`} ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : kind === 'avg' ? 'The averages have no position for that hour yet: they start at 06:00 on 31 December, once most members have the low.' : 'These runs have no position for that hour.'}${asOf ? '' : ' These are runs from about a day before, so that they had something to forecast; the map shows the newest ones.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over ${charted() ? 'the charts' : 'the hours'} that all of these runs have (${list.hours} so far).` : ''}${charted() ? ' This is the closest scored chart to the hour on the map.' : hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
+  $('offSay').textContent = `${charted() ? `At ${stamp(h)}, forecasters at Deutscher Wetterdienst marked the low ${where(truth(h)).replace(/^C/, 'c')}. The page reads that off their chart, to about 30 km; a chart has no exact pressure.${leftOut()}` : `At ${stamp(h)}, the Met Office\u2019s 2 km model had the low at ${hpa(pos(exact, h)[2])}, ${where(pos(exact, h)).replace(/^C/, 'c')}.`} ${best ? `The closest ${best.k === 'det' ? 'was' : 'average was'} ${called(best)[0]}, ${Math.round(best.now.km)} km off.` : kind === 'avg' ? 'The averages have no position for that hour yet: they start at 06:00 on 31 December, once most members have the low.' : 'These runs have no position for that hour.'}${asOf ? '' : ' These are runs from about a day before, so that they had something to forecast; the map shows the newest ones.'} Move the time under the low's map to compare another hour. Choose a model to pick it out on the map.${list.hours ? ` The average so far is over ${charted() ? 'the charts' : 'the hours'} that all of these runs have (${list.hours} so far).` : ''}${charted() ? ' This is the closest scored chart to the hour on the map.' : hour !== null && hour > h ? ' The hour on the map has no analysis yet, so this is the last one that has.' : ''}`;
   $('offTable').replaceChildren(el('thead', {}, el('tr', {}, ...['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', 'Timing', 'Side of the path', ...(charted() ? [] : ['Pressure']), 'Average so far'].map(t => th(t, 'col')))), el('tbody', {}, ...list.map(r => {
     const o = r.now, b = el('button', { type: 'button', textContent: called(r)[0] }), head = th('', 'row'), bar = el('i'), tr = el('tr'); b.prepend(swatch(r.id)); bar.style.background = COL[r.id]; head.append(b); b.setAttribute('aria-pressed', r.id === on); if (r.id === on) tr.dataset.on = '1';
     tr.onclick = () => { choose(r.id); [...$('offTable').querySelectorAll('button')].find(x => x.textContent === called(r)[0])?.focus({ preventScroll: true }); };
@@ -416,7 +417,7 @@ const foot = (P, W, H, a, b) => { P.fit(500, 19.5, a, W - 2 * M); P.text(a, M, H
 function how({ c, F, text, fit }, W, y, short = false, marked = true) {
   const last = checked(), mark = (x, y) => { c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 11, y); c.lineTo(x, y + 11); c.lineTo(x - 11, y); c.closePath(); c.lineWidth = 5; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#ffe27a'; c.fill(); };
   F(800, 25); text('How the tracker works', M, y, INK);
-  const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the middle of five models (ECMWF IFS and AIFS, ICON, Met Office, GDPS). Near the UK: the Met Office 2 km model.`],
+  const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the middle of five models (ECMWF IFS and AIFS, ICON, Met Office, GDPS). Near the UK: the Met Office 2 km model, eased in.`],
     ['dash', 'L: the low. Dotted: an estimate since then, a short forecast from the same models.'],
     ...(marked ? [['mark', `Yellow: where forecasters at Deutscher Wetterdienst mark the low. It can be 100 km from the lowest pressure.${same ? '' : ' White: the older low it came from.'}`]] : []), ...(short ? [] : [['dot', 'Dots: where each run has the low at this time. Rings: the same, for an ensemble average.']])];
   L.forEach(([k, t], i) => {
@@ -462,7 +463,7 @@ async function load() {
   await started; place = LIVE; let l, t; const local = new URLSearchParams(location.search).has('local');
   try { if (local) throw 0; [l, t] = await Promise.all([open('live.json', 'json', LIVE), open('tracks.json', 'json', LIVE)]); if (l.form !== 1) throw 0; } catch { if (L) return; place = HERE;[l, t] = await Promise.all([open('live.json', 'json', HERE), open('tracks.json', 'json', HERE)]); }
   O = await open('isobars.json', 'json', place).then(o => o.form === 1 && o.hours.length ? o : O).catch(() => O);
-  L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); real = l.low.filter(p => p[1] !== null); drawnBy = (l.chart || []).filter(p => p[1] !== null); $('live').hidden = false; all();
+  L = l; R = t.runs; for (const [i, q] of Object.entries(t.det || {})) for (const [r, det] of Object.entries(q)) (R[i] ||= {})[r] = { ...R[i][r], det }; start = Date.parse(l.start); exact = l.low.filter(p => p[1] !== null); real = exact.map(p => l.path?.[p[0]] ? [p[0], ...l.path[p[0]], ...p.slice(4)] : p); drawnBy = (l.chart || []).filter(p => p[1] !== null); $('live').hidden = false; all();
 }
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) low(); }, 120); });
 let sea = null;      // the coasts of the whole North Atlantic, from Canada to Europe
