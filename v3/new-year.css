@@ -235,6 +235,9 @@
 .ny .lv .legend i.spot{height:9px;width:9px;border-radius:50%;border:2px solid var(--ink,#121e33);box-sizing:border-box;vertical-align:0}
 .ny #offTools .seg{flex:none;flex-wrap:nowrap}.ny #offTools .seg button{white-space:nowrap}
 @media (max-width:760px){.ny #offTools .seg button{padding:0 13px;font-size:13.5px}}
+.ny .how ul{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:14px 32px}.ny .how li{display:flex;gap:14px;font-size:15px;line-height:1.5;color:var(--soft)}.ny .how li b{color:var(--ink)}.ny .how .note{margin-top:12px}
+.ny .how .k{flex:none;width:26px;height:4px;margin-top:10px;background:#121e33}.ny .how .k.dash{background:repeating-linear-gradient(90deg,#121e33 0 4px,transparent 4px 8px)}.ny .how .k.iso{height:2px;margin-top:11px;background:#5b6878}.ny .how .k.mark{width:12px;height:12px;margin:6px 7px 0;border:2px solid #121e33;box-sizing:border-box;background:#ffe27a;transform:rotate(45deg)}
+@media (max-width:760px){.ny .how ul{grid-template-columns:minmax(0,1fr)}}
 .ny .lv .legend i.chartmark{height:9px;width:9px;margin-left:2px;border:2px solid var(--ink,#121e33);border-radius:0;box-sizing:border-box;background:#ffe27a;transform:rotate(45deg);vertical-align:0}
 .ny .lv .legend b.low{display:inline-grid;place-items:center;width:16px;height:16px;margin-right:7px;border-radius:50%;background:#121e33;color:#fff;font-size:10px;font-weight:900;line-height:1}
 .ny .fold{margin:0;font-size:inherit}.ny .fold>summary{cursor:pointer;list-style:none;position:relative;padding:16px 52px 16px 18px;background:#fff;border:1px solid var(--rule);border-radius:12px}

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=15">
+<link rel="stylesheet" href="new-year.css?v=16">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -70,6 +70,16 @@
         <div class="radkey" id="radKey"></div>
       </figure>
     </div>
+    <div class="how" id="how">
+      <h3 class="h3">How the tracker works</h3>
+      <ul>
+        <li><i class="k line"></i><span><b>Dark line: weather analyses.</b> An analysis is a model's best picture of one hour, made from real measurements. The tracker finds the lowest pressure in it. Out at sea it uses NOAA and ECMWF, every 6 hours. Near the British Isles it uses the Met Office's 2 km model, every hour, about 3 hours late. The hours in between come from forecasts of a few hours.</span></li>
+        <li><i class="k dash"></i><span><b>Dotted part: an estimate.</b> Since the last analysis, the position is a forecast of a few hours, from NOAA or from the Met Office's 2 km model. It is replaced when the next analysis comes in.</span></li>
+        <li><i class="k mark"></i><span><b>Yellow marks: a second opinion.</b> This is where forecasters at <a href="https://opendata.dwd.de/weather/charts/analysis/">Deutscher Wetterdienst</a> mark the low on their surface chart, every 6 hours. The page reads the marks off the picture, to about 30 km.</span></li>
+        <li><i class="k iso"></i><span><b>Isobars: measurements only.</b> They use the pressure at airports, buoys and platforms, and no model. The lines stop about 200 km from the nearest measurement.</span></li>
+      </ul>
+      <p class="note">It is not a direct measurement: hardly any ship or buoy is close to the low out at sea. The position can be some tens of km out, so small differences between models mean little. It updates about every 10 minutes.</p>
+    </div>
     <h3 class="h3" id="offHead">How far off are the models?</h3>
     <p class="note" id="offSay"></p>
     <div class="tools past" id="offTools">
@@ -84,7 +94,6 @@
       <p class="note" id="offGridSay"></p>
       <div class="scroll"><table id="offRuns" class="offruns"></table></div>
     </div>
-    <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. As a second opinion, the yellow marks show where forecasters at <a href="https://opendata.dwd.de/weather/charts/analysis/">Deutscher Wetterdienst</a> mark the low on their surface chart, every 6 hours. The page reads the marks off the picture, to about 30 km. Analyses can be some tens of km out themselves, so small differences between models mean little. The isobars use no model at all: only pressure measured at airports, buoys and platforms, with the smoothest surface through it. Lines stop about 200 km from the nearest measurement.</p>
   </section>
   <section aria-labelledby="h-best" id="best" hidden>
     <h2 id="h-best">Most probable snow forecast</h2>
@@ -229,6 +238,6 @@
 <script src="snow-graphic.js?v=9"></script>
 <script type="module" src="new-year.js?v=10"></script>
 <script type="module" src="new-year-snow.js?v=8"></script>
-<script type="module" src="new-year-live.js?v=11"></script>
+<script type="module" src="new-year-live.js?v=12"></script>
 </body>
 </html>

@@ -372,15 +372,30 @@ $('radKey').replaceChildren(...KEY.map(([n, cols]) => el('div', {}, el('span', {
 
 // ---------- pictures ----------
 const foot = (P, W, H, a, b) => { P.fit(500, 19.5, a, W - 2 * M); P.text(a, M, H - 56, SOFT); P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
+/** How the tracker works, in a few lines on a picture, from height y down; short leaves out what only the map of the low needs. */
+function how({ c, F, text, fit }, W, y, short = false) {
+  const last = checked(), mark = (x, y) => { c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 11, y); c.lineTo(x, y + 11); c.lineTo(x - 11, y); c.closePath(); c.lineWidth = 5; c.strokeStyle = INK; c.stroke(); c.fillStyle = '#ffe27a'; c.fill(); };
+  F(800, 25); text('How the tracker works', M, y, INK);
+  const L = [['line', `Dark line${last == null ? '' : `, up to ${stamp(last)}`}: the lowest pressure in weather analyses (NOAA, ECMWF, Met Office), made from real measurements.`],
+    ['dash', 'L: the low. Dotted: an estimate since the last analysis, from a short forecast (NOAA, or the Met Office 2 km model near the UK).'],
+    ...(drawnBy.length ? [['mark', 'Yellow: where forecasters at Deutscher Wetterdienst mark the low on their chart, read to about 30 km.']] : []), ...(short ? [] : [['dot', 'Dots: where each run has the low at this time. Rings: the same, for an ensemble average.']])];
+  L.forEach(([k, t], i) => {
+    const Y = y + 40 + i * 34; c.fillStyle = INK; if (k === 'line') c.fillRect(M, Y - 11, 34, 6); else if (k === 'dash') for (const d of [0, 13, 26]) c.fillRect(M + d, Y - 11, 8, 6); else if (k === 'mark') mark(M + 17, Y - 8); else { c.beginPath(); c.arc(M + 9, Y - 8, 6, 0, 7); c.fill(); c.beginPath(); c.arc(M + 27, Y - 8, 5, 0, 7); c.lineWidth = 3; c.strokeStyle = INK; c.stroke(); }
+    fit(500, 22, t, W - 2 * M - 50); text(t, M + 50, Y, SOFT);
+  });
+  return y + 40 + L.length * 34;
+}
+const howHigh = (short) => 40 + (2 + (drawnBy.length > 0) + !short) * 34;
+const credit = (P, W, H, b) => { P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
 $('saveRadar').onclick = async () => {
   if (!newest) return; halt(); await ready(); const W = 1600, H = 2000, t = shown(), P = page(W, H, 'Storm Eric on the radar', t), { cv, c, F, text } = P, h = H - 196 - 230;
   const v = radView(W, h, ZR.s > 1 ? ZR : null); await Promise.race([Promise.all(cover(v, 1.4).map(a => tile(t, ...a).done)), new Promise(r => setTimeout(r, 9000))]);
   c.save(); c.translate(0, 196); drawRadar(c, W, h, 2, ZR.s > 1 ? ZR : null, 1.4, t); c.restore(); let x = M; const y = 196 + h + 42;
   F(800, 30); text(`Radar at ${stamp((t - start) / 36e5)}`, M, y + 8, INK); F(600, 23); for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, y + 36, 34, 24); x += 34; } text(n, x + 10, y + 56, INK); x += c.measureText(n).width + 50; }
-  foot(P, W, H, 'Dark circle with L: middle of the low, where it is on the map. The split into rain, sleet and snow is an estimate.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
+  foot(P, W, H, 'L: the low by our tracker, from weather analyses and then a forecast of a few hours. The split into rain, sleet and snow is an estimate too.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
 };
 $('saveLow').onclick = async () => {
-  await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 290, q = isoOn ? sounding(H0) : null;
+  await ready(); const W = 1600, H = 1770 + howHigh(), H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = 1314, q = isoOn ? sounding(H0) : null;
   const photo = satTime(H0), base = view(W, h, BOX[inBox()], true), v = ZL.s > 1 ? through(base, ZL) : base; const B = $('saveLow'), after = (ms) => new Promise(r => setTimeout(r, ms));
   if (photo) {      // the whole satellite picture first; a square that failed is asked for again
     const need = satCover(v, 1), rough = coarse(need), get = async () => { for (let i = 0; i < 4; i++) { const a = [...need.map(p => satTile(sat, photo, ...p)), ...rough.map(p => satTile(sat, photo, 3, ...p))]; if ((await Promise.all(a.map(q => q.done))).every(Boolean)) return; await after(2700); } };
@@ -389,14 +404,16 @@ $('saveLow').onclick = async () => {
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
   F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `${photo ? 'White isobars' : 'Isobars'}: ${q && Object.keys(q.p).length} measurements, ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
   { const t = `${drawnName()}. Solid: deterministic; dotted: ensemble average`, X = real.length || q ? x : M; P.fit(600, 22, t, W - M - X); text(t, X, y + 45, SOFT); } shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
-  foot(P, W, H, 'Dots: where each run has the low at this time (ring: ensemble average). L: the low itself, from analyses, and from a forecast of a few hours after the last one.' + (drawnBy.length ? ' Yellow: on the forecasters\u2019 chart (DWD).' : ''), (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
+  how(P, W, y + 184);
+  credit(P, W, H, (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
-  const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
+  const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 100 + howHigh(true) + 34, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
   const was = hour, box = area; hour = h; if (truth(h)[0] < -17) area = 'sea'; same = true; c.save(); c.translate(0, 196); drawLow(c, W, mh, 1.9); c.restore(); same = false; hour = was; area = box; low(); let y = 196 + mh + 52; const X = [M, 500, 670, 900, 1120, 1410];
   F(700, 23); ['Model', 'Run', `Off at ${clock(at(h))}`, 'Direction', charted() ? '' : 'Pressure', 'Avg so far'].forEach((t, i) => text(t, X[i], y, SOFT)); c.fillStyle = '#b9c8da'; c.fillRect(M, y + 16, W - 2 * M, 2);
   for (const r of list) { y += 58; const o = r.now; c.fillStyle = COL[r.id]; c.fillRect(X[0], y - 14, 26, 9); F(800, 27); text(called(r)[0], X[0] + 38, y, INK); F(500, 24); text(runName(r.run), X[1], y, SOFT); if (!o) { text('–', X[2], y, SOFT); continue; } F(800, 27); text(`${Math.round(o.km)} km`, X[2], y, INK); F(500, 25); text(o.km < 15 ? 'On the spot' : o.way, X[3], y, INK); if (o.p !== null) text(o.p ? `${Math.abs(o.p)} hPa too ${o.p > 0 ? 'weak' : 'deep'}` : 'About right', X[4], y, INK); text(r.mean == null ? '–' : `${Math.round(r.mean)} km`, X[5], y, INK); }
-  foot(P, W, H, charted() ? `Compared with the yellow mark: the low on the forecasters\u2019 chart (DWD) of ${stamp(h)}, read to about 30 km. Dark line: our tracker.` : `Dark line and L: the low from the analyses, at ${stamp(h)}. Solid lines: deterministic runs; dotted: ensemble averages. The table is about the ${sort() === 'avg' ? 'averages' : 'deterministic runs'}. Small differences mean little.`, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
+  { const t = charted() ? `Compared with the yellow mark of ${stamp(h)}. A chart gives no exact pressure. Small differences mean little.` : `Compared with the tracker at ${stamp(h)}, the last analysis or an earlier one. Small differences mean little.`; P.fit(500, 22, t, W - 2 * M); text(t, M, y + 52, SOFT); }
+  how(P, W, y + 104, true); credit(P, W, H, 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-models-off');
 };
 
 // ---------- loading ----------
