@@ -56,7 +56,7 @@
         <figcaption><b>Where the low is, and where the models put it</b><span id="lowSay"></span></figcaption>
         <div class="hold"><canvas id="lowMap" role="img"></canvas><div class="tip" id="lowTip" hidden></div></div>
         <div class="clock" role="group" aria-label="Time on the low's map"><button type="button" class="btn icon" id="lowBack" aria-label="One hour earlier">‹</button><input id="lowTime" type="range" step="1" aria-label="Time"><button type="button" class="btn icon" id="lowOn" aria-label="One hour later">›</button><output id="lowOut" for="lowTime"></output><button type="button" class="btn" id="lowNow" aria-pressed="true">Now</button></div>
-        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div><div class="seg" id="satKind" role="group" aria-label="Satellite picture"><button type="button" data-s="clouds">Satellite</button><button type="button" data-s="air">Air masses</button><button type="button" data-s="off">No satellite</button></div><button type="button" class="btn" id="isoOn" aria-pressed="true" hidden>Measured isobars</button><button type="button" class="btn" id="saveLow">Save as a picture</button></div>
+        <div class="tools"><div class="seg" id="lowArea" role="group" aria-label="Area"><button type="button" data-a="sea">Atlantic</button><button type="button" data-a="isles">British Isles</button></div><div class="seg" id="satKind" role="group" aria-label="Satellite picture"><button type="button" data-s="clouds">Satellite</button><button type="button" data-s="air">Air masses</button><button type="button" data-s="off">No satellite</button></div><div class="step" role="group" aria-label="Model runs on the map"><button type="button" class="btn icon" id="lowRunOlder" aria-label="Earlier runs on the map">‹</button><select id="lowRun" aria-label="Model runs on the map"></select><button type="button" class="btn icon" id="lowRunNewer" aria-label="Later runs on the map">›</button></div><button type="button" class="btn" id="isoOn" aria-pressed="true" hidden>Measured isobars</button><button type="button" class="btn" id="saveLow">Save as a picture</button></div>
         <p class="note isosay" id="satSay" hidden></p>
         <p class="note isosay" id="isoSay" hidden></p>
         <div class="modelkey" id="lowModels" role="group" aria-label="Pick out a model on the map"></div>
@@ -228,6 +228,6 @@
 <script src="snow-graphic.js?v=7"></script>
 <script type="module" src="new-year.js?v=10"></script>
 <script type="module" src="new-year-snow.js?v=8"></script>
-<script type="module" src="new-year-live.js?v=8"></script>
+<script type="module" src="new-year-live.js?v=9"></script>
 </body>
 </html>

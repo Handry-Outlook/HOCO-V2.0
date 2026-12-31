@@ -252,7 +252,14 @@ function keys() {
   const round = (fill, t) => { const x = it(INK, t); x.firstChild.className = 'spot'; x.firstChild.style.background = fill; return x; };
   $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, round(INK, 'Where a run has the low at this time'), round('#fff', 'The same, for an average'), ...(real.length ? [(() => { const x = el('span', {}, el('b', { className: 'low', textContent: 'L' }), 'The low itself'); return x; })(), it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${SATS[sat] ? ' (white on the satellite)' : ''}`)] : []));
 }
+/** The picker of runs next to the satellite: the newest ones, or those from an earlier run time. The comparison below follows it. */
+function runPick() {
+  const T = times(), now = drawn(), i = T.indexOf(now), S = $('lowRun'), key = T.join(); $('lowRunOlder').disabled = i <= 0; $('lowRunNewer').disabled = i >= T.length - 1;
+  if (S.dataset.key !== key) { S.dataset.key = key; S.replaceChildren(...T.slice().reverse().map((t, k) => el('option', { value: t, textContent: k ? `Runs from ${runName(t)}` : 'Latest runs' }))); }
+  S.value = now;
+}
 function clockLow() {
+  runPick();
   const a = real.length ? real[0][0] : Math.min(...lots(drawn()).map(r => r.t[0][0])), z = Math.max(...lots(drawn()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
@@ -268,6 +275,8 @@ $('lowBack').onclick = () => go(Math.max(+$('lowTime').min, Math.ceil(shownHour(
 for (const b of $('lowArea').children) b.onclick = () => { area = b.dataset.a; whole(ZL); clockLow(); low(); };
 for (const b of $('offKind').children) b.onclick = () => { kind = b.dataset.k; for (const x of $('offKind').children) x.setAttribute('aria-pressed', x === b); all(); };
 const pickRun = (t) => { asOf = t; clockLow(); low(); table(); keys(); }, stepRun = (d) => { const T = times(); pickRun(T[Math.max(0, Math.min(T.length - 1, T.indexOf(chosen()) + d))]); };
+const pickLow = (t) => pickRun(t === times().at(-1) ? null : t), stepLow = (d) => { const T = times(); pickLow(T[Math.max(0, Math.min(T.length - 1, T.indexOf(drawn()) + d))]); };
+$('lowRun').onchange = (e) => pickLow(e.target.value); $('lowRunOlder').onclick = () => stepLow(-1); $('lowRunNewer').onclick = () => stepLow(1);
 $('offWhen').onchange = (e) => pickRun(e.target.value); $('offOlder').onclick = () => stepRun(-1); $('offNewer').onclick = () => stepRun(1);
 
 // ---------- the radar ----------
