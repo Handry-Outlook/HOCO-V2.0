@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="bradley-stoke.css?v=1">
+<link rel="stylesheet" href="bradley-stoke.css?v=2">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="site-body bs">
@@ -26,8 +26,9 @@
     <form id="form" class="card" novalidate>
       <h2 id="formTitle">Add a reading</h2>
       <p class="hint">Fill in only what you measured.</p>
+      <button id="again" type="button" class="btn" hidden>Start from the last reading</button>
       <label class="wide">Time <span class="join"><input id="t" type="datetime-local" required><button id="tNow" type="button" class="btn" hidden>Now</button></span></label>
-      <fieldset class="types"><legend>What is falling</legend><div id="types" class="chips"></div></fieldset>
+      <fieldset class="types"><legend>Weather</legend><div id="types" class="chips"></div></fieldset>
       <fieldset id="forceRow" class="types" hidden><legend>How heavy</legend><div id="force" class="chips"></div></fieldset>
       <div class="pair">
         <label>Temperature, °C <span class="join"><input id="T" inputmode="decimal" autocomplete="off"><button type="button" class="btn sign" data-for="T" aria-label="Change temperature between plus and minus">±</button></span></label>
@@ -56,14 +57,16 @@
         <h2 id="gTitle">Graphs</h2>
         <div class="seg" id="spans" role="group" aria-label="How much time to show"></div>
       </div>
+      <div class="dates" id="dates" hidden><label>From <input id="from" type="datetime-local"></label><label>To <input id="to" type="datetime-local"></label><p id="dateSay" class="bad-say" role="alert"></p></div>
       <div class="gnav"><button class="btn icon" id="older" type="button" aria-label="Earlier">‹</button><b id="spanSay"></b><button class="btn icon" id="newer" type="button" aria-label="Later">›</button><button class="btn" id="pic" type="button">Save as a picture</button></div>
+      <div class="seg views" id="views" role="group" aria-label="Which graph"><button type="button" data-v="all">All graphs</button><button type="button" data-v="duo">Snow and temperature</button></div>
       <div class="hold"><canvas id="graph" tabindex="0" role="img" aria-label="Graphs of your readings. The table below has the numbers."></canvas><div id="tip" class="tip" hidden></div></div>
       <p id="empty" class="empty"></p>
       <p id="key" class="hint" hidden></p>
     </section>
   </div>
   <div class="two">
-    <section class="card" id="fellCard" hidden><h2>What fell</h2><p class="hint" id="fellSay"></p><ul id="fell" class="bars"></ul></section>
+    <section class="card" id="fellCard" hidden><h2>How often each weather</h2><p class="hint" id="fellSay"></p><ul id="fell" class="bars"></ul></section>
     <section class="card" id="bestCard" hidden><h2>Records so far</h2><dl id="best" class="best"></dl></section>
   </div>
   <section class="card" id="listCard" hidden>
@@ -90,9 +93,9 @@
       </div>
       <div>
         <h3>As a file</h3>
-        <p class="hint">Opens in Excel or Google Sheets. Adding a file never removes readings.</p>
+        <p class="hint">The saved file opens in Excel or Google Sheets. You can add Excel files too: the first row needs names such as Date, Time, Weather, Temperature and Snow depth. Adding a file never removes readings.</p>
         <div class="row"><button id="csv" class="btn" type="button">Save as a file</button><button id="load" class="btn" type="button">Add from a file</button></div>
-        <input id="file" type="file" accept=".csv,text/csv" hidden>
+        <input id="file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         <p id="fileSay" role="status"></p>
       </div>
     </div>
@@ -100,6 +103,6 @@
 </main>
 <div id="toast" class="toast" role="status" hidden><span></span><button type="button" hidden>Undo</button></div>
 <footer class="site"></footer>
-<script type="module" src="bradley-stoke.js?v=1"></script>
+<script type="module" src="bradley-stoke.js?v=2"></script>
 </body>
 </html>

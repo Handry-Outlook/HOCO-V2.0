@@ -54,6 +54,12 @@
 .bs .gnav b{font-size:14.5px;min-width:0}
 .bs .gnav #pic{margin-left:auto}
 .bs .hold{position:relative}
+.bs [hidden]{display:none!important}
+.bs .views{margin-bottom:14px}
+.bs .dates{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:12px}
+.bs .dates label{flex:1 1 210px;max-width:280px}
+.bs .dates p{width:100%}
+.bs .dates p:empty{display:none}
 .bs canvas{display:block;width:100%;touch-action:pan-y;border-radius:4px}
 .bs .tip{position:absolute;z-index:3;max-width:250px;padding:9px 12px;border-radius:8px;background:var(--ink);color:#fff;font-size:13px;line-height:1.45;pointer-events:none;box-shadow:0 6px 20px #0003}
 .bs .tip b{display:block;font-size:13.5px}
@@ -88,4 +94,4 @@
 .bs .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:14px;max-width:calc(100% - 24px);padding:11px 16px;border-radius:10px;background:var(--ink);color:#fff;font-weight:600;font-size:14.5px;box-shadow:0 10px 30px #0004}
 .bs .toast button{min-height:34px;padding:0 12px;border:1px solid #ffffff66;border-radius:7px;background:transparent;color:#fff;font:700 13.5px Inter,system-ui,sans-serif;cursor:pointer}
 @media (max-width:980px){.bs .desk{grid-template-columns:minmax(0,1fr)}.bs .two,.bs .keep{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:560px){.bs main{padding:16px 12px 40px;gap:14px}.bs .card{padding:14px}.bs h1{font-size:26px}.bs .tiles{grid-template-columns:1fr 1fr}.bs .tiles div{padding:11px 14px}.bs .tiles dd{font-size:22px}.bs .seg{display:grid;grid-template-columns:repeat(3,1fr);width:100%}.bs table,.bs tbody{display:block}.bs thead{display:none}.bs tr{display:flex;flex-wrap:wrap;gap:3px 14px;padding:11px 0;border-top:1px solid var(--rule)}.bs td{padding:0;border:0}.bs td:empty{display:none}.bs td:is(:first-child,:last-child,.note){width:100%}.bs td:first-child{font-weight:700}.bs td:last-child{margin-top:5px}.bs td[data-l]:not(:first-child,.note,[data-l=Falling],[data-l=Temperature])::before{content:attr(data-l) " ";color:var(--soft)}.bs .gnav #pic{margin-left:0;width:100%}}
+@media (max-width:560px){.bs main{padding:16px 12px 40px;gap:14px}.bs .card{padding:14px}.bs h1{font-size:26px}.bs .tiles{grid-template-columns:1fr 1fr}.bs .tiles div{padding:11px 14px}.bs .tiles dd{font-size:22px}.bs .seg{display:grid;grid-template-columns:repeat(4,1fr);width:100%}.bs .seg button{padding:0 4px}.bs .views{grid-template-columns:1fr 1.5fr}.bs table,.bs tbody{display:block}.bs thead{display:none}.bs tr{display:flex;flex-wrap:wrap;gap:3px 14px;padding:11px 0;border-top:1px solid var(--rule)}.bs td{padding:0;border:0}.bs td:empty{display:none}.bs td:is(:first-child,:last-child,.note){width:100%}.bs td:first-child{font-weight:700}.bs td:last-child{margin-top:5px}.bs td[data-l]:not(:first-child,.note,[data-l=Weather],[data-l=Temperature])::before{content:attr(data-l) " ";color:var(--soft)}.bs .gnav #pic{margin-left:0;width:100%}}

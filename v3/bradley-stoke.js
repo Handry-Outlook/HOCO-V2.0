@@ -1,11 +1,12 @@
 // The Bradley Stoke weather diary: readings typed in by hand, kept in this browser (and, signed in, on every device: bradley-stoke-sync.js), and graphs of them.
-import { TYPES, FORCE, H, DAY, clock, date, dated, weekday, num, midnight, fell, wetbulb, daily, plan, nearest, paint } from './bradley-stoke-chart.js?v=1';
+import { TYPES, FORCE, CALM, H, DAY, clock, date, dated, weekday, num, midnight, fell, wetbulb, daily, plan, nearest, paint } from './bradley-stoke-chart.js?v=2';
 import { merge, start, sync, signIn, signOut, wake, signedIn } from './bradley-stoke-sync.js?v=1';
+import { table as rowsOf } from './bradley-stoke-file.js?v=1';
 
 const $ = (id) => document.getElementById(id), el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; };
 const KEY = 'hoco-my-weather-1', NUMS = { T: ['Temperature', -30, 45], r: ['Rain', 0, 300], d: ['Snow depth', 0, 300], lo: ['Lowest temperature', -30, 45], hi: ['Highest temperature', -30, 45], h: ['Humidity', 0, 100], p: ['Pressure', 900, 1070], w: ['Wind', 0, 200], g: ['Strongest gust', 0, 200] };
-const SPANS = [['24 hours', 1], ['3 days', 3], ['7 days', 7], ['30 days', 30], ['1 year', 365], ['All', 0]];
-let items = [], kind = '', force = 0, edit = null, own = false, span = 1, back = 0, L = null, on = null, rows = 15, undoing = null;
+const SPANS = [['24 hours', 1], ['3 days', 3], ['7 days', 7], ['30 days', 30], ['1 year', 365], ['All', 0], ['Dates', -1]];
+let items = [], kind = '', force = 0, edit = null, own = false, span = 1, back = 0, L = null, on = null, rows = 15, undoing = null, duo = false, own2 = null;
 
 // ---------- the readings ----------
 function read() { try { const d = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(d?.items) ? d.items : []; } catch { return []; } }
@@ -16,10 +17,10 @@ const live = () => items.filter(q => !q.x).sort((a, b) => a.t < b.t ? -1 : a.t >
 
 // ---------- the form ----------
 const pad = (n) => String(n).padStart(2, '0'), local = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const ORDER = ['dry', 'drizzle', 'rain', 'sleet', 'snow', 'pellets', 'hail', 'ice'];
-for (const k of ORDER) { const b = el('button', { type: 'button' }), i = el('i'); i.style.background = TYPES[k][1]; b.dataset.k = k; b.append(i, TYPES[k][0]); b.onclick = () => { kind = kind === k ? '' : k; if (!kind || kind === 'dry') force = 0; chips(); }; $('types').append(b); }
+const ORDER = ['clear', 'cloud', 'drizzle', 'rain', 'sleet', 'snow', 'pellets', 'hail', 'ice', 'dry'];      // 'dry' only for older readings that have it
+for (const k of ORDER) { const b = el('button', { type: 'button' }), i = el('i'); i.style.background = TYPES[k][1]; b.dataset.k = k; b.append(i, TYPES[k][0]); b.onclick = () => { kind = kind === k ? '' : k; if (!kind || CALM.has(kind)) force = 0; chips(); }; $('types').append(b); }
 FORCE.slice(1).forEach((n, i) => { const b = el('button', { type: 'button', textContent: n }); b.onclick = () => { force = force === i + 1 ? 0 : i + 1; chips(); }; $('force').append(b); });
-function chips() { for (const b of $('types').children) b.setAttribute('aria-pressed', b.dataset.k === kind); [...$('force').children].forEach((b, i) => b.setAttribute('aria-pressed', force === i + 1)); $('forceRow').hidden = !kind || kind === 'dry'; }
+function chips() { for (const b of $('types').children) { b.setAttribute('aria-pressed', b.dataset.k === kind); if (b.dataset.k === 'dry') b.hidden = kind !== 'dry'; } [...$('force').children].forEach((b, i) => b.setAttribute('aria-pressed', force === i + 1)); $('forceRow').hidden = !kind || CALM.has(kind); }
 function tick() { if (!own && !edit) $('t').value = local(Date.now()); $('tNow').hidden = !own || !!edit; }
 $('t').oninput = () => { own = true; tick(); }; $('tNow').onclick = () => { own = false; tick(); }; setInterval(tick, 15e3);
 for (const b of document.querySelectorAll('.sign')) b.onclick = () => { const f = $(b.dataset.for), v = f.value.trim(); f.value = /^[-−]/.test(v) ? v.slice(1) : '-' + v; f.focus(); };
@@ -38,27 +39,33 @@ $('form').onsubmit = (e) => {
   blank(); if (+new Date(q.t) < range()[0] || back) { back = 0; if (+new Date(q.t) < range()[0]) span = SPANS.findIndex(([, n]) => !n || Date.now() - new Date(q.t) < n * DAY); show(); }
 };
 $('cancel').onclick = blank;
+$('again').onclick = () => { const q = live().at(-1); if (!q) return; for (const k of ['T', 'd']) $(k).value = q[k] ?? ''; kind = q.k || ''; force = q.s || 0; chips(); $('T').focus(); $('T').select(); };
 function change0(q) { blank(); edit = q.id; for (const k of [...Object.keys(NUMS), 'n', 'wd']) $(k).value = q[k] ?? ''; $('t').value = local(q.t); kind = q.k || ''; force = q.s || 0; chips(); $('more').open = ['lo', 'hi', 'h', 'p', 'w', 'g', 'wd'].some(k => q[k] != null); $('form').classList.add('edit'); $('formTitle').textContent = 'Change this reading'; $('save').textContent = 'Save change'; $('cancel').hidden = false; tick(); $('form').scrollIntoView({ block: 'center' }); $('T').focus({ preventScroll: true }); }
 function remove(q) { if (edit === q.id) blank(); change([{ id: q.id, t: q.t, x: 1, u: stamp(), wait: 1 }]); toast(`Deleted the reading of ${clock(q.t)}, ${date(q.t)}.`, () => change([{ ...q, u: stamp(), wait: 1 }])); }
 let gone; function toast(t, undo) { const b = $('toast'); b.firstElementChild.textContent = t; b.lastElementChild.hidden = !undo; undoing = undo; b.hidden = false; clearTimeout(gone); gone = setTimeout(() => { b.hidden = true; }, undo ? 9e3 : 4500); }
 $('toast').lastElementChild.onclick = () => { undoing?.(); $('toast').hidden = true; };
 
 // ---------- the graphs ----------
-SPANS.forEach(([n], i) => { const b = el('button', { type: 'button', textContent: n }); b.onclick = () => { span = i; back = 0; on = null; show(); }; $('spans').append(b); });
+SPANS.forEach(([n], i) => { const b = el('button', { type: 'button', textContent: n }); b.onclick = () => { if (SPANS[i][1] < 0) pick(...range()); else { span = i; back = 0; on = null; show(); } }; $('spans').append(b); });
+/** Shows the time from a to b, chosen by hand. */
+function pick(a, b) { own2 = [+a, +b]; span = SPANS.length - 1; back = 0; on = null; $('from').value = local(a); $('to').value = local(b); $('dateSay').textContent = ''; show(); }
+$('from').onchange = $('to').onchange = () => { const a = new Date($('from').value), b = new Date($('to').value); if (!(+a && +b)) return; if (b - a < 6e5) { $('dateSay').textContent = 'The end has to be after the start.'; return; } pick(a, b); };
+for (const b of $('views').children) b.onclick = () => { duo = b.dataset.v === 'duo'; on = null; show(); };
 /** From when to when. Longer times are whole days. */
 function range() {
+  if (SPANS[span][1] < 0 && own2) { const d = (own2[1] - own2[0]) * back; return [own2[0] - d, own2[1] - d]; }
   const n = SPANS[span][1], a = live(), now = Date.now(); if (!n) { const t = a.length ? midnight(a[0].t) : midnight(now); return now - t < 2 * DAY ? [t, now + H / 2] : [t, midnight(now) + DAY]; }
   const end = n > 8 ? midnight(now) + DAY : now + n * H / 4, to = end - back * n * DAY; return [to - n * DAY, to];
 }
 $('older').onclick = () => { back++; on = null; show(); }; $('newer').onclick = () => { back = Math.max(0, back - 1); on = null; show(); };
 function graph() {
-  const cv = $('graph'), w = cv.parentElement.clientWidth, [a, b] = range(), all = live(); L = plan(all, a, b, w); const s = Math.min(3, devicePixelRatio || 1), empty = !L.P.length;
-  cv.hidden = empty; $('pic').disabled = empty; $('tip').hidden = true; $('empty').textContent = !empty ? '' : all.length ? 'No readings in this time. Go back with ‹ or choose a longer time.' : 'Your graphs appear here after your first reading.';
+  const cv = $('graph'), w = cv.parentElement.clientWidth, [a, b] = range(), all = live(); const wide = b - a > 8.1 * DAY; L = plan(all, a, b, w, duo && !wide ? w < 520 ? 230 : 330 : 0); $('views').hidden = wide; $('dates').hidden = SPANS[span][1] >= 0; for (const x of $('views').children) x.setAttribute('aria-pressed', (x.dataset.v === 'duo') === duo); const s = Math.min(3, devicePixelRatio || 1), empty = !L.P.length;
+  cv.hidden = empty; $('pic').disabled = empty; $('tip').hidden = true; $('empty').textContent = !empty ? '' : L.items.length ? 'No temperature or snow depth in this time.' : all.length ? 'No readings in this time. Go back with ‹ or choose other dates.' : 'Your graphs appear here after your first reading.';
   if (!empty) { cv.width = Math.round(w * s); cv.height = Math.round(L.h * s); cv.style.height = L.h + 'px'; ink(); }
   $('older').disabled = !SPANS[span][1] || !all.length || +new Date(all[0].t) >= a; $('newer').disabled = !back; [...$('spans').children].forEach((x, i) => x.setAttribute('aria-pressed', i === span)); $('spanSay').textContent = words(a, b);
-  const k = L.P.some(p => p.id === 'k'); $('key').hidden = empty; $('key').textContent = (L.byDay ? '' : 'Dotted lines: more than 6 hours between readings.') + (k && !L.byDay ? ' Bigger dots: heavier. Bars join readings of the same kind up to 3 hours apart.' : '') + (L.byDay ? 'One value for each day you made a reading.' : '');
+  const k = L.P.some(p => p.id === 'k'), two = duo && !L.byDay; $('key').hidden = empty; $('key').textContent = (L.byDay ? '' : `Dotted lines: more than ${two ? 3 : 6} hours between readings.${two ? ' Thicker strip: heavier.' : ''}`) + (k && !L.byDay ? ' Bigger dots: heavier. Bars join readings of the same kind up to 3 hours apart.' : '') + (L.byDay ? 'One value for each day you made a reading.' : '');
 }
-const words = (a, b) => { const e = Math.min(b - 1, Date.now()), y = new Date(a).getFullYear() !== new Date(e).getFullYear(), f = y || b - a > 40 * DAY ? dated : date; return midnight(a) === midnight(e) ? weekday(a) : `${f(a)} to ${f(e)}`; };
+const words = (a, b) => { const e = Math.max(a, Math.min(b - 1, Date.now())), Y = (t) => new Date(t).getFullYear(), y = Y(a) !== Y(e) || Y(e) !== Y(Date.now()), f = y || b - a > 40 * DAY ? dated : date; return midnight(a) === midnight(e) ? y ? dated(a) : weekday(a) : `${f(a)} to ${f(e)}`; };
 function ink() { const cv = $('graph'), c = cv.getContext('2d'), s = cv.width / L.w; c.setTransform(s, 0, 0, s, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, L.w, L.h); paint(c, L, on); }
 /** Everything about one reading, or one day, line by line. */
 function lines(q) {
@@ -73,9 +80,9 @@ let sized; addEventListener('resize', () => { clearTimeout(sized); sized = setTi
 
 const logo = new Image(), LOGO = [45, 181, 422, 145]; logo.src = 'icons/icon-512.png';      // the part of the file with the mark on it
 $('pic').onclick = async () => {
-  await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const [a, b] = range(), W = 800, M = 26, P = plan(live(), a, b, W - 2 * M), top = 88, o = document.createElement('canvas'), c = o.getContext('2d'); o.width = 1600; o.height = Math.round((top + 22 + P.h + 44) * 2); c.scale(2, 2);
+  await Promise.all([document.fonts.ready, logo.decode().catch(() => { })]); const [a, b] = range(), two = duo && b - a <= 8.1 * DAY, W = two ? 960 : 800, M = 26, P = plan(live(), a, b, W - 2 * M, two ? 236 : 0), top = 88, o = document.createElement('canvas'), c = o.getContext('2d'); o.width = W * 2; o.height = Math.round((top + 22 + P.h + 44) * 2); c.scale(2, 2);
   c.fillStyle = '#fff'; c.fillRect(0, 0, W, o.height); c.fillStyle = '#283673'; c.fillRect(0, 0, W, top); const lw = 160, lh = lw * LOGO[3] / LOGO[2]; if (logo.naturalWidth) c.drawImage(logo, ...LOGO, W - M - lw, (top - lh) / 2, lw, lh);
-  c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = '900 30px Inter, system-ui, sans-serif'; c.fillText('Bradley Stoke weather', M, 46); c.font = '500 16px Inter, system-ui, sans-serif'; c.fillText(words(a, b), M, 70);
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = '900 30px Inter, system-ui, sans-serif'; c.fillText(two ? 'Bradley Stoke: snow and temperature' : 'Bradley Stoke weather', M, 46); c.font = '500 16px Inter, system-ui, sans-serif'; c.fillText(words(a, b), M, 70);
   c.save(); c.translate(M, top + 22); paint(c, P); c.restore(); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#4d5e75'; c.font = '500 12.5px Inter, system-ui, sans-serif'; c.fillText(`My own readings in Bradley Stoke, Bristol: ${P.items.length} of them. Saved ${clock(Date.now())}, ${dated(Date.now())}.`, M, top + 22 + P.h + 26);
   o.toBlob(x => give(x, `bradley-stoke-weather-${local(Date.now()).slice(0, 16).replace(/[:T]/g, '-')}.png`), 'image/png');
 };
@@ -84,7 +91,7 @@ function give(blob, name) { const a = el('a', { href: URL.createObjectURL(blob),
 // ---------- the numbers around them ----------
 function show() {
   const a = live(), days = daily(a), today = days.find(o => o.t === midnight(Date.now())), last = a.at(-1), of = (k) => a.findLast(q => q[k] != null), ago = (t) => midnight(t) === midnight(Date.now()) ? `at ${clock(t)}` : `${clock(t)}, ${date(t)}`;
-  $('now').textContent = last ? `Last reading ${ago(last.t)}${fell(last) ? `: ${fell(last).toLowerCase()}` : ''}.` : 'Write down what you see and measure. The graphs draw themselves.';
+  $('again').hidden = !last || Date.now() - new Date(last.t) > 6 * H; $('now').textContent = last ? `Last reading ${ago(last.t)}${fell(last) ? `: ${fell(last).toLowerCase()}` : ''}.` : 'Write down what you see and measure. The graphs draw themselves.';
   const T = of('T'), d = of('d'), week = days.filter(o => o.t > midnight(Date.now() - 6.5 * DAY)), rain = week.filter(o => o.r != null).reduce((n, o) => n + o.r, 0), tile = (n, v, s) => el('div', {}, el('dt', { textContent: n }), el('dd', {}, v, el('small', { textContent: s })));
   $('tiles').hidden = !a.length; $('tiles').replaceChildren(...[T && tile('Temperature', num(T.T) + '°C', ago(T.t)), today?.hi != null && tile('Today so far', today.hi === today.lo ? num(today.hi) + '°C' : `${num(today.lo)} to ${num(today.hi)}°C`, 'lowest to highest'), a.some(q => q.r != null) && tile('Rain today', num(today?.r || 0) + ' mm', `${num(rain)} mm in the last 7 days`), d && tile('Snow depth', num(d.d) + ' cm', ago(d.t))].filter(Boolean));
   graph();
@@ -95,27 +102,30 @@ function show() {
   const snowy = days.filter(o => o.k.snow || o.k.pellets).length; if (snowy) R.push(el('div', {}, el('dt', { textContent: 'Days with snow falling' }), el('dd', { textContent: snowy }), el('dd'))); $('best').replaceChildren(...R); $('bestCard').hidden = !R.length;
   table(a);
 }
-const COLS = [['Time', q => `${clock(q.t)}, ${dated(q.t)}`], ['Temperature', q => q.T != null ? num(q.T) + '°C' : '', 'T'], ['Falling', fell, 'k'], ['Rain', q => q.r != null ? num(q.r, 2) + ' mm' : '', 'r'], ['Snow depth', q => q.d != null ? num(q.d) + ' cm' : '', 'd'], ['Lowest', q => q.lo != null ? num(q.lo) + '°C' : '', 'lo'], ['Highest', q => q.hi != null ? num(q.hi) + '°C' : '', 'hi'], ['Humidity', q => q.h != null ? num(q.h, 0) + '%' : '', 'h'], ['Pressure', q => q.p != null ? num(q.p) + ' hPa' : '', 'p'], ['Wind', q => [q.wd, q.w != null ? num(q.w, 0) + ' mph' : ''].filter(Boolean).join(' '), 'w', 'wd'], ['Gust', q => q.g != null ? num(q.g, 0) + ' mph' : '', 'g'], ['Note', q => q.n || '', 'n']];
+const COLS = [['Time', q => `${clock(q.t)}, ${dated(q.t)}`], ['Temperature', q => q.T != null ? num(q.T) + '°C' : '', 'T'], ['Weather', fell, 'k'], ['Rain', q => q.r != null ? num(q.r, 2) + ' mm' : '', 'r'], ['Snow depth', q => q.d != null ? num(q.d) + ' cm' : '', 'd'], ['Lowest', q => q.lo != null ? num(q.lo) + '°C' : '', 'lo'], ['Highest', q => q.hi != null ? num(q.hi) + '°C' : '', 'hi'], ['Humidity', q => q.h != null ? num(q.h, 0) + '%' : '', 'h'], ['Pressure', q => q.p != null ? num(q.p) + ' hPa' : '', 'p'], ['Wind', q => [q.wd, q.w != null ? num(q.w, 0) + ' mph' : ''].filter(Boolean).join(' '), 'w', 'wd'], ['Gust', q => q.g != null ? num(q.g, 0) + ' mph' : '', 'g'], ['Note', q => q.n || '', 'n']];
 function table(a) {
-  $('listCard').hidden = !a.length; const cols = COLS.filter(([, , ...k]) => !k.length || a.some(q => k.some(z => q[z] != null))), side = (n) => ['Time', 'Falling', 'Note', 'Wind'].includes(n) ? n === 'Note' ? 'note' : '' : 'num';
+  $('listCard').hidden = !a.length; const cols = COLS.filter(([, , ...k]) => !k.length || a.some(q => k.some(z => q[z] != null))), side = (n) => ['Time', 'Weather', 'Note', 'Wind'].includes(n) ? n === 'Note' ? 'note' : '' : 'num';
   $('cols').replaceChildren(...cols.map(([n]) => el('th', { scope: 'col', textContent: n, className: side(n) })), el('td'));
   $('list').replaceChildren(...a.slice(-rows).reverse().map(q => { const b = (t, f) => { const x = el('button', { type: 'button', className: 'btn', textContent: t, onclick: f }); x.setAttribute('aria-label', `${t} the reading of ${clock(q.t)}, ${date(q.t)}`); return x; }; return el('tr', {}, ...cols.map(([n, f]) => { const x = el('td', { textContent: f(q), className: side(n) }); x.dataset.l = n; return x; }), el('td', {}, b('Change', () => change0(q)), b('Delete', () => remove(q)))); })); $('moreRows').hidden = a.length <= rows;
 }
 $('moreRows').onclick = () => { rows += 50; table(live()); };
 
 // ---------- files ----------
-const FILE = [['time', 't'], ['temperature_c', 'T'], ['falling', 'k'], ['heaviness_1_to_3', 's'], ['rain_mm', 'r'], ['snow_depth_cm', 'd'], ['lowest_c', 'lo'], ['highest_c', 'hi'], ['humidity_percent', 'h'], ['pressure_hpa', 'p'], ['wind_mph', 'w'], ['gust_mph', 'g'], ['wind_from', 'wd'], ['note', 'n'], ['id', 'id']];
+const FILE = [['time', 't'], ['temperature_c', 'T'], ['weather', 'k'], ['heaviness_1_to_3', 's'], ['rain_mm', 'r'], ['snow_depth_cm', 'd'], ['lowest_c', 'lo'], ['highest_c', 'hi'], ['humidity_percent', 'h'], ['pressure_hpa', 'p'], ['wind_mph', 'w'], ['gust_mph', 'g'], ['wind_from', 'wd'], ['note', 'n'], ['id', 'id']];
 $('csv').onclick = () => { const a = live(), cell = (v) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }; if (!a.length) { $('fileSay').textContent = 'There is nothing to save yet.'; return; } give(new Blob(['\ufeff' + [FILE.map(f => f[0]).join(','), ...a.map(q => FILE.map(([, k]) => cell(k === 't' ? local(q.t) : k === 'k' ? TYPES[q.k]?.[0] : q[k])).join(','))].join('\r\n')], { type: 'text/csv' }), `bradley-stoke-weather-${local(Date.now()).slice(0, 10)}.csv`); $('fileSay').textContent = `Saved ${a.length} ${a.length === 1 ? 'reading' : 'readings'}.`; };
-function cells(text) { const out = [[]]; let s = '', quoted = false; for (let i = 0; i < text.length; i++) { const c = text[i]; if (quoted) { if (c === '"') { if (text[i + 1] === '"') { s += c; i++; } else quoted = false; } else s += c; } else if (c === '"') quoted = true; else if (c === ',') { out.at(-1).push(s); s = ''; } else if (c === '\n') { out.at(-1).push(s); s = ''; out.push([]); } else if (c !== '\r') s += c; } out.at(-1).push(s); return out.filter(r => r.some(x => x.trim())); }
 $('load').onclick = () => $('file').click();
 $('file').onchange = async () => {
-  const f = $('file').files[0]; $('file').value = ''; if (!f) return; const [head, ...body] = cells((await f.text()).replace(/^\ufeff/, '')), at = FILE.map(([n, k]) => [k, (head || []).findIndex(x => x.trim().toLowerCase() === n)]); if (!head || at[0][1] < 0) { $('fileSay').textContent = 'This file has no “time” column. Use a file saved from this page, or give yours the same column names.'; return; }
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return; let body; try { body = await rowsOf(f); } catch (e) { console.warn(e); $('fileSay').textContent = 'This file could not be read. Use an Excel file (.xlsx) or a CSV file.'; return; }
+  if (!body) { $('fileSay').textContent = 'This file has no column named “time” or “date”. Put the column names in the first row.'; return; }
   const have = new Map(live().map(q => [q.id, q])), times = new Set(live().map(q => local(q.t))), add = []; let bad = 0, same = 0;
   for (const r of body) {
-    const q = {}; for (const [k, i] of at) { const v = i < 0 ? '' : (r[i] || '').trim(); if (!v) continue; if (k === 't') { const t = new Date(v.replace(' ', 'T')); if (+t) q.t = t.toISOString(); } else if (NUMS[k]) { const x = Number(v.replace('−', '-')), [, a, b] = NUMS[k]; if (x >= a && x <= b) q[k] = x; } else if (k === 'k') { const t = Object.keys(TYPES).find(z => z === v.toLowerCase() || TYPES[z][0].toLowerCase() === v.toLowerCase()); if (t) q.k = t; } else if (k === 's') { if (/^[123]$/.test(v)) q.s = +v; } else q[k] = v.slice(0, 200); }
+    const q = r.t ? { t: r.t } : {}; if (r.id) q.id = r.id;
+    for (const k in r) { const v = r[k]; if (NUMS[k]) { const x = Number(v.replace('−', '-').replace(',', '.')), [, a, b] = NUMS[k]; if (x >= a && x <= b) q[k] = Math.round(x * 100) / 100; } else if (k === 's') { if (/^[123]$/.test(v)) q.s = +v; } else if (k === 'wd' || k === 'n') q[k] = v.slice(0, 200); }
+    if (r.k) { const m = /^(?:(light|moderate|heavy) )?(.+)$/.exec(r.k.toLowerCase().replace(/\s+/g, ' ')), t = Object.keys(TYPES).find(z => z === m[2] || TYPES[z][0].toLowerCase() === m[2]); if (!t) q.n = [r.k, q.n].filter(Boolean).join('. ').slice(0, 200); else { q.k = t; if (m[1] && !CALM.has(t)) q.s = FORCE.findIndex(z => z.toLowerCase() === m[1]); } }      // other weather, such as fog, is kept as a note
     if (!q.t || +new Date(q.t) > Date.now() + 3e5 || Object.keys(q).filter(k => k !== 'id').length < 2) { bad++; continue; } if (have.has(q.id) || times.has(local(q.t))) { same++; continue; } times.add(local(q.t)); add.push({ ...q, id: q.id && /^[a-z0-9]{6,30}$/.test(q.id) && !items.some(z => z.id === q.id) ? q.id : id(), u: stamp(), wait: 1 });
   }
-  if (add.length) change(add); $('fileSay').textContent = `Added ${add.length} ${add.length === 1 ? 'reading' : 'readings'}.${same ? ` ${same} were here already.` : ''}${bad ? ` ${bad} could not be read.` : ''}`;
+  if (add.length) { change(add); const t = add.map(q => +new Date(q.t)), a = Math.min(...t), b = Math.max(...t), [f, u] = range(); if (a < f || b > u) { if (b - a < 8 * DAY) { duo = add.some(q => q.d) && add.some(q => q.T != null); pick(a - H / 4, b + H / 4); } else { span = SPANS.findIndex(z => !z[1]); show(); } } }
+  $('fileSay').textContent = `Added ${add.length} ${add.length === 1 ? 'reading' : 'readings'}.${same ? ` ${same} were here already.` : ''}${bad ? ` ${bad} could not be read.` : ''}`;
 };
 
 // ---------- the same on every device ----------
