@@ -34,7 +34,7 @@ export const TOWNS = [['Milton Keynes', -.76, 52.04], ['Northampton', -.9, 52.24
 // ensembles for 1 January 2027 (runs of 00z and 06z, 30 December 2026). SHARP, in metres, fits the Met Office's 2 km
 // ensemble: about twice the snow 100 m above the land around, a quarter to a third of it 100 m below.
 const LINE = [[-125, 690], [-75, 575], [-25, 470], [25, 360], [75, 245], [125, 210]], SHARP = 80, PER_DEGREE = 154, STEP = Math.log(3.16), MOST = 1.4;
-export const FIRST = { cur: 'snow', ops: [], gust: [], storm: [], torn: [], lift: 100, path: [], runPath: false, over: false, how: 'area', size: 25, force: 100, air: 0, drop: false, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
+export const FIRST = { cur: 'snow', ops: [], gust: [], storm: [], torn: [], lift: 100, path: [], runPath: false, over: false, how: 'area', size: 25, force: 100, air: 0, drop: false, buff: 1, name: 'Storm Eric', title: 'Storm Eric', sub: "Snow risk for New Year's Day, Friday 1 January 2027", foot: '', where: 0 };
 
 export const runs = {};      // AROME's snow by run, once read
 export let G, high, usual, mask, raw = false;      // grid, heights, the usual height around each place, land
@@ -97,16 +97,16 @@ export const has = () => D.path.length > 1;
 export function solve(which) {
   if (!which) { solve('snow'); solve('gust'); return; } if (which === 'storm') return; const M = MAPS[which], ops = D[M.ops], F = C[which] ??= new Float32Array(G.nx * G.ny), { kind, from, to } = M, snow = which === 'snow'; F.fill(0); moved[which] = null;
   if (!ops.length) return; const { nx, ny } = G, qx = nx / 2, qy = ny / 2, wx = nx / 4, wy = ny / 4, [L, hand] = drawn(ops, M.hand);
-  const at = new Float32Array(wx * wy), force = raw ? 0 : (snow ? D.force : D.lift) / 100, plain = snowline(75);
+  const at = new Float32Array(wx * wy), force = raw ? 0 : (snow ? D.force : D.lift) / 100, plain = snowline(75), gain = snow ? Math.log(D.buff) / STEP : 0;      // buff: so many times the snow, on the whole map
   if (snow) for (let y = 0; y < wy; y++) for (let x = 0; x < wx; x++) at[y * wx + x] = has() ? snowline(away(G.lon + (x * 4 + 1.5) * G.dx, G.lat - (y * 4 + 1.5) * G.dy)) : plain;
   let up = 0, down = 0, all = 0;
   for (let y = 0; y < ny; y++) {
     const q = Math.min(qy - 1.001, y / 2), j = q | 0, f = q - j, v = Math.max(0, Math.min(wy - 1.001, (y - 1.5) / 4)), m = v | 0, g = v - m;
     for (let x = 0; x < nx; x++) {
-      const p = Math.min(qx - 1.001, x / 2), i = p | 0, e = p - i, a = j * qx + i, l = (1 - f) * ((1 - e) * L[a] + e * L[a + 1]) + f * ((1 - e) * L[a + qx] + e * L[a + qx + 1]); if (l < .02) continue;
+      const p = Math.min(qx - 1.001, x / 2), i = p | 0, e = p - i, a = j * qx + i, l0 = (1 - f) * ((1 - e) * L[a] + e * L[a + 1]) + f * ((1 - e) * L[a + qx] + e * L[a + qx + 1]); if (l0 < .02) continue; const l = Math.max(0, l0 + gain * Math.min(1, l0));
       const u = Math.max(0, Math.min(wx - 1.001, (x - 1.5) / 4)), n = u | 0, s = u - n, b = m * wx + n, get = (z) => (1 - g) * ((1 - s) * z[b] + s * z[b + 1]) + g * ((1 - s) * z[b + wx] + s * z[b + wx + 1]);
       const k = y * nx + x, h = high[k] * G.m, r = get(usual), S = snow ? get(at) : 0, more = !snow ? (35 + 10 * l) / 10 * (Math.exp((h > r ? .00035 : .001) * (h - r)) - 1) * force : Math.log((1 + Math.exp((S - r) / SHARP)) / (1 + Math.exp((S - h) / SHARP))) / STEP * force;
-      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!(snow && D.drop) && l > .5 && hand[a] > .5) c = Math.max(c, Math.min(l, 1)); if (hand[a] > .5) { const A = kind(l); c = Math.max(from[A], Math.min(to[A], c)); } F[k] = c = Math.max(0, Math.min(M.top, c));
+      let c = l + Math.max(-MOST, Math.min(MOST, more)) * Math.min(1, l); if (!(snow && D.drop) && l0 > .5 && hand[a] > .5) c = Math.max(c, Math.min(l0, 1)); if (hand[a] > .5) { const A = kind(l); c = Math.max(from[A], Math.min(to[A], c)); } F[k] = c = Math.max(0, Math.min(M.top, c));
       if (!(x & 1) && !(y & 1) && mask[a] && l >= .5) { all++; const A = kind(l), B = kind(c); if (B > A) up++; else if (B < A) down++; }
     }
   }
@@ -196,6 +196,8 @@ export function source(o) {
   const f = (t, x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), day = (t) => f(t, { day: 'numeric', month: 'short' }), at = (t) => f(t, { hour: '2-digit', minute: '2-digit', hour12: false });
   return o.member ? `one member of ${o.data} (${o.member})` : o.best ? `HOCO's most probable snow forecast of ${at(o.made)} on ${day(o.made)} (${o.best}, ${o.odds}%)` : `Météo-France's AROME of ${o.run.slice(11, 13)}z ${day(o.run)}, with its snow up to ${at(o.until)} on ${day(o.until)}`;
 }
+/** What the slider did to the snow of a run that was loaded, for the small print. */
+export const turned = () => D.buff === 1 ? '' : `, snow × ${D.buff}`;
 /** A map of snow as a run to load, packed: cm(lon, lat) is the snow there, below 0 where the map has nothing. As areas() in scripts/snow-draw/arome.py: what a place
  *  at the usual height around it would get, with the map's own hills and valleys taken out, because solve() puts the height back: 86% of the places get the map's own category. */
 export async function pack(cm, path) {

@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
 <link rel="stylesheet" href="new-year.css?v=7">
-<link rel="stylesheet" href="snow-draw.css?v=6">
+<link rel="stylesheet" href="snow-draw.css?v=7">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="site-body ny draw">
@@ -40,6 +40,10 @@
         <button type="button" data-t="path">Path of the low</button>
         <button type="button" data-t="shift" hidden>Shift the snow</button>
         <button type="button" data-t="move">Move map</button>
+      </div>
+      <div class="buff" id="buffRow" role="group" aria-label="More or less snow on the whole map">
+        <span>Nerf the snow</span><input id="buff" type="range" min="0" max="16" step="1" aria-label="Nerf or buff the snow"><span>Buff the snow</span>
+        <p><output id="buffOut" for="buff"></output><button id="buffNone" type="button">Reset</button></p>
       </div>
       <div class="hold"><canvas id="map" role="img" aria-label="The map you draw on"></canvas></div>
       <p id="read" class="read" role="status">Loading the land heights…</p>
@@ -112,7 +116,7 @@
     </aside>
   </div>
 </main>
-<script src="snow-graphic.js?v=8"></script>
-<script type="module" src="snow-draw.js?v=12"></script>
+<script src="snow-graphic.js?v=9"></script>
+<script type="module" src="snow-draw.js?v=13"></script>
 </body>
 </html>

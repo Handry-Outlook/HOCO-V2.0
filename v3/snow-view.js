@@ -1,22 +1,22 @@
 // The published maps (snow, gusts, thunderstorms) to zoom, move and tap. They are made again in the visitor's browser from what the forecaster drew
 // (the recipe of snow-draw.js) and the heights of the land, so they are sharp at every zoom. Loaded by snow-graphic.js when the published graphic has a map.
-import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, scale, source } from './snow-engine.js?v=5';
+import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, scale, source, turned } from './snow-engine.js?v=6';
 import { lens, through, zoomable } from './new-year-zoom.js?v=2';
 
 const bytes = (t) => Uint8Array.from(atob(t), x => x.charCodeAt(0));
 let ready = null;
 /** Puts the maps in box, and gives how many there are. text: the recipe, from the published record. */
 export async function open(box, text) {
-  const m = JSON.parse(text); if (![1, 2, 3].includes(m.v) || !Array.isArray(m.ops)) throw Error('unknown map');
+  const m = JSON.parse(text); if (![1, 2, 3, 4].includes(m.v) || !Array.isArray(m.ops)) throw Error('unknown map');
   await (ready ??= land0().catch(e => { ready = null; throw e; }));
   if (m.run && !runs[m.run.id]) runs[m.run.id] = await unpack(bytes(m.run.gz), m.run.top, m.run.wide, m.run.tall, m.run.by);
-  Object.assign(D, { ops: m.ops, gust: m.gust || [], storm: m.storm || [], torn: m.torn || [], lift: m.lift ?? 100, path: m.path, name: m.name, force: m.force, air: m.air, drop: m.drop, where: AREAS[m.where] ? m.where : 0 }); setRaw(!!m.raw); scale(m.v < 3); solve(); await document.fonts.ready;
+  Object.assign(D, { ops: m.ops, gust: m.gust || [], storm: m.storm || [], torn: m.torn || [], lift: m.lift ?? 100, path: m.path, name: m.name, force: m.force, air: m.air, drop: m.drop, buff: m.buff || 1, where: AREAS[m.where] ? m.where : 0 }); setRaw(!!m.raw); scale(m.v < 3); solve(); await document.fonts.ready;
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const show = used().length ? used() : ['snow'], many = show.length > 1, help = el('p', 'sg-help'), say = el('p', 'sg-say'), tabs = el('div', 'sg-tabs'), row = el('div', 'sg-maps'); say.setAttribute('role', 'status'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Which map');
   help.textContent = matchMedia('(pointer:coarse)').matches ? 'Pinch or press + to zoom in, then drag to move. Tap a place to see what it may get.' + (many ? ' The maps move together.' : '') : 'Press + or double-click to zoom in, then drag to move. Point at a place to see what it may get.' + (many ? ' The maps move together.' : '');
   const r0 = m.ops[0] && m.ops[0].run ? m.ops[0] : null, from0 = document.createElement('p');
-  from0.className = 'sg-help'; from0.textContent = (r0 ? `${many ? 'The snow started' : 'Started'} from ${source(r0)}, and changed by hand. ${r0.data ? `Contains data from ${r0.data}. ` : ''}` : '') + (m.raw || !(show.includes('snow') && m.force || show.includes('gust') && m.lift) ? 'Land height: Terrain Tiles on AWS.' : (many ? 'Edges of snow and gusts' : 'Edges') + ' fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS.');
+  from0.className = 'sg-help'; from0.textContent = (r0 ? `${many ? 'The snow started' : 'Started'} from ${source(r0)}${turned()}, and changed by hand. ${r0.data ? `Contains data from ${r0.data}. ` : ''}` : '') + (m.raw || !(show.includes('snow') && m.force || show.includes('gust') && m.lift) ? 'Land height: Terrain Tiles on AWS.' : (many ? 'Edges of snow and gusts' : 'Edges') + ' fitted to the height of the land on 500 m squares. Land height: Terrain Tiles on AWS.');
   const maps = show.map((k) => {
     const M = MAPS[k], part = el('div', 'sg-one'), hold = el('div', 'sg-hold'), cv = el('canvas'), tip = el('div', 'tip'), key = el('ul', 'sg-key'); tip.hidden = true; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${M.name} map. The key is below it.`);
     M.kinds.slice(1).forEach(([name, colour], i) => { const li = el('li'), b = el('i'); b.style.background = colour; li.append(b, many || k === 'storm' ? M.short[i] : name.replace('Risk of ', '').replace(/^./, x => x.toUpperCase())); key.append(li); });

@@ -1,9 +1,10 @@
 // Draw the maps of snow, gusts and thunderstorms by hand. The maps themselves are in snow-engine.js.
-import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0, pack, source } from './snow-engine.js?v=5';
+import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0, pack, source, turned } from './snow-engine.js?v=6';
 import { publishing } from './snow-publish.js?v=5';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
 const $ = (id) => document.getElementById(id);
+const BUFFS = [.2, .3, .4, .5, .6, .7, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];      // the stops of the slider that nerfs or buffs the snow
 const KEY = 'hoco-snow-draw-1', RUNS = 'https://raw.githubusercontent.com/Handry-Outlook/HOCO-V2.0/new-year-data/', SEEDS = 'data/snow-draw/';
 
 let tool = 1, live = null, past = [], next = [], base = null;
@@ -68,8 +69,8 @@ function look(e) {
 }
 function say() {
   $('undo').disabled = !past.length; $('redo').disabled = !next.length; const M = MAPS[D.cur], mine = D[M.ops], snow = D.cur === 'snow', storm = D.cur === 'storm', up = moved[D.cur]; $('clear').disabled = !mine.length && !(storm && D.torn.length); $('noPath').disabled = !has();
-  $('read').textContent = !mine.length && !(storm && D.torn.length) ? 'Pick a colour above and draw around an area. Pinch or use + to zoom in.' : storm ? 'The height of the land does not change this map.' : raw ? 'This is exactly what you drew, without the height of the land.' : up ? `The height of the land moved ${up[0]}% of your area up a step and ${up[1]}% down a step.` : '';
-  $('sizeOut').textContent = D.size + ' km'; const force = snow ? D.force : D.lift; $('force').value = force; $('forceOut').textContent = force ? force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush'; $('over').checked = D.over; for (const b of $('tabs').children) { b.setAttribute('aria-pressed', b.dataset.m === D.cur); const n = D[MAPS[b.dataset.m].ops].length || (b.dataset.m === 'storm' && D.torn.length); b.classList.toggle('has', !!n); }
+  $('read').textContent = !mine.length && !(storm && D.torn.length) ? 'Pick a colour above and draw around an area. Pinch or use + to zoom in.' : storm ? 'The height of the land does not change this map.' : raw ? D.buff === 1 || !snow ? 'This is exactly what you drew, without the height of the land.' : `This is what you drew with the snow ${D.buff < 1 ? 'nerfed' : 'buffed'}, without the height of the land.` : up ? `The height of the land moved ${up[0]}% of your area up a step and ${up[1]}% down a step.` : '';
+  $('buffRow').hidden = !snow; $('buff').value = BUFFS.indexOf(D.buff); $('buffOut').textContent = $('buff').ariaValueText = D.buff === 1 ? 'No change' : `${D.buff < 1 ? 'Nerfed' : 'Buffed'}: ${D.buff} times the snow`; $('buffNone').disabled = D.buff === 1; $('sizeOut').textContent = D.size + ' km'; const force = snow ? D.force : D.lift; $('force').value = force; $('forceOut').textContent = force ? force + '%' : 'Not at all'; $('airOut').textContent = D.air ? `${Math.abs(D.air)}°C ${D.air < 0 ? 'colder' : 'warmer'}` : 'The same'; $('sizeRow').hidden = D.how !== 'brush'; $('over').checked = D.over; for (const b of $('tabs').children) { b.setAttribute('aria-pressed', b.dataset.m === D.cur); const n = D[MAPS[b.dataset.m].ops].length || (b.dataset.m === 'storm' && D.torn.length); b.classList.toggle('has', !!n); }
   for (const b of $('tools').children) { const k = +b.dataset.t; if (k) { b.hidden = !M.kinds[k]; if (M.kinds[k]) { b.lastChild.textContent = M.short[k - 1]; b.querySelector('i').style.background = M.kinds[k][1]; } } }
   $('tools').querySelector('[data-t=shift]').hidden = !run() || !snow; $('tools').querySelector('[data-t=torn]').hidden = !storm; if ($('tools').querySelector(`[data-t="${tool}"]`).hidden) tool = 1;
   $('fromRun').hidden = !snow; $('land').hidden = storm; for (const id of ['airRow', 'dropRow']) $(id).hidden = !snow; $('noTorn').hidden = !D.torn.length || !storm; const w = used().map(k => MAPS[k].name.toLowerCase());
@@ -88,6 +89,7 @@ $('raw').onclick = () => { setRaw(!raw); again(); };
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/^(text|select-one)$/.test(e.target.type || '')) { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
 let wait = 0; const soon = (f, ms) => { clearTimeout(wait); wait = setTimeout(f, ms); };
 for (const id of ['size', 'force', 'air']) { $(id).value = D[id]; $(id).oninput = () => { D[id === 'force' && D.cur === 'gust' ? 'lift' : id] = +$(id).value; say(); if (id === 'size') keep(); else soon(() => again(D.cur), 60); }; }
+$('buff').oninput = () => { D.buff = BUFFS[+$('buff').value]; say(); soon(() => again('snow'), 60); }; $('buffNone').onclick = () => { D.buff = 1; again('snow'); };
 $('drop').checked = D.drop; $('drop').onchange = () => { D.drop = $('drop').checked; again(); };
 for (const id of ['name', 'title', 'sub', 'foot']) { $(id).value = D[id]; $(id).oninput = () => { D[id] = $(id).value; keep(); if (id === 'name' && base) over(); }; }
 $('where').replaceChildren(...AREAS.map(([n], i) => new Option(n, i))); $('where').value = D.where; $('where').onchange = () => { D.where = +$('where').value; keep(); whole(Z); draw(); };
@@ -111,7 +113,7 @@ async function picture() {
     names.forEach((t, j) => { const x = x0 + j * (cw + g), h = one ? 84 : 58, yy = y + (one ? 34 : 16), col = m.kinds[j + 1][1]; c.fillStyle = col; c.beginPath(); c.roundRect(x, yy, cw, h, one ? 14 : 10); c.fill(); fit(800, one ? 34 : 25, longest, cw - (one ? 30 : 14)); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = onto(col); c.fillText(t, x + cw / 2, yy + h / 2 + (two ? 17 : 2)); if (two) { F(600, 23); c.fillText('Risk of', x + cw / 2, yy + 23); } });      // the longest one sets the size of them all
   });
   if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, one ? y + 176 : y + 122, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
-  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from ${source(run())}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
+  const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from ${source(run())}${turned()}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
   const data = run()?.data ? `Contains data from ${run().data}. ` : '', fitted = !raw && ((show.includes('snow') && D.force) || (show.includes('gust') && D.lift)); const last = data + (fitted ? `${one ? 'Edges' : 'Edges of ' + show.filter(k => k !== 'storm' && (k === 'snow' ? D.force : D.lift)).map(k => MAPS[k].name.toLowerCase()).join(' and ')} fitted to the height of the land on 500 m squares. ` : '') + 'Land height: Terrain Tiles on AWS'; fit(500, 24, last, W - 2 * M); text(last, M, H - 28, '#4d5e75');
   return [o, now];
 }
@@ -122,8 +124,8 @@ $('save').onclick = async () => {
 
 /** All that another browser needs to make this map again: see snow-view.js. */
 function recipe() {
-  const more = D.gust.length || D.storm.length || D.torn.length;      // version 3: snow up to over 6 cm; before that, over 4 cm was the highest
-  const m = { v: 3, ...(more ? { gust: D.gust, storm: D.storm, torn: D.torn, lift: D.lift } : {}), ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
+  const more = D.gust.length || D.storm.length || D.torn.length;      // version 3: snow up to over 6 cm; before that, over 4 cm was the highest; version 4: with the snow nerfed or buffed
+  const m = { ...(D.buff === 1 ? { v: 3 } : { v: 4, buff: D.buff }), ...(more ? { gust: D.gust, storm: D.storm, torn: D.torn, lift: D.lift } : {}), ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
   if (run()) { let k = null; try { k = JSON.parse(packs[run().run] || localStorage.getItem(KEY + '-run')); } catch { /* below */ } if (!k || k.id !== run().run) return null; m.run = k; } return JSON.stringify(m);
 }
 publishing(picture, () => ({ title: D.title, sub: D.sub, note: D.foot }), () => !used().length, recipe);
