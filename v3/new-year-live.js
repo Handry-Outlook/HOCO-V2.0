@@ -93,19 +93,70 @@ function isobars(q) {
   const o = { edge: ([a, b]) => a <= lon0 + .01 || a >= lon0 + (nx - 1) * st - .01 || b >= lat0 - .01 || b <= lat0 - (ny - 1) * st + .01, sets: shapes(finer(z, nx, ny, 3), G, levels).map(g => ({ p: g.value / 4 + q.base, rings: g.rings })) };
   lines.set(k, o); return o;
 }
-function drawIso(c, v, q, s, free, taken) {
+function drawIso(c, v, q, s, dark) {
   const all = v.k > 17 * s, sets = isobars(q), put = [], at = Object.keys(q.p).map(i => O.places[i]).filter(Boolean); c.save(); c.beginPath();
   for (const [, lo, la] of at) { const x = v.x(lo), y = v.y(la), rx = 1.8 / Math.cos(la * rad) * v.k, r = Math.abs(rx); c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); } c.clip();
   for (const { p, rings } of sets.sets) {
-    const major = p % 4 === 0; if (!major && !all) continue; c.beginPath(); c.lineWidth = (major ? 1.7 : .9) * s; c.strokeStyle = LINES + (major ? 'cc' : '80');
+    const major = p % 4 === 0; if (!major && !all) continue; c.beginPath(); 
     for (const r of rings) { let pen = false, since = 60 * s; r.forEach((a, i) => { if (i && !(sets.edge(a) && sets.edge(r[i - 1]))) { const x = v.x(a[0]), y = v.y(a[1]), x0 = v.x(r[i - 1][0]), y0 = v.y(r[i - 1][1]); if (!pen) c.moveTo(x0, y0); c.lineTo(x, y); pen = true; since += Math.hypot(x - x0, y - y0); if (major && since > 150 * s && x > 14 * s && y > 10 * s && x < v.w - 14 * s && y < v.h - 10 * s && at.some(([, lo, la]) => Math.hypot(v.x(lo) - x, v.y(la) - y) < 1.2 / Math.cos(la * rad) * v.k)) { put.push([x, y, p]); since = 0; } } else pen = false; }); }
-    c.stroke();
+    if (dark) { c.lineWidth = (major ? 3.6 : 2.4) * s; c.strokeStyle = '#0b142470'; c.stroke(); }
+    c.lineWidth = (major ? 1.7 : .9) * s; c.strokeStyle = dark ? (major ? '#ffffff' : '#ffffffb0') : LINES + (major ? 'cc' : '80'); c.stroke();
   }
   c.restore(); return put;
 }
+
+// ---------- the satellite ----------
+// EUMETSAT's own map server, as on the full map (sat-layer.js), in squares of 512 pixels. It follows the time on the map.
+const SATS = {
+  clouds: { layer: 'mtg_fd:rgb_geocolour', step: 10, say: 'Clouds as you would see them by day; by night, low cloud is blue and high cloud is white.' },
+  air: { layer: 'msg_fes:rgb_airmass', step: 15, say: 'Red and orange: dry air sinking from high up, which can make a low deepen fast. Blue and violet: cold air. Green: warm air. White: thick, high cloud. Colours are less reliable towards the far north and west.' },
+};
+let sat = 'clouds', satBad = false, satLast = ''; const satNew = {}, sats = new Map(), SMAX = 6, MERC = 20037508.342789;
+try { const k = localStorage.getItem('hocoStormSat'); if (k === 'off' || SATS[k]) sat = k; } catch { /* a private window */ }
+/** The time of the picture for an hour on the map: the last one before it, or 0 when that hour has none yet. */
+function satTime(H) { const S = SATS[sat], n = satNew[sat]; if (!S || !n) return 0; const t = start + H * 36e5; return t > n + 5.4e6 ? 0 : Math.min(n, Math.floor(t / S.step / 6e4) * S.step * 6e4); }
+let satOut = 0; const satQueue = [];                      // no more than 6 squares at a time: the server slows down whoever asks for more
+const satNext = () => { while (satOut < 6 && satQueue.length) { satOut++; satQueue.pop()(); } };
+function satTile(kind, t, z, x, y, tries = 0) {
+  const k = `${kind}/${t}/${z}/${x}/${y}`; let q = sats.get(k); if (q) return q; const m = 2 * MERC / 2 ** z, box = [x * m - MERC, MERC - (y + 1) * m, (x + 1) * m - MERC, MERC - y * m].map(a => a.toFixed(1));
+  q = { img: new Image(), ok: null }; q.img.crossOrigin = 'anonymous'; const over = () => { if (!q.over) { q.over = 1; satOut--; satNext(); } };
+  q.done = new Promise(r => { q.img.onload = () => { q.ok = true; over(); r(true); }; q.img.onerror = () => { q.ok = false; over(); r(false); setTimeout(() => { sats.delete(k); if (tries < 3) satTile(kind, t, z, x, y, tries + 1).done.then(() => soonLow()); }, tries < 3 ? 2500 : 3e4); }; });
+  const url = `https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=${SATS[kind].layer}&styles=&crs=EPSG:3857&bbox=${box}&width=512&height=512&format=image/jpeg&time=${new Date(t).toISOString()}`;
+  satQueue.push(() => { q.img.src = url; setTimeout(over, 8e3); }); satNext(); sats.set(k, q); if (sats.size > 500) for (const o of sats.keys()) { if (sats.size <= 400) break; sats.delete(o); } return q;
+}
+function satCover(v, sharp) {
+  const z = Math.max(2, Math.min(SMAX, Math.round(Math.log2(v.k * sharp * 360 / 512) + .2))), n = 2 ** z, X = (lon) => Math.floor((lon + 180) / 360 * n), Y = (lat) => Math.floor((180 - Math.log(Math.tan(Math.PI / 4 + lat * rad / 2)) / rad) / 360 * n), o = [];
+  for (let x = X(Math.max(-80, v.lon(0))); x <= X(Math.min(45, v.lon(v.w))); x++) for (let y = Y(Math.min(76, v.lat(0))); y <= Y(Math.max(25, v.lat(v.h))); y++) o.push([z, x, y]); return o;
+}
+/** The squares of zoom 3 behind those of a view. */
+const coarse = (need) => [...new Set(need.filter(p => p[0] > 3).map(([z, x, y]) => `${x >> z - 3}/${y >> z - 3}`))].map(k => k.split('/').map(Number));
+/** Draws the picture of time t; where a square is not here yet, part of a coarser one, or the picture that was shown before. How many squares are here, and how many it needs. */
+function drawSat(c, v, t, sharp) {
+  const need = satCover(v, sharp), key = `${sat}/${t}`; let have = 0; c.imageSmoothingQuality = 'high';
+  const put = (id, [z, x, y]) => { const a = v.x(lonOf(x, z)), b = v.y(latOf(y, z)), W = v.x(lonOf(x + 1, z)) - a + .4, H = v.y(latOf(y + 1, z)) - b + .4; for (let d = 0; d <= z - 2; d++) { const q = sats.get(`${id}/${z - d}/${x >> d}/${y >> d}`); if (q?.ok) { const n = 512 >> d; c.drawImage(q.img, (x & (1 << d) - 1) * n, (y & (1 << d) - 1) * n, n, n, a, b, W, H); return true; } } return false; };
+  for (const p of need) { const q = satTile(sat, t, ...p); if (q.ok) have++; else if (q.ok === null) q.done.then(() => soonLow()); if (!put(key, p) && satLast) put(satLast, p); }
+  for (const [x, y] of coarse(need)) { const q = satTile(sat, t, 3, x, y); if (q.ok === null) q.done.then(() => soonLow()); }      // asked last, so sent first: they fill in for slow ones
+  if (have === need.length) satLast = key; return [have, need.length];
+}
+let nextLow = 0; const soonLow = () => { nextLow ||= setTimeout(() => { nextLow = 0; low(); }, 60); };
+/** The newest picture there is: tried from 15 minutes ago backwards. */
+async function latestSat() {
+  const k = sat, S = SATS[k]; if (!S || !L) return; const st = S.step * 6e4, t0 = Math.floor((Date.now() - 9e5) / st) * st;
+  if (!satNew[k]) for (const i of [1, 2]) satTile(k, t0 - i * st, 3, 3, 2, 9);      // the first time, the next two are asked for as well
+  for (let i = 0; i < 9; i++) { const t = t0 - i * st; if (t <= (satNew[k] || 0)) return; if (await satTile(k, t, 3, 3, 2, 9).done) { satNew[k] = t; satBad = false; if (sat === k) { low(); satWords(); } return; } if (sat !== k) return; }
+  if (!satNew[k]) { satBad = true; satWords(); }
+}
+let satState = [1, 1];
+function satWords() {
+  for (const b of $('satKind').children) b.setAttribute('aria-pressed', b.dataset.s === sat); const S = SATS[sat], t = S && satTime(shownHour()); $('satSay').hidden = !S; if (!S) return;
+  $('satSay').textContent = satBad && !satNew[sat] ? 'The satellite pictures cannot be reached at the moment. They are tried again every minute.' : !satNew[sat] ? 'Loading the satellite picture…' : !t ? 'No satellite picture for a time that is still to come.' : `Satellite picture of ${stamp((t - start) / 36e5)}${satState[0] < satState[1] ? ', loading…' : ''}. ${S.say} © EUMETSAT`;
+}
+for (const b of $('satKind').children) b.onclick = () => { sat = b.dataset.s; satLast = ''; try { localStorage.setItem('hocoStormSat', sat); } catch { /* a private window */ } low(); keys(); latestSat(); };
+
 function drawLow(c, w, h, s, Z = null) {
   const base = view(w, h, BOX[inBox()], true), v = Z ? through(base, Z) : base, H = shownHour(), T = drawn(), list = lots(T), here = real.length ? pos(real, H) : null, taken = [];
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd'); c.lineWidth = .8 * s; c.strokeStyle = '#93a5ba'; c.stroke();
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe9f3'; c.fillRect(0, 0, w, h); land(c, v); c.fillStyle = '#fff'; c.fill('evenodd');
+  const photo = same ? 0 : satTime(H); if (photo) { satState = drawSat(c, v, photo, Math.min(1.5, c.getTransform().a)); land(c, v); c.lineWidth = 2.4 * s; c.strokeStyle = '#0b142480'; c.stroke(); } c.lineWidth = (photo ? 1.1 : .8) * s; c.strokeStyle = photo ? '#ffe27a' : '#93a5ba'; c.stroke();
   c.lineJoin = c.lineCap = 'round'; spots = [];
   const line = (t, col, wide, dash = []) => { c.beginPath(); t.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](v.x(p[1]), v.y(p[2]))); c.lineWidth = wide * s; c.strokeStyle = col; c.setLineDash(dash.map(d => d * s)); c.stroke(); c.setLineDash([]); };
   const free = (b) => taken.every(t => b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]);
@@ -117,14 +168,14 @@ function drawLow(c, w, h, s, Z = null) {
     }
     if (must) write(x + g, y); return false;
   };
-  const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s) : [];
+  const seen = isoOn ? sounding(H) : null, tags = seen ? drawIso(c, v, seen, s, !!photo) : [];
   const pick = list.some(r => r.id === on), DOTS = [.1, 5];      // solid: the deterministic run; dotted: the average of the ensemble
-  for (const r of list) line(r.t, '#ffffffb0', 4);
+  for (const r of list) line(r.t, photo ? '#ffffffe6' : '#ffffffb0', photo ? 4.6 : 4);
   for (const r of list) if (!pick || r.id !== on) line(r.t, COL[r.id] + (pick ? '4d' : ''), r.k === 'avg' ? 2.6 : 2, r.k === 'avg' ? DOTS : []);
   if (pick) for (const r of list) if (r.id === on) { line(r.t, '#fff', 6.5); line(r.t, COL[on], r.k === 'avg' ? 4 : 3.6, r.k === 'avg' ? [.1, 7.5] : []); }
   // the lines answer the pointer too, not only the dots
   for (const r of list) for (let h = r.t[0][0]; h <= r.t.at(-1)[0]; h += .25) { const q = pos(r.t, h); if (q) spots.push([v.x(q[0]), v.y(q[1]), { ...r, p: q, h }]); }
-  if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
+  if (real.length) { const c0 = checked() ?? -99, a = real.filter(p => p[0] <= c0), b = real.filter(p => p[0] >= c0 && p[0] <= Math.max(c0, Math.ceil(present()))); if (photo) { if (b.length > 1) line(b, '#fff', 6); if (a.length > 1) line(a, '#fff', 6.4); } if (b.length > 1) line(b, INK, 3, [2, 6]); if (a.length > 1) line(a, INK, 3.4); for (const p of a) if (p[0] % 6 === 0) { c.beginPath(); c.arc(v.x(p[1]), v.y(p[2]), 3.4 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2 * s; c.strokeStyle = INK; c.stroke(); } }
   // the low itself first, so that its number is never hidden
   const K = sort(), all = list.map(r => ({ ...r, p: pos(r.t, H) })).filter(r => r.p), minor = all.filter(r => r.k !== K && all.some(q => q.id === r.id && q.k === K));
   const marks = all.filter(r => !minor.includes(r)).sort((a, b) => (b.id === on) - (a.id === on)), dot = (p, r) => [v.x(p[0]) - r * s, v.y(p[1]) - r * s, v.x(p[0]) + r * s, v.y(p[1]) + r * s];
@@ -143,7 +194,7 @@ function drawLow(c, w, h, s, Z = null) {
   if (seen && v.k > 38 * s) for (const [i, p] of Object.entries(seen.p)) { const [name, lo, la] = O.places[i] || []; if (!name) continue; const x = v.x(lo), y = v.y(la); if (x < 0 || y < 0 || x > w || y > h) continue; const b = [x - 14 * s, y - 8 * s, x + 14 * s, y + 8 * s]; if (!free(b)) continue; taken.push(b); c.font = `600 ${11 * s}px ${FONT}`; c.textAlign = 'center'; halo(c, String(Math.round(p)), x, y, '#33475f', '#fff', 3 * s); spots.push([x, y, null, null, name, p]); }
   c.restore();
 }
-function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL); }
+function low() { const [c, w, h] = sheet($('lowMap')); if (L && w) drawLow(c, w, h, w < 420 ? .9 : 1, ZL); satWords(); }
 zoomable($('lowMap'), ZL);
 $('lowMap').addEventListener('pointermove', (e) => {
   const r = $('lowMap').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = spots.map(s => [Math.hypot(s[0] - x, s[1] - y) + (s[2]?.h != null ? 6 : 0), s]).sort((a, b) => a[0] - b[0])[0]; if (!b || b[0] > 18) return void ($('lowTip').hidden = true);
@@ -208,13 +259,13 @@ function keys() {
   $('lowModels').replaceChildren(el('span', { textContent: `${drawnName()}:` }), ...shownIds().map(id => { const r = { id }, b = el('button', { type: 'button', title: `Pick out ${BOTH[id]}` }, swatch(id), BOTH[id]); b.setAttribute('aria-pressed', r.id === on); b.onclick = () => { choose(r.id); [...$('lowModels').querySelectorAll('button')].find(x => x.textContent === BOTH[id])?.focus({ preventScroll: true }); }; return b; }));
   const it = (col, t, dash) => { const i = el('i'); i.style.background = dash ? `repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 8px)` : col; return el('span', {}, i, t); };
   const dots = `radial-gradient(circle,${INK} 1.5px,transparent 1.9px) 0 50%/6px 100%`, avg = it(INK, 'Average of the ensemble'), one = it(INK, 'Deterministic run'); avg.firstChild.style.background = dots; avg.firstChild.className = 'dot'; one.firstChild.style.height = '2px';
-  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, 'Isobars from measurements, hPa')] : []));
+  $('lowKey').replaceChildren(...(lots(drawn()).some(r => r.k === 'det') ? [one] : []), avg, ...(real.length ? [it(INK, 'The low so far'), it(INK, 'Estimated since the last analysis', true)] : []), ...(isoOn && O?.hours.length ? [it(LINES, `Isobars from measurements, hPa${SATS[sat] ? ' (white on the satellite)' : ''}`)] : []));
 }
 function clockLow() {
   const a = real.length ? real[0][0] : Math.min(...lots(drawn()).map(r => r.t[0][0])), z = Math.max(...lots(drawn()).map(r => r.t.at(-1)[0]), Math.ceil(present())), H = shownHour(); $('lowTime').min = Math.min(Math.floor(a), Math.floor(present())); $('lowTime').max = z; $('lowTime').value = Math.round(H);
   $('lowOut').textContent = stamp(H); $('lowTime').setAttribute('aria-valuetext', stamp(H)); const q = sounding(H); $('lowNow').hidden = !formed() && !O?.hours.length; $('lowNow').setAttribute('aria-pressed', formed() ? hour === null : hour !== null && Math.abs(hour - present()) < 1);
   $('isoOn').hidden = !O?.hours.length; $('isoOn').setAttribute('aria-pressed', isoOn); $('isoSay').hidden = !O?.hours.length || !isoOn;
-  $('isoSay').textContent = q ? `Grey isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
+  $('isoSay').textContent = q ? `Isobars: ${Object.keys(q.p).length} measurements at ${stamp(q.h)}, every 2 hPa close up. At a place left out, they are usually ${q.error.toFixed(1)} hPa off.` : 'No measurements for this hour, so no isobars.'; $('lowBack').disabled = H <= +$('lowTime').min; $('lowOn').disabled = H >= +$('lowTime').max;
   const c = checked(), here = real.length && pos(real, H); $('lowSay').textContent = here ? `${stamp(H)}: ${hpa(here[2])}, ${c != null && H <= c ? 'from the analyses' : 'estimated'}` : real.length ? `${stamp(H)}: ${H > present() ? 'still to come, only the models' : 'not formed yet, only the models'}` : `${stamp(H)}: not formed yet, only the models`;
   $('lowMap').ariaLabel = `Map of the low and the models at ${$('lowSay').textContent}`; for (const b of $('lowArea').children) b.setAttribute('aria-pressed', b.dataset.a === inBox());
 }
@@ -307,10 +358,15 @@ $('saveRadar').onclick = async () => {
 };
 $('saveLow').onclick = async () => {
   await ready(); const W = 1600, H = 1800, H0 = shownHour(), P = page(W, H, 'Storm Eric: where the low is', L.made), { cv, c, F, text } = P, h = H - 196 - 290, q = isoOn ? sounding(H0) : null;
+  const photo = satTime(H0), base = view(W, h, BOX[inBox()], true), v = ZL.s > 1 ? through(base, ZL) : base; const B = $('saveLow'), after = (ms) => new Promise(r => setTimeout(r, ms));
+  if (photo) {      // the whole satellite picture first; a square that failed is asked for again
+    const need = satCover(v, 1), rough = coarse(need), get = async () => { for (let i = 0; i < 4; i++) { const a = [...need.map(p => satTile(sat, photo, ...p)), ...rough.map(p => satTile(sat, photo, 3, ...p))]; if ((await Promise.all(a.map(q => q.done))).every(Boolean)) return; await after(2700); } };
+    B.disabled = true; B.textContent = 'Preparing the picture…'; await Promise.race([get(), after(1e4).then(() => Promise.all(rough.map(p => satTile(sat, photo, 3, ...p).done))), after(25e3)]); B.disabled = false; B.textContent = 'Save as a picture';
+  }
   c.save(); c.translate(0, 196); drawLow(c, W, h, 2, ZL.s > 1 ? ZL : null); c.restore(); low(); const y = 196 + h + 46; F(800, 30); text($('lowSay').textContent, M, y, INK); let x = M;
-  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `Isobars from ${q && Object.keys(q.p).length} measurements at ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
-  text(`${drawnName()}. Solid: deterministic; dotted: ensemble average`, real.length || q ? x : M, y + 45, SOFT); shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
-  foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
+  F(600, 22); for (const [col, t, yes] of [[INK, 'The low so far', real.length], [LINES, `${photo ? 'White isobars' : 'Isobars'}: ${q && Object.keys(q.p).length} measurements, ${q && clock(at(q.h))}`, q]]) if (yes) { c.fillStyle = col; c.fillRect(x, y + 34, 34, 6); text(t, x + 44, y + 45, INK); x += 44 + c.measureText(t).width + 38; }
+  { const t = `${drawnName()}. Solid: deterministic; dotted: ensemble average`, X = real.length || q ? x : M; P.fit(600, 22, t, W - M - X); text(t, X, y + 45, SOFT); } shownIds().forEach((id, i) => { const X = M + [0, 370, 730, 1140][i % 4], Y = y + 92 + (i >> 2) * 38; c.fillStyle = COL[id]; c.fillRect(X, Y - 12, 34, 9); F(id === on ? 800 : 600, 22); text(BOTH[id], X + 46, Y, INK); });
+  foot(P, W, H, 'The position comes from analyses, and from a forecast of a few hours after the last one. Isobars from measurements stop about 200 km from the nearest one.', (photo ? `Satellite at ${stamp((photo - start) / 36e5)}: © EUMETSAT ${new Date(photo).getUTCFullYear()}. ` : '') + 'Contains data from ECMWF (CC BY 4.0), NOAA, the Met Office (© Crown copyright, CC BY-SA 4.0), ECCC and Deutscher Wetterdienst (CC BY 4.0). Changed by HOCO.'); keep(cv, '-low');
 };
 $('saveOff').onclick = async () => {
   const h = against(); if (h == null) return; await ready(); const T = chosen(), list = compare(T, h), W = 1600, mh = 900, H = 196 + mh + 100 + list.length * 58 + 110, P = page(W, H, 'Storm Eric: how far off are the models?', L.made), { cv, c, F, text } = P;
@@ -330,7 +386,7 @@ async function load() {
 }
 let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (L) { low(); radar(); } }, 120); });
 document.fonts?.ready.then(() => { if (L) { low(); radar(); } });
-load().then(() => { latest(); fetch('data/snow-draw/coast.json').then(r => r.json()).then(c => { fine = c; radar(); }).catch(() => { }); }).catch(() => { });
-setInterval(() => { if (document.hidden || !L) return; latest(); if (hour === null) { words(); clockLow(); low(); } if (!back) radar(); }, 6e4);
+load().then(() => { latest(); latestSat(); fetch('data/snow-draw/coast.json').then(r => r.json()).then(c => { fine = c; radar(); }).catch(() => { }); }).catch(() => { });
+setInterval(() => { if (document.hidden || !L) return; latest(); latestSat(); if (hour === null) { words(); clockLow(); low(); } if (!back) radar(); }, 6e4);
 setInterval(() => { if (!document.hidden) load().catch(() => { }); }, 3e5);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && L) { latest(); if (Date.now() - Date.parse(L.made) > 6e5) load().catch(() => { }); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && L) { latest(); latestSat(); if (Date.now() - Date.parse(L.made) > 6e5) load().catch(() => { }); } });
