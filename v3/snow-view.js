@@ -1,16 +1,16 @@
 // The published maps (snow, gusts, thunderstorms) to zoom, move and tap. They are made again in the visitor's browser from what the forecaster drew
 // (the recipe of snow-draw.js) and the heights of the land, so they are sharp at every zoom. Loaded by snow-graphic.js when the published graphic has a map.
-import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, source } from './snow-engine.js?v=4';
+import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, scale, source } from './snow-engine.js?v=5';
 import { lens, through, zoomable } from './new-year-zoom.js?v=2';
 
 const bytes = (t) => Uint8Array.from(atob(t), x => x.charCodeAt(0));
 let ready = null;
 /** Puts the maps in box, and gives how many there are. text: the recipe, from the published record. */
 export async function open(box, text) {
-  const m = JSON.parse(text); if (![1, 2].includes(m.v) || !Array.isArray(m.ops)) throw Error('unknown map');
+  const m = JSON.parse(text); if (![1, 2, 3].includes(m.v) || !Array.isArray(m.ops)) throw Error('unknown map');
   await (ready ??= land0().catch(e => { ready = null; throw e; }));
   if (m.run && !runs[m.run.id]) runs[m.run.id] = await unpack(bytes(m.run.gz), m.run.top, m.run.wide, m.run.tall, m.run.by);
-  Object.assign(D, { ops: m.ops, gust: m.gust || [], storm: m.storm || [], torn: m.torn || [], lift: m.lift ?? 100, path: m.path, name: m.name, force: m.force, air: m.air, drop: m.drop, where: AREAS[m.where] ? m.where : 0 }); setRaw(!!m.raw); solve(); await document.fonts.ready;
+  Object.assign(D, { ops: m.ops, gust: m.gust || [], storm: m.storm || [], torn: m.torn || [], lift: m.lift ?? 100, path: m.path, name: m.name, force: m.force, air: m.air, drop: m.drop, where: AREAS[m.where] ? m.where : 0 }); setRaw(!!m.raw); scale(m.v < 3); solve(); await document.fonts.ready;
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const show = used().length ? used() : ['snow'], many = show.length > 1, help = el('p', 'sg-help'), say = el('p', 'sg-say'), tabs = el('div', 'sg-tabs'), row = el('div', 'sg-maps'); say.setAttribute('role', 'status'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Which map');

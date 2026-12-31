@@ -43,7 +43,7 @@
   }
   function chart(g) {
     busy = true; go.disabled = true; side(true); var wait = document.createElement('div'); wait.className = 'sg-hold sg-load'; wait.textContent = 'Loading the map…'; map.replaceChildren(wait);
-    return Promise.all([import('./snow-view.js?v=5'), recipe(g)]).then(function (r) { return r[0].open(map, r[1]); }).then(function (n) { say.textContent = ''; box.classList.toggle('sg-many', n > 1); })
+    return Promise.all([import('./snow-view.js?v=6'), recipe(g)]).then(function (r) { return r[0].open(map, r[1]); }).then(function (n) { say.textContent = ''; box.classList.toggle('sg-many', n > 1); })
       .catch(function (e) { console.warn(e); side(false); map.replaceChildren(); say.textContent = 'The map could not be loaded, so this is the picture.'; }).then(function () { busy = false; go.disabled = false; });
   }
   go.addEventListener('click', function () { if (busy) return; say.textContent = ''; if (!open) chart(shown); else { side(false); map.replaceChildren(); image(shown).catch(function () { say.textContent = 'The picture could not be loaded. Try again in a moment.'; }); } });

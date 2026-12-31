@@ -1,5 +1,5 @@
 // Draw the maps of snow, gusts and thunderstorms by hand. The maps themselves are in snow-engine.js.
-import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0, pack, source } from './snow-engine.js?v=4';
+import { D, G, C, high, usual, mask, moved, raw, setRaw, runs, INK, FONT, MAPS, AREAS, used, onto, level, twister, dots, rad, run, has, trail, away, snowline, solve, view, paint, marks, unpack, land0, pack, source } from './snow-engine.js?v=5';
 import { publishing } from './snow-publish.js?v=5';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=2';
 
@@ -105,10 +105,10 @@ async function picture() {
   if (logo.naturalWidth) c.drawImage(logo, ...LOGO, W - M - lw, (top - lh) / 2, lw, lh); else { F(700, 40); text('Handry Outlook', W - M, 108, '#fff', 'right'); }
   F(900, 46); text('HOCO', W - M - lw - 56, one ? 92 : 86, '#fff', 'right'); fit(900, one ? 80 : 76, D.title, room - 200); text(D.title, M, one ? 98 : 92, '#fff'); fit(500, 33, D.sub, room); text(D.sub, M, one ? 154 : 144, '#e4eef8');
   const y = top + name + tall; show.forEach((k, i) => {
-    const X = one ? 0 : M + i * (wide + gap), m = MAPS[k], s = one ? 1.9 : 1.2, x0 = one ? M : X, all = one ? W - 2 * M : wide, g = one ? 16 : 8, N = m.kinds.length - 1, cw = (all - (N - 1) * g) / N, names = one && k !== 'storm' ? m.kinds.slice(1).map(q => q[0]) : m.short, longest = [...names].sort((a, b) => b.length - a.length)[0];
+    const X = one ? 0 : M + i * (wide + gap), m = MAPS[k], s = one ? 1.9 : 1.2, x0 = one ? M : X, all = one ? W - 2 * M : wide, g = one ? 16 : 8, N = m.kinds.length - 1, cw = (all - (N - 1) * g) / N, two = one && k === 'snow', names = one && !two && k !== 'storm' ? m.kinds.slice(1).map(q => q[0]) : m.short, longest = [...names].sort((a, b) => b.length - a.length)[0];
     if (!one) { F(800, 40); text(m.name, X, top + 52, INK); }
     c.save(); c.translate(X, top + name); c.beginPath(); c.rect(0, 0, wide, tall); c.clip(); const v = through(view(wide, tall, AREAS[D.where][1]), Z); paint(c, v, s, 1, k); marks(c, v, s, false, k); c.restore();
-    names.forEach((t, j) => { const x = x0 + j * (cw + g), h = one ? 84 : 58, yy = y + (one ? 34 : 16), col = m.kinds[j + 1][1]; c.fillStyle = col; c.beginPath(); c.roundRect(x, yy, cw, h, one ? 14 : 10); c.fill(); fit(800, one ? 34 : 25, longest, cw - (one ? 30 : 14)); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = onto(col); c.fillText(t, x + cw / 2, yy + h / 2 + 2); });      // the longest one sets the size of them all
+    names.forEach((t, j) => { const x = x0 + j * (cw + g), h = one ? 84 : 58, yy = y + (one ? 34 : 16), col = m.kinds[j + 1][1]; c.fillStyle = col; c.beginPath(); c.roundRect(x, yy, cw, h, one ? 14 : 10); c.fill(); fit(800, one ? 34 : 25, longest, cw - (one ? 30 : 14)); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = onto(col); c.fillText(t, x + cw / 2, yy + h / 2 + (two ? 17 : 2)); if (two) { F(600, 23); c.fillText('Risk of', x + cw / 2, yy + 23); } });      // the longest one sets the size of them all
   });
   if (D.foot) { fit(600, 28, D.foot, W - 2 * M); text(D.foot, M, one ? y + 176 : y + 122, INK); } const now = new Date(), f = (x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(now); F(500, 24);
   const by = `Drawn by Handry Outlook, ${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'long' })}` + (run() ? `, ${one ? '' : 'the snow '}starting from ${source(run())}` : ''); fit(500, 24, by, W - 2 * M); text(by, M, H - 62, '#4d5e75'); F(500, 24);
@@ -122,8 +122,8 @@ $('save').onclick = async () => {
 
 /** All that another browser needs to make this map again: see snow-view.js. */
 function recipe() {
-  const more = D.gust.length || D.storm.length || D.torn.length;      // version 2: more than the snow
-  const m = { v: more ? 2 : 1, ...(more ? { gust: D.gust, storm: D.storm, torn: D.torn, lift: D.lift } : {}), ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
+  const more = D.gust.length || D.storm.length || D.torn.length;      // version 3: snow up to over 6 cm; before that, over 4 cm was the highest
+  const m = { v: 3, ...(more ? { gust: D.gust, storm: D.storm, torn: D.torn, lift: D.lift } : {}), ops: D.ops, path: D.path, name: D.name, force: D.force, air: D.air, drop: D.drop, raw, where: D.where, z: [Z.s, Z.x, Z.y] };
   if (run()) { let k = null; try { k = JSON.parse(packs[run().run] || localStorage.getItem(KEY + '-run')); } catch { /* below */ } if (!k || k.id !== run().run) return null; m.run = k; } return JSON.stringify(m);
 }
 publishing(picture, () => ({ title: D.title, sub: D.sub, note: D.foot }), () => !used().length, recipe);

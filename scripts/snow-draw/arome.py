@@ -112,7 +112,7 @@ def step(h, usual, d):
     return np.clip(np.log((1 + np.exp((S - usual) / SHARP)) / (1 + np.exp((S - h) / SHARP))) / STEP, -MOST, MOST)
 
 
-def level(mm): return 1 + np.log(np.maximum(mm, 1e-3) / .35) / STEP      # 1 sleet or snow, 2 up to 2 cm, 3 up to 4 cm, from 3.117 more
+def level(mm): return 1 + np.log(np.maximum(mm, 1e-3) / .35) / STEP      # 1 sleet or snow, 2 up to 2 cm, 3 up to 4 cm, from 3.117 up to 6 cm, from 3.47 more
 
 
 def areas(mm, move, width=3, take=.5):

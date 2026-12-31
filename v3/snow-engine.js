@@ -3,10 +3,10 @@
 // What is drawn is what a place at the usual height of its surroundings gets; higher and lower places move up or down from there,
 // by how marginal the air is at that distance from the low.
 export const INK = '#16233a', FONT = 'Inter, system-ui, sans-serif';
-export const KINDS = [null, ['Risk of sleet or snow', '#c9d3ee'], ['Risk of 0–2 cm of snow', '#6fa3dc'], ['Risk of 2–4 cm of snow', '#1f4f9c'], ['Risk of over 4 cm of snow', '#3a0f66']];
-// The level behind the kinds goes by the logarithm of the snow: a step is 3.16 times as much, 2 cm is at 2.5 and 4 cm at FOUR. HAND is what each kind is drawn as, and FROM
+export const KINDS = [null, ['Risk of sleet or snow', '#c9d3ee'], ['Risk of 0–2 cm of snow', '#6fa3dc'], ['Risk of 2–4 cm of snow', '#1f4f9c'], ['Risk of 4–6 cm of snow', '#3a0f66'], ['Risk of over 6 cm of snow', '#ff4d9d']];
+// The level behind the kinds goes by the logarithm of the snow: a step is 3.16 times as much, 2 cm is at 2.5, 4 cm at FOUR and 6 cm at SIX. HAND is what each kind is drawn as, and FROM
 // and TO are the levels that the height of the land may move it to: one kind at most.
-export const FOUR = 3.117, HAND = [0, 1, 2, 2.8, 3.55], FROM = [0, 0, .5, 1.5, 2.5], TO = [1.499, 2.499, 3.116, 4, 4], kind = (l) => l >= FOUR ? 4 : Math.min(3, Math.round(l));
+export const FOUR = 3.117, SIX = 3.47, HAND = [0, 1, 2, 2.8, 3.3, 3.8], FROM = [0, 0, .5, 1.5, 2.5, FOUR], TO = [1.499, 2.499, 3.116, 3.469, 4, 4], kind = (l) => l >= SIX ? 5 : l >= FOUR ? 4 : Math.min(3, Math.round(l));
 // Gusts: a step of the level is 10 mph, and 40 mph is at .5. In the Met Office's 2 km ensemble for 1 January 2027 (54 fields, inland) the gusts are
 // some 3.5% stronger for each 100 m above the land around, and 10% weaker for each 100 m below it.
 export const GUSTS = [null, ['Risk of 40–50 mph gusts', '#d793bd'], ['Risk of 50–60 mph gusts', '#bd5a99'], ['Risk of 60–70 mph gusts', '#8a286d'], ['Risk of gusts over 70 mph', '#4a0a3a']];
@@ -14,10 +14,13 @@ export const GUSTS = [null, ['Risk of 40–50 mph gusts', '#d793bd'], ['Risk of 
 export const STORMS = [null, ...[['Low', '#67c6ac'], ['Slight', '#ffea00'], ['Enhanced', '#ff7a21'], ['Moderate', '#f91522'], ['High', '#b23cc7']].map(([n, c]) => [n + ' risk of thunderstorms', c])];
 /** The three maps. ops: where D keeps what was drawn; short: the names in a key; none: a place outside every area. */
 export const MAPS = {
-  snow: { name: 'Snow', ops: 'ops', kinds: KINDS, short: ['Sleet or snow', '0–2 cm', '2–4 cm', 'Over 4 cm'], none: 'No snow risk on this map', hand: HAND, from: FROM, to: TO, kind, top: 4 },
+  snow: { name: 'Snow', ops: 'ops', kinds: KINDS, short: ['Sleet or snow', '0–2 cm', '2–4 cm', '4–6 cm', 'Over 6 cm'], none: 'No snow risk on this map', hand: HAND, from: FROM, to: TO, kind, top: 4 },
   gust: { name: 'Gusts', ops: 'gust', kinds: GUSTS, short: ['40–50 mph', '50–60 mph', '60–70 mph', 'Over 70 mph'], none: 'No risk of 40 mph gusts on this map', hand: [0, 1, 2, 3, 4], from: [0, .5, .5, 1.5, 2.5], to: [1.499, 2.499, 3.499, 4.4, 4.4], kind: (l) => Math.min(4, Math.round(l)), top: 4.4 },
   storm: { name: 'Thunderstorms', ops: 'storm', kinds: STORMS, short: ['Low', 'Slight', 'Enhanced', 'Moderate', 'High'], none: 'No thunderstorm risk on this map' },
 };
+/** The snow map as it was until the over 6 cm category came, with over 4 cm as its highest: for graphics published before that, so that they stay as they were. */
+const NOW = MAPS.snow, BEFORE = { ...NOW, kinds: [...KINDS.slice(0, 4), ['Risk of over 4 cm of snow', '#3a0f66']], short: [...NOW.short.slice(0, 3), 'Over 4 cm'], hand: [0, 1, 2, 2.8, 3.55], from: [0, 0, .5, 1.5, 2.5], to: [1.499, 2.499, 3.116, 4, 4], kind: (l) => l >= FOUR ? 4 : Math.min(3, Math.round(l)) };
+export function scale(old) { MAPS.snow = old ? BEFORE : NOW; TINTS.snow = tint(MAPS.snow.kinds); }
 export const TORNADO = 'Risk of tornado';
 /** The maps that something was drawn on. */
 export const used = () => Object.keys(MAPS).filter(k => D[MAPS[k].ops].length || (k === 'storm' && D.torn.length));
