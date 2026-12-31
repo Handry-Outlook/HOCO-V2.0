@@ -169,25 +169,32 @@ def middle_of_five(h, det):
     return c, int(np.median([a for a, _ in found])), int(round(max(track.km(*q[:2], *c[:2]) for q in p))), len(found)
 
 
-def one(h, near, det):
+def one(h, near, det, fine=True):
     """The low at one hour: [h, lon, lat, pressure, source, hours ahead, km, final, models] or [h, None, ...]. The source is "ukv", and
     km how far that is from the middle of the five models, or "five", and km how far the furthest of them is from the middle."""
     t = START + dt.timedelta(hours=h)
     five = middle_of_five(h, det)
     place = five[0][:2] if five else near
     X, Y = laea(np.array(place[0]), np.array(place[1]))
-    if -1010e3 < X < 775e3 and -885e3 < Y < 750e3:       # at least 150 km inside the 2 km model
-        fine = newest(ukv, t, 1, 9)
-        if fine:
-            m = fine[2]
+    if fine and -1010e3 < X < 775e3 and -885e3 < Y < 750e3:       # at least 150 km inside the 2 km model
+        got = newest(ukv, t, 1, 9)
+        if got:
+            m = got[2]
             m = m[tuple(distance_transform_edt(np.isnan(m), return_distances=False, return_indices=True))]      # outside the model: its nearest value
             u = find(m, WEST, place, 300)
             if u:
-                return [h, *np.round(u[:2], 2).tolist(), round(u[2], 1), "ukv", fine[1], int(round(track.km(*u[:2], *place))) if five else None, fine[1] == 0, 1]
+                return [h, *np.round(u[:2], 2).tolist(), round(u[2], 1), "ukv", got[1], int(round(track.km(*u[:2], *place))) if five else None, got[1] == 0, 1]
     if not five:
         return [h, None, "five", None, None, None, False, 0]
     c, age, apart, n = five
     return [h, *np.round(c[:2], 2).tolist(), round(float(c[2]), 1), "five", age, apart, False, n]
+
+
+def too_soon(low):
+    """The hours whose 2 km position comes from a run that started before the 2 km model had an analysis with the low well inside it.
+    Those are forecasts of a low coming in over its edge, so the five models are kept for them."""
+    first = min((p[0] for p in low if p[4] == "ukv" and p[5] == 0), default=None)
+    return [p[0] for p in low if p[4] == "ukv" and p[5] and (first is None or p[0] - p[5] < first)]
 
 
 NOW = lambda: dt.datetime.now(UTC)
@@ -349,6 +356,10 @@ def main(out):
         for p in ex.map(safe, todo):
             if p:
                 known[p[0]] = p
+    for h in too_soon([p for p in known.values() if p[1] is not None]):
+        p = one(h, where(h), det, fine=False)
+        if p[1] is not None:                 # without the five models, the 2 km forecast is still better than nothing
+            known[h] = p
     low = [known[h] for h in sorted(known)]
     seen = [p[0] for p in low if p[1] is not None and p[5] == 0]
     drawn = old.get("chart", [])
