@@ -298,7 +298,11 @@ function cover(v, sharp) {
   for (let x = X(Math.max(-14, v.lon(0))); x <= X(Math.min(6, v.lon(v.w))); x++) for (let y = Y(Math.min(62.5, v.lat(0))); y <= Y(Math.max(48, v.lat(v.h))); y++) o.push([z, x, y]);
   return o;
 }
-const ZR = lens(() => radar(), 14), radView = (w, h, Z) => { const v = view(w, h, RAD, true); return Z ? through(v, Z) : v; };
+/** How many points of the picture there are for one of the page: a sharp screen needs more detail. */
+const dense = () => navigator.connection?.saveData ? 1 : Math.min(2.5, devicePixelRatio || 1) * 1.4, lighter = () => Math.min(1.6, dense());
+let calm = true, calmer = 0;                             // nothing is moving: time for the sharp tiles. While playing, dragging or zooming the lighter ones do
+const hurry = () => { calm = false; clearTimeout(calmer); calmer = setTimeout(() => { calmer = 0; if (timer) return; calm = true; radar(); }, 220); };
+const ZR = lens(() => { hurry(); radar(); }, 14), radView = (w, h, Z) => { const v = view(w, h, RAD, true); return Z ? through(v, Z) : v; };
 let fine = null;                                         // the sharp coastline
 const EDGE = [-10.62, 49.62, 2.45, 60.85], rim = (a, b) => a > EDGE[2] || b < EDGE[1];      // where the sharp coastline ends; the coarser one takes over outside it
 /** Land white, coast dark: first the fill, later the line. */
@@ -309,20 +313,23 @@ function ashore(c, v, w, h, line) {
   c.beginPath(); for (const r of fine.rings) for (let j = 2, on = false; j < r.length; j += 2) { if (rim(r[j], r[j + 1]) && rim(r[j - 2], r[j - 1])) { on = false; continue; } if (!on) c.moveTo(v.x(r[j - 2]), v.y(r[j - 1])); c.lineTo(v.x(r[j]), v.y(r[j + 1])); on = true; } go();
 }
 const shore = (c, v) => { c.beginPath(); for (const r of fine.rings) { for (let j = 0; j < r.length; j += 2) c[j ? 'lineTo' : 'moveTo'](v.x(r[j]), v.y(r[j + 1])); c.closePath(); } };
-function drawRadar(c, w, h, s, Z, sharp, t) {
-  const v = radView(w, h, Z), need = cover(v, sharp); let have = 0;
+function drawRadar(c, w, h, s, Z, sharp, t, rush = false) {
+  const v = radView(w, h, Z), need = cover(v, sharp), got = ([z, x, y]) => tiles.get(`${t}/${z}/${x}/${y}`), ask = (p) => { const q = tile(t, ...p); if (q.ok === null) q.done.then((ok) => { if (ok && t === shown()) soon(); }); return q; }, all = need.every(p => got(p)?.ok), light = all ? [] : cover(v, Math.min(sharp, lighter()));
+  for (const p of light) ask(p); if (!rush) for (const p of need) ask(p);      // the light ones first: something to see while the sharp ones come
   c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = '#dfe6ec'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; ashore(c, v, w, h, false);
-  for (const [z, x, y] of need) { const q = tile(t, z, x, y); if (!q.ok) { if (q.ok === null) q.done.then((ok) => { if (ok && t === shown()) soon(); }); continue; } have++; const a = v.x(lonOf(x, z)), b = v.y(latOf(y, z)); c.drawImage(q.img, a, b, v.x(lonOf(x + 1, z)) - a + .4, v.y(latOf(y + 1, z)) - b + .4); }
+  c.imageSmoothingQuality = 'high';
+  for (const [z, x, y] of need) for (let d = 0; d < 5; d++) { const q = got([z - d, x >> d, y >> d]); if (!q?.ok) continue; const n = q.img.naturalWidth / 2 ** d, a = v.x(lonOf(x, z)), b = v.y(latOf(y, z)); c.drawImage(q.img, (x & (1 << d) - 1) * n, (y & (1 << d) - 1) * n, n, n, a, b, v.x(lonOf(x + 1, z)) - a + .4, v.y(latOf(y + 1, z)) - b + .4); break; }
+  const count = rush && !all ? light : need, have = count.filter(p => got(p)?.ok).length;
   c.lineWidth = s; c.strokeStyle = '#46566b'; ashore(c, v, w, h, true);
   c.font = `600 ${11.5 * s}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; const put = [];
   for (const [n, lo, la] of ORDER) { const x = v.x(lo), y = v.y(la), b = [x - 6, y - 9 * s, x + 8 * s + c.measureText(n).width, y + 9 * s]; if (b[0] < 0 || b[2] > w || b[1] < 0 || b[3] > h || put.some(q => b[0] < q[2] + 14 && b[2] + 14 > q[0] && b[1] < q[3] + 10 && b[3] + 10 > q[1])) continue; put.push(b); c.beginPath(); c.arc(x, y, 2.4 * s, 0, 7); c.fillStyle = INK; c.fill(); halo(c, n, x + 6 * s, y, INK, '#ffffffd9', 3 * s); }
   const p = L && real.length ? pos(real, (t - start) / 36e5) : null; if (p) { const x = v.x(p[0]), y = v.y(p[1]); if (x > -20 && y > -20 && x < w + 20 && y < h + 20) { c.beginPath(); c.arc(x, y, 12 * s, 0, 7); c.fillStyle = INK; c.fill(); c.lineWidth = 2.5 * s; c.strokeStyle = '#fff'; c.stroke(); c.fillStyle = '#fff'; c.font = `900 ${14 * s}px ${FONT}`; c.textAlign = 'center'; c.fillText('L', x, y + .5 * s); } }
-  c.restore(); return [have, need.length];
+  c.restore(); return [have, count.length];
 }
 const ORDER = ['London', 'Glasgow', 'Dublin', 'Cardiff', 'Birmingham', 'Leeds', 'Inverness', 'Belfast', 'Plymouth', 'Norwich', 'Newcastle', 'Aberdeen', 'Cork', 'Bristol', 'Galway', 'Southampton', 'Liverpool', 'Aberystwyth', 'Stornoway', 'Edinburgh', 'Hull', 'Dover', 'Pembroke'].map(n => PLACES.find(p => p[0] === n));
 let next = 0; const soon = () => { next ||= setTimeout(() => { next = 0; radar(); }, 60); };      // one drawing for tiles that come close together
 function radar() {
-  const cv = $('radMap'), [c, w, h] = sheet(cv); if (!w || !newest) return; const t = shown(), [have, need] = drawRadar(c, w, h, w < 420 ? .9 : 1, ZR, 1, t);
+  const cv = $('radMap'), [c, w, h] = sheet(cv); if (!w || !newest) return; const t = shown(), [have, need] = drawRadar(c, w, h, w < 420 ? .9 : 1, ZR, dense(), t, !calm || !!timer);
   $('radOut').textContent = stamp((t - start) / 36e5); $('radTime').max = frames(); $('radTime').value = frames() - back; $('radTime').setAttribute('aria-valuetext', $('radOut').textContent); $('radNow').setAttribute('aria-pressed', back === 0);
   const old = Math.round((Date.now() - t) / 6e4); $('radSay').textContent = have < need ? 'Loading…' : back ? 'Earlier picture' : `Newest picture, ${old} minutes old`;
 }
@@ -333,17 +340,17 @@ async function latest() {
   for (let k = 1; k <= 12; k++) { const t = t0 - k * FIVE; if (t <= newest) return; if (await tile(t, 6, 31, 20).done) { const moved = newest; newest = t; if (back && moved) back = Math.min(frames(), back + Math.round((t - moved) / FIVE / STEP[span])); radar(); return; } }
   if (!newest) $('radSay').textContent = 'The radar cannot be reached at the moment. It is tried again every minute.';
 }
-const halt = () => { busy++; clearTimeout(timer); timer = 0; $('radPlay').ariaLabel = 'Play'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1l11 6-11 6z'); };
-const load1 = (k) => { const r = $('radMap').getBoundingClientRect(); return Promise.all(cover(radView(r.width, r.height, ZR), 1).map(a => tile(newest - k * STEP[span] * FIVE, ...a).done)); };
+const halt = () => { busy++; clearTimeout(timer); timer = 0; if (!calmer) calm = true; $('radPlay').ariaLabel = 'Play'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1l11 6-11 6z'); };
+const load1 = (k) => { const r = $('radMap').getBoundingClientRect(); return Promise.all(cover(radView(r.width, r.height, ZR), lighter()).map(a => tile(newest - k * STEP[span] * FIVE, ...a).done)); };
 $('radPlay').onclick = async () => {
-  if (timer) return halt(); if (!newest) return; const me = ++busy; timer = -1; $('radPlay').ariaLabel = 'Pause'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1h3.5v12H2zM8.5 1H12v12H8.5z');
+  if (timer) { halt(); calm = true; return radar(); } if (!newest) return; const me = ++busy; timer = -1; $('radPlay').ariaLabel = 'Pause'; $('radPlay').querySelector('path').setAttribute('d', 'M2 1h3.5v12H2zM8.5 1H12v12H8.5z');
   if (!back) back = frames();
   while (me === busy) {
     await Promise.race([load1(back), new Promise(r => setTimeout(r, 4000))]); if (me !== busy) return; radar(); for (const k of [1, 2, 3, 4]) if (back - k >= 0) load1(back - k);      // the next ones are fetched ahead
     await new Promise(r => { timer = setTimeout(r, back ? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 900 : 260) : 1400); }); if (me !== busy) return; if (!document.hidden) back = back ? back - 1 : frames();
   }
 };
-$('radTime').oninput = (e) => { halt(); back = frames() - e.target.value; radar(); }; $('radNow').onclick = () => { halt(); back = 0; radar(); };
+$('radTime').oninput = (e) => { halt(); hurry(); back = frames() - e.target.value; radar(); }; $('radNow').onclick = () => { halt(); calm = true; back = 0; radar(); };
 for (const b of $('radSpan').children) b.onclick = () => { halt(); span = +b.dataset.h; back = 0; for (const x of $('radSpan').children) x.setAttribute('aria-pressed', x === b); radar(); };
 $('radKey').replaceChildren(...KEY.map(([n, cols]) => el('div', {}, el('span', {}, ...cols.map(c => { const i = el('i'); i.style.background = c; return i; })), `${n}: light to heavy`)));
 
@@ -351,8 +358,8 @@ $('radKey').replaceChildren(...KEY.map(([n, cols]) => el('div', {}, el('span', {
 const foot = (P, W, H, a, b) => { P.fit(500, 19.5, a, W - 2 * M); P.text(a, M, H - 56, SOFT); P.fit(500, 19.5, b, W - 2 * M); P.text(b, M, H - 26, SOFT); };
 $('saveRadar').onclick = async () => {
   if (!newest) return; halt(); await ready(); const W = 1600, H = 2000, t = shown(), P = page(W, H, 'Storm Eric on the radar', t), { cv, c, F, text } = P, h = H - 196 - 230;
-  const v = radView(W, h, ZR.s > 1 ? ZR : null); await Promise.race([Promise.all(cover(v, 1).map(a => tile(t, ...a).done)), new Promise(r => setTimeout(r, 9000))]);
-  c.save(); c.translate(0, 196); drawRadar(c, W, h, 2, ZR.s > 1 ? ZR : null, 1, t); c.restore(); let x = M; const y = 196 + h + 42;
+  const v = radView(W, h, ZR.s > 1 ? ZR : null); await Promise.race([Promise.all(cover(v, 1.4).map(a => tile(t, ...a).done)), new Promise(r => setTimeout(r, 9000))]);
+  c.save(); c.translate(0, 196); drawRadar(c, W, h, 2, ZR.s > 1 ? ZR : null, 1.4, t); c.restore(); let x = M; const y = 196 + h + 42;
   F(800, 30); text(`Radar at ${stamp((t - start) / 36e5)}`, M, y + 8, INK); F(600, 23); for (const [n, cols] of KEY) { for (const col of cols) { c.fillStyle = col; c.fillRect(x, y + 36, 34, 24); x += 34; } text(n, x + 10, y + 56, INK); x += c.measureText(n).width + 50; }
   foot(P, W, H, 'Dark circle with L: middle of the low, where it is on the map. The split into rain, sleet and snow is an estimate.', 'Radar: DTN. Coastlines: Natural Earth.'); keep(cv, '-radar');
 };
