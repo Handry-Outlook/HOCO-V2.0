@@ -191,7 +191,7 @@ export async function unpack(gz, top, wide, tall, by) {
 /** Where a run that was loaded comes from, for the small print. */
 export function source(o) {
   const f = (t, x) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', ...x }).format(new Date(t.replace(/T(\d\d)Z$/, 'T$1:00Z'))), day = (t) => f(t, { day: 'numeric', month: 'short' }), at = (t) => f(t, { hour: '2-digit', minute: '2-digit', hour12: false });
-  return o.best ? `HOCO's most probable snow forecast of ${at(o.made)} on ${day(o.made)} (${o.best}, ${o.odds}%)` : `Météo-France's AROME of ${o.run.slice(11, 13)}z ${day(o.run)}, with its snow up to ${at(o.until)} on ${day(o.until)}`;
+  return o.member ? `one member of ${o.data} (${o.member})` : o.best ? `HOCO's most probable snow forecast of ${at(o.made)} on ${day(o.made)} (${o.best}, ${o.odds}%)` : `Météo-France's AROME of ${o.run.slice(11, 13)}z ${day(o.run)}, with its snow up to ${at(o.until)} on ${day(o.until)}`;
 }
 /** A map of snow as a run to load, packed: cm(lon, lat) is the snow there, below 0 where the map has nothing. As areas() in scripts/snow-draw/arome.py: what a place
  *  at the usual height around it would get, with the map's own hills and valleys taken out, because solve() puts the height back: 86% of the places get the map's own category. */

@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
 <link rel="stylesheet" href="new-year.css?v=7">
-<link rel="stylesheet" href="snow-draw.css?v=5">
+<link rel="stylesheet" href="snow-draw.css?v=6">
 <meta name="theme-color" content="#1a2a44">
 </head>
 <body class="site-body ny draw">
@@ -49,7 +49,17 @@
       <button id="noTorn" class="btn" type="button" hidden>Remove the tornado lines</button>
       <fieldset id="fromRun"><legend>Start from a forecast</legend>
         <label>Forecast <select id="run"><option value="">Loading the forecasts…</option></select></label>
-        <p id="runNote" class="note">Loads the most probable snow forecast of New Year Watch, or one run of Météo-France's 1.3 km model, with its path of the low, for you to change.</p>
+        <p id="runNote" class="note">Loads the most probable snow forecast of New Year Watch, one run of Météo-France's 1.3 km model, or any ensemble member, with its path of the low, for you to change.</p>
+        <details id="any"><summary>Any ensemble member</summary>
+          <div class="any">
+            <label>Ensemble <select id="ens"></select></label>
+            <label>Run <select id="ensRun"></select></label>
+            <label>Show and sort by the snow in <select id="ensPlace"></select></label>
+            <label>Member <select id="member"><option value="">Loading the members…</option></select></label>
+            <div class="row"><button id="memPrev" class="btn" type="button" disabled>‹ Previous</button><button id="memNext" class="btn" type="button" disabled>Next ›</button></div>
+            <p class="note"><a id="ensAll" href="new-year-members.html" target="_blank" rel="noopener">See them all as small maps</a>. Open one there and press “Use in the snow drawing”. NOAA AIGEFS is not here, because it gives no snow.</p>
+          </div>
+        </details>
       </fieldset>
       <fieldset><legend>How to draw</legend>
         <div class="seg" id="how"><button class="btn" type="button" data-h="area">Outline an area</button><button class="btn" type="button" data-h="brush">Brush</button></div>
@@ -102,7 +112,7 @@
     </aside>
   </div>
 </main>
-<script src="snow-graphic.js?v=6"></script>
-<script type="module" src="snow-draw.js?v=10"></script>
+<script src="snow-graphic.js?v=7"></script>
+<script type="module" src="snow-draw.js?v=11"></script>
 </body>
 </html>

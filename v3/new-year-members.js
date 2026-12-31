@@ -156,6 +156,7 @@ const about = (m, run = true) => [run && !m.r && `Run of ${runName(R.run)}`, R.s
 function look(i) {
   open1 = i; const m = rows[i]; if (!$('one').open) { whole(Z); $('one').showModal(); } $('bigBox').hidden = !R.snow; $('lowBox').hidden = !R.low; $('one').querySelector('.two').classList.toggle('lone', !R.snow);
   $('oneName').textContent = `${model().name}, ${name(m)[0].toLowerCase() + name(m).slice(1)}`; $('oneSay').textContent = about(m);
+  let draws = false; try { draws = !!localStorage.getItem('hoco-snow-draw-1'); } catch { /* a private window */ } $('toDraw').hidden = !draws || !R.snow; $('toDraw').href = `snow-draw.html#${ens}/${R.file.slice(-10)}/${key(m)}`;      // only for somebody who uses the drawing page
   $('prev').disabled = !i; $('next').disabled = i >= rows.length - 1; $('spots').hidden = !R.snow; $('big').ariaLabel = `Snow in ${$('oneName').textContent}`; $('low').ariaLabel = lowSay(m) || 'Path of the low';
   if (R.snow) { const th = (t, s) => { const x = el('th', { textContent: t }); x.scope = s; return x; }; $('spots').replaceChildren(el('thead', {}, el('tr', {}, th('Place', 'col'), th('Falls', 'col'), th('Settles', 'col'))), el('tbody', {}, ...I.places.map((p, n) => el('tr', {}, th(p[0], 'row'), el('td', { textContent: cm(m.fall[n]) + ' cm' }), el('td', { textContent: cm(m.lie[n]) + ' cm' }))))); }
   hash(); big();

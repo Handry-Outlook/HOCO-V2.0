@@ -38,3 +38,7 @@
 .draw :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
 @media (max-width:900px){.draw main{padding:14px 12px 40px}.draw .desk{grid-template-columns:minmax(0,1fr)}.draw .tools{display:grid;grid-template-columns:repeat(4,1fr)}.draw .tools button{justify-content:center;padding:0 6px;font-size:13px}.draw input[type=text],.draw select{font-size:16px}}
 #publish form,#publish div{display:grid;gap:11px}#publish [hidden]{display:none}#publish p:empty,#publish p:has(>span:empty:only-child){display:none}#publish img{display:block;width:100%;border:1px solid var(--rule);border-radius:8px}#publish .bad{color:#a3211b;font-weight:600}
+.draw #any{margin:0;font-size:inherit;border-top:1px solid var(--rule);padding-top:4px}
+.draw #any .any{display:grid;gap:11px;padding-top:4px}
+.draw #any .row{grid-template-columns:1fr 1fr}
+.draw #any .btn:disabled{opacity:.45;cursor:default}

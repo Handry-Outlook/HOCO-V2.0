@@ -1,6 +1,6 @@
 // The published maps (snow, gusts, thunderstorms) to zoom, move and tap. They are made again in the visitor's browser from what the forecaster drew
 // (the recipe of snow-draw.js) and the heights of the land, so they are sharp at every zoom. Loaded by snow-graphic.js when the published graphic has a map.
-import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, source } from './snow-engine.js?v=3';
+import { D, G, high, mask, INK, MAPS, TORNADO, AREAS, PLACES, TOWNS, used, level, twister, runs, solve, view, paint, marks, unpack, land0, setRaw, source } from './snow-engine.js?v=4';
 import { lens, through, zoomable } from './new-year-zoom.js?v=2';
 
 const bytes = (t) => Uint8Array.from(atob(t), x => x.charCodeAt(0));
