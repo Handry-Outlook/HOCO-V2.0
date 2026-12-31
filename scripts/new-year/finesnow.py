@@ -334,6 +334,18 @@ def tracks(out, sets, route):
     return line, {k: (round(float(np.median(v)), 2), len(v)) if v else None for k, v in cross.items()}
 
 
+def typical(fall, w):
+    """The forecast that the others look most like: the smallest average difference in depth, on a log scale in 5 km blocks of land.
+    Also the part of the land, in percent, on which another forecast agrees with it on whether 1 cm falls, on average."""
+    ny, nx = (n // 5 * 5 for n in LAND.shape); block = lambda a: a[..., :ny, :nx].reshape(*a.shape[:-2], ny // 5, 5, nx // 5, 5).mean((-3, -1))
+    on = block(LAND.astype("f4")) >= .5; d = np.stack([block(np.log2(1 + x))[on] for x in fall])
+    i = int(np.argmin([np.average(np.abs(d - x).mean(1), weights=w) for x in d]))
+    if len(d) < 2:
+        return i, 100
+    same = ((fall[:, LAND] >= 1) == (fall[i][LAND] >= 1)).mean(1); u = w.copy(); u[i] = 0
+    return i, round(100 * float(np.average(same, weights=u)))
+
+
 def publish(out, sets, now):
     fall, lie = (np.concatenate([s[k] for s in sets]).astype("f4") for k in ("fall", "lie"))
     spot = np.concatenate([s["spot"] for s in sets]).astype("f4"); n = [len(s["m"]) for s in sets]
@@ -346,9 +358,21 @@ def publish(out, sets, now):
         for kind, x in (("fall", fall[on]), ("lie", lie[on])):
             for what, a in (("likely", np.minimum(median(x, w[on]) * 10, 255)), *((f"over{c}", np.average(x >= c, 0, weights=w[on]) * 100) for c in (1, 5))):
                 blob += np.round(a).astype("u1").tobytes(); layers.append(f"{g}-{kind}-{what}")
+    odds = whole([float(w[route == k].sum()) for k in range(len(IDS))])
+    lead = max(range(len(SNOWY)), key=lambda k: (odds[k], w[route == k].sum())); best = None      # the forecast: the typical member of the most likely snowy route
+    if (route == lead).sum() >= 5:
+        among = np.flatnonzero(route == lead); i, agree = typical(fall[among], w[among]); i = int(among[i]); s = int(np.searchsorted(cut, i, side="right")); j = i - (int(cut[s - 1]) if s else 0)
+        best = {"at": i, "route": SNOWY[lead], "id": sets[s]["id"], "name": sets[s]["name"], "m": int(sets[s]["m"][j]), "agree": agree}
+        for kind, x in (("fall", fall[i]), ("lie", lie[i])):
+            blob += np.round(np.minimum(x * 10, 255)).astype("u1").tobytes(); layers.append(f"best-{kind}-likely")
+        try:
+            d = json.load(open(os.path.join(out, "models", f"{best['id']}.json"))); t = next((m["t"] for m in d["members"] if m["m"] == best["m"] and d["run"] == sets[s]["run"]), None)
+        except FileNotFoundError:
+            t = None
+        best["track"] = [[h, round(float(lon), 2), round(float(lat), 2), round(float(p), 1)] for h, lon, lat, p in t] if t else None
     blob += np.clip(np.round(HEIGHT / 4), 0, 255).astype("u1").tobytes(); layers.append("height")
     def when(on):          # the hours in which the middle 80 percent of the snow on low ground falls
-        c = np.average(spot[on].sum(1), 0, weights=w[on]).cumsum()
+        c = np.average(spot[on].sum(1), 0, weights=w[on]).cumsum() if np.ndim(on) else spot[on].sum(0).cumsum()
         return [int(3 * np.searchsorted(c, .1 * c[-1])), int(3 * np.searchsorted(c, .9 * c[-1]) + 3)] if c[-1] > 0 else None
     q = lambda x, on: [round(float(v), 1) for v in np.quantile(np.repeat(x[on], np.maximum(1, np.round(w[on] * 2e3)).astype(int)), (.1, .5, .9))]
     places = []
@@ -356,6 +380,11 @@ def publish(out, sets, now):
         f, l = fall[:, at].mean(1), lie[:, at].mean(1); p = lambda x, on, c: round(100 * float(np.average(x[on] >= c, weights=w[on])))
         places.append({"name": name, "at": [lon, lat], "up": int(HEIGHT[at].mean()),      # each group and kind: low, middle and high amount in cm, chance of 1 and of 5 cm
                        **{g: {n: [q(x, on), p(x, on, 1), p(x, on, 5)] for n, x in (("fall", f), ("lie", l))} for g, on in (*((g, route == k) for k, g in enumerate(SNOWY)), ("all", route >= 0)) if on.sum() >= 5}})
+        if best:           # the amount in that forecast, between the low and high ones of its route
+            r = places[-1][best["route"]]; v = {n: round(float(x[best["at"]]), 1) for n, x in (("fall", f), ("lie", l))}
+            places[-1]["best"] = {n: [[min(r[n][0][0], v[n]), v[n], max(r[n][0][2], v[n])]] for n in v}
+    if best:
+        best["when"] = when(best.pop("at"))
     name = f"snow-{now:%Y%m%d%H%M%S}.bin.gz"
     with open(os.path.join(out, name), "wb") as f:
         f.write(gzip.compress(blob, 9, mtime=0))
@@ -364,6 +393,8 @@ def publish(out, sets, now):
             "odds": dict(zip(IDS, whole(share(route, w)))), "count": {g: int((route == k).sum()) for k, g in enumerate(IDS)}, "members": len(route), "m4": M4.tolist(), "places": places,
             "when": {g: when(route == k) for k, g in enumerate(SNOWY) if (route == k).sum() >= 5}, "track": {g: line[k] for k, g in enumerate(SNOWY)}, "cross": {g: cross[k] for k, g in enumerate(SNOWY)},
             "models": [{"id": s["id"], "name": s["name"], "run": s["run"], "n": len(s["m"]), "share": dict(zip(IDS, whole(share(r, np.ones(len(r))))))} for s, r in zip(sets, np.split(route, cut))]}
+    if best:
+        page["best"] = best; print("snow forecast:", best["route"], best["name"], best["m"], f"agrees on {best['agree']}%")
     print("snow", page["odds"], page["count"], "of", page["members"], [(m["id"], m["n"]) for m in page["models"]], f"{len(blob) >> 10} kB", flush=True)
     return page
 

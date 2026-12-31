@@ -225,8 +225,10 @@ function thumbs() {
   const th = (t, s) => { const x = el('th', { textContent: t }); x.scope = s; return x; };
   $('compare').replaceChildren(el('thead', {}, el('tr', {}, th('Path', 'col'), th('Chance', 'col'), ...NAMES.map(n => th(n, 'col')))),
     el('tbody', {}, ...D.scenarios.map(sc => { const h = th('', 'row'), i = el('i'); i.style.background = PATHS[sc.id].col; h.append(i, PATHS[sc.id].name); return el('tr', {}, h, el('td', { textContent: D.chance[sc.id] + '%', className: 'hot' }), ...(sc.members ? facts(sc) : NAMES.map(() => null)).map(t => el('td', { textContent: t ?? '–' }))); })));
+  const lead = D.scenarios.reduce((a, b) => D.chance[b.id] > D.chance[a.id] ? b : a); $('fiveSay').textContent = `${D.chance[lead.id]}% of the odds are on one path now: ${PATHS[lead.id].name}. Open to see the gusts and snow on every path.`;
   marks(); detail();
 }
+$('five').ontoggle = () => { if (D && $('five').open) draw(); };
 function detail() {
   const sc = current(), P = PATHS[sel], M = MEANS[what], n = count(sc, what), mean = mode === 'mean', dl = el('dl'); $('side').style.setProperty('--c', P.col);
   (sc.members ? facts(sc) : []).forEach((t, i) => t && dl.append(el('dt', { textContent: NAMES[i] }), el('dd', { textContent: t })));
@@ -242,10 +244,11 @@ for (const b of $('kinds').children) b.onclick = () => D && show(mode, b.dataset
 function draw() {
   $('near').setAttribute('aria-pressed', frame === null);
   $('timeOut').textContent = stamp(hourOf(current())); $('time').setAttribute('aria-valuetext', $('timeOut').textContent); $('time').value = frameOf(current());
+  if (!$('five').open) return;      // folded: there is nothing to draw on
   for (const cv of $('thumbs').querySelectorAll('canvas')) { const sc = D.scenarios.find(x => x.id === cv.parentNode.dataset.id), [c, w, h] = sheet(cv); if (count(sc, what)) plot(c, w, h, sc, what, .75, false); }
   big();
 }
-function big() { const [c, w, h] = sheet($('big')); if (count(current(), what)) plot(c, w, h, current(), what, w < 480 ? .85 : 1.25, true, ZB); }
+function big() { if (!$('five').open) return; const [c, w, h] = sheet($('big')); if (count(current(), what)) plot(c, w, h, current(), what, w < 480 ? .85 : 1.25, true, ZB); }
 $('big').addEventListener('pointermove', (e) => {
   const sc = D && current(), M = MEANS[what]; if (!sc || !count(sc, what)) return;
   const r = $('big').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, v = near(view(r.width, r.height, mode === 'mean' ? UK : WIDE, true), ZB), z = value(mode === 'mean' ? grids[sel + what] : part(sc, M.k, frameOf(sc)), v.lon(x), v.lat(y));

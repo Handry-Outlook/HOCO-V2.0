@@ -1,6 +1,6 @@
 // New Year Watch, the live part: where the low is, the radar, and how far off each model is.
 // live.json and tracks.json come from scripts/new-year/live.py; the radar pictures come straight from DTN, as on RadarLoop.
-import { $, el, view, sheet, land, abroad, shapes, soft, finer, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M } from './new-year.js?v=9';
+import { $, el, view, sheet, land, abroad, shapes, soft, finer, halo, page, ready, keep, clock, day, tip, open, started, LIVE, HERE, INK, SOFT, FONT, M } from './new-year.js?v=10';
 import { lens, through, zoomable, whole } from './new-year-zoom.js?v=1';
 
 const NAMES = { ifs: ['ECMWF ENS', 'ECMWF'], aifs: ['ECMWF AIFS', 'AIFS'], mogreps: ['Met Office MOGREPS-G', 'MOGREPS'], gefs: ['NOAA GEFS', 'GEFS'], aigefs: ['NOAA AIGEFS', 'AIGEFS'], icon: ['German ICON-EPS', 'ICON'], geps: ['Canadian GEPS', 'GEPS'] };

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css?v=8">
-<link rel="stylesheet" href="new-year.css?v=12">
+<link rel="stylesheet" href="new-year.css?v=13">
 <link rel="stylesheet" href="snow-graphic.css?v=4">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2a44">
@@ -84,6 +84,27 @@
     </div>
     <p class="note">The real position comes from analyses: a weather model's picture of that hour, made from measurements. Over the British Isles that is the Met Office's 2 km model, every hour, about 3 hours late. Further out it is NOAA's GFS and ECMWF, every 6 hours. Between and after them it is a forecast of a few hours. Analyses can be some tens of km out themselves, so small differences between models mean little. The grey isobars use no model at all: only pressure measured at airports, buoys and platforms, with the smoothest surface through it. Lines stop about 200 km from the nearest measurement. Radar: DTN, as on <a href="https://handry-outlook.github.io/RadarLoop/radarloop/">RadarLoop</a>. Its split into rain, sleet and snow is an estimate too.</p>
   </section>
+  <section aria-labelledby="h-best" id="best" hidden>
+    <h2 id="h-best">Most probable snow forecast</h2>
+    <p class="sub" id="bestSay"></p>
+    <div class="tools">
+      <div class="seg" id="bestKind" role="group" aria-label="Kind of snow">
+        <button type="button" data-k="fall" aria-pressed="true">Snow that falls</button>
+        <button type="button" data-k="lie" aria-pressed="false">Snow that settles</button>
+      </div>
+      <button type="button" class="btn" id="saveBest">Save as a picture</button>
+    </div>
+    <div class="focus">
+      <figure class="stage">
+        <figcaption><div><b id="bestName"></b><span id="bestWhen"></span></div><div class="key" id="bestKey" aria-label="Map key"></div></figcaption>
+        <div class="hold"><canvas id="snowBest" role="img"></canvas><div class="tip" hidden></div></div>
+      </figure>
+      <aside class="side" id="bestSide"></aside>
+    </div>
+    <h3 class="h3" id="bestHead"></h3>
+    <p class="note">In brackets: from low to high in the forecasts of the same scenario, leaving out the lowest and highest tenth.</p>
+    <ul class="spots" id="bestSpots"></ul>
+  </section>
   <section aria-labelledby="h-snow" id="snow" hidden>
     <h2 id="h-snow">How far south will the snow get?</h2>
     <p class="sub" id="snowSay"></p>
@@ -104,7 +125,7 @@
       <button type="button" class="btn" id="saveSnow">Save as a picture</button>
     </div>
     <p class="every"><a class="btn" href="new-year-members.html">See every member, one by one</a></p>
-    <p class="note zoomnote">Zoom in with the buttons on a map, by pinching, or with Ctrl and scroll. Drag to move. The four maps move together.</p>
+    <p class="note zoomnote">Zoom in with the buttons on a map, by pinching, or with Ctrl and scroll. Drag to move. All the snow maps move together.</p>
     <div class="routes" id="snowRoutes">
       <figure class="route"><figcaption><b>All the forecasts together</b><span id="snowAllSay"></span></figcaption><div class="hold"><canvas id="snowAll" role="img"></canvas><div class="tip" hidden></div></div><div class="key" id="snowAllKey" aria-label="Map key"></div></figure>
     </div>
@@ -125,7 +146,7 @@
     </div>
   </section>
   <section aria-labelledby="h-five">
-    <h2 id="h-five">The wider picture: what each path would bring</h2>
+    <details class="fold" id="five"><summary><h2 id="h-five">The wider picture: what each path would bring</h2><span id="fiveSay"></span></summary>
     <p class="sub">Choose a path. The maps are averages over the members that take it.</p>
     <div class="tools">
       <div class="seg" id="kinds" role="group" aria-label="What the maps show">
@@ -154,6 +175,7 @@
     </div>
     <h3 class="h3">The paths side by side</h3>
     <div class="scroll"><table id="compare" class="compare"></table></div>
+    </details>
   </section>
 
   <section aria-labelledby="h-where" class="two">
@@ -203,8 +225,8 @@
 </main>
 <footer class="site"></footer>
 <script src="snow-graphic.js?v=5"></script>
-<script type="module" src="new-year.js?v=9"></script>
-<script type="module" src="new-year-snow.js?v=7"></script>
+<script type="module" src="new-year.js?v=10"></script>
+<script type="module" src="new-year-snow.js?v=8"></script>
 <script type="module" src="new-year-live.js?v=6"></script>
 </body>
 </html>
