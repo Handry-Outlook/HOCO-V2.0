@@ -398,9 +398,10 @@ a.dark.r:hover{background:#1f2630}
     const known = !!(s && s.summary && (manual || pctOf(s.peak) != null));
     if (known) lvl = manual ? (+(Object.entries(MANUAL).find(([, v]) => v[0] === s.peak)?.[0]) || 0) : levelOf(pctOf(s.peak) || 0);
     $('ladder').className = 'ladder' + (known ? ' has-level' : '');
+    const local = lvl && Array.isArray(s.spread) && s.spread[lvl - 1] < .25;
     $('ladder').innerHTML = `<div class="rung none${known && !lvl ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}"><span class="n">0</span><span class="d"><b>NONE</b><small>under 5% chance · thunderstorms unlikely</small></span></div>` + LEVELS.map(([name, min, text], i) => {
       const col = manual ? MANUAL[i + 1][2] : band(min);
-      return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${manual ? text : AUTO_TEXT[i]}</small></span></div>`;
+      return `<div class="rung${lvl === i + 1 ? ' at' : ''}" data-tag="${local ? 'LOCALLY' : dayLabel(want.day).toUpperCase()}" style="background:${col};color:${ink(col)}"><span class="n">${i + 1}</span><span class="d"><b>${name}</b><small>≥ ${min}% chance · ${manual ? text : AUTO_TEXT[i]}</small></span></div>`;
     }).join('');
     $('cap').textContent = manual ? 'Probability of lightning within 20 km (about 12 miles). Drawn by hand.' : 'Probability of lightning within 20 km (about 12 miles). The map shades every 5–10%.';
     $('severeCard').hidden = !manual;
@@ -426,10 +427,14 @@ a.dark.r:hover{background:#1f2630}
       }
       $('chip').textContent = 'Nothing issued'; return;
     }
+    // the level is the highest anywhere in the region: say so when only a small part of it reaches that level
+    const sp = Array.isArray(s.spread) ? s.spread : null, where = (l) => { const v = sp && l ? sp[l - 1] : 1; return v < .25 ? 'local' : v < .5 ? 'parts' : 'wide'; };
+    const risk = (word, col, l, tail) => { const w = where(l); return w === 'local' ? `Locally ${hi(word.toLowerCase(), col)} risk of thunderstorms ${tail}` : `${hi(word, col)} risk of thunderstorms ${w === 'parts' ? 'in parts of the region ' : ''}${tail}`; };
+    const rest = (l) => { if (!sp || where(l) === 'wide') return ''; const i = sp.findIndex(v => v < .4); return i < 0 ? '' : ` Most of the region is under ${LEVELS[i][1]}%.`; };
     const hi = (word, col) => `<em style="background:${col};color:${ink(col)}">${word}</em>`;
     if (want.product === 'manual') {
       const e = Object.values(MANUAL).find(v => v[0] === s.peak);
-      $('heroTitle').innerHTML = e ? `${hi(e[1], e[2])} risk of thunderstorms ${when}` : `Thunderstorm outlook ${when}`;
+      $('heroTitle').innerHTML = e ? risk(e[1], e[2], Object.values(MANUAL).indexOf(e) + 1, when) : `Thunderstorm outlook ${when}`;
       $('heroText').textContent = `From our forecaster${s.issued && s.issued !== '–' ? ', issued ' + s.issued : ''}.${/severe/.test(s.where) ? ' Severe storms are possible inside the black outline.' : ''}`;
       $('chip').textContent = valid ? 'Valid ' + valid : 'Forecaster outlook'; return;
     }
@@ -440,13 +445,13 @@ a.dark.r:hover{background:#1f2630}
     const word = lv ? LEVELS[lv - 1][0][0] + LEVELS[lv - 1][0].slice(1).toLowerCase() : '';
     if (want.product === 'hourcast') {
       const slot = s.window ? s.window.replace(/\s*\(.*\)/, '') : valid;
-      $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk ${slot ? 'at ' + esc(slot) : when}` : `Thunderstorms unlikely ${slot ? 'at ' + esc(slot) : when}`;
-      $('heroText').textContent = `Highest chance this hour: ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. Drag the hour slider under the map, or press play, to watch the day unfold.`;
+      $('heroTitle').innerHTML = lv ? risk(word, band(pct), lv, slot ? 'at ' + esc(slot) : when) : `Thunderstorms unlikely ${slot ? 'at ' + esc(slot) : when}`;
+      $('heroText').textContent = `Highest chance this hour: ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}.${rest(lv)} Drag the hour slider under the map, or press play, to watch the day unfold.`;
       $('chip').textContent = slot ? 'Showing ' + slot : 'Hourcast';
       if (slot) $('ttlDate').textContent = slot;
     } else {
-      $('heroTitle').innerHTML = lv ? `${hi(word, band(pct))} risk of thunderstorms ${when}` : `Thunderstorms unlikely ${when}`;
-      $('heroText').textContent = `Highest chance ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}. ${want.product === 'ai' ? 'AI HOCO' : 'HOCO’s automatic forecast'}${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}.`;
+      $('heroTitle').innerHTML = lv ? risk(word, band(pct), lv, when) : `Thunderstorms unlikely ${when}`;
+      $('heroText').textContent = `Highest chance ${pct >= 5 ? pct + '%' : 'under 5%'}${near ? ', ' + near : ''}.${rest(lv)} ${want.product === 'ai' ? 'AI HOCO' : 'HOCO’s automatic forecast'}${s.issued && s.issued !== '–' ? ', updated ' + s.issued.split(', ').pop() : ''}.`;
       $('chip').textContent = valid ? 'Covers ' + valid : want.product === 'ai' ? 'AI HOCO' : 'Automatic forecast';
     }
   }
