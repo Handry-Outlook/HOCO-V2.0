@@ -1497,6 +1497,17 @@ function hereNow() {
   }
   return { place, risk: riskAtGeo(S.geo, lon, lat) };
 }
+// how widespread the risk shown is: of a grid of points within 45 km of the region's own towns, the share at or above each level (so the home page does not call a whole region Enhanced for one corner)
+const spreadPts = {}; let spreadFor = null, spreadVal = null;
+function spreadNow() {
+  if (!S.geo || !S.current) return null;
+  if (spreadFor === S.geo) return spreadVal;
+  const box = REGIONS.find(r => r.id === S.region), own = (PLACES_BY[S.region] || PLACES).filter(p => !box || (p[1] >= box.south && p[1] <= box.north && p[2] >= box.west && p[2] <= box.east)), P = spreadPts[S.region] ??= (() => { const la = own.map(p => p[1]), lo = own.map(p => p[2]), o = [];
+    for (let y = Math.min(...la) - .4; y <= Math.max(...la) + .4; y += .2) for (let x = Math.min(...lo) - .6; x <= Math.max(...lo) + .6; x += .3) { const k = Math.cos(y * Math.PI / 180); if (own.some(p => Math.hypot((p[1] - y) * 111.2, (p[2] - x) * 111.2 * k) <= 45)) o.push([x, y]); } return o; })();
+  const at = [0, 0, 0, 0, 0], M = [5, 15, 30, 45, 60], man = isManual(), keep = liteHere; let n = 0;
+  for (const [x, y] of P) { let l = 0; if (man) { liteHere = { lat: y, lon: x }; l = hereNow()?.rank || 0; } else { const r = riskAtGeo(S.geo, x, y) || 0; M.forEach((m, i) => { if (r >= m) l = i + 1; }); } n++; for (let i = 0; i < l; i++) at[i]++; }
+  liteHere = keep; spreadFor = S.geo; return spreadVal = n ? at.map(v => v / n) : null;
+}
 function setHere(lat, lon) {
   liteHere = { lat, lon };
   if (!hereMarker) { const el = document.createElement('div'); el.className = 'here-dot'; el.title = 'You are here'; hereMarker = new mapboxgl.Marker({ element: el }); }
@@ -1515,7 +1526,7 @@ function postLiteState() {
       summary: shown('summary'), peak: $('sumPeak').textContent, where: $('sumWhere').textContent, valid: $('sumValid').textContent,
       issued: $('sumIssued').textContent, empty: shown('empty') ? $('emptyTitle').textContent : '', loading: shown('skel'),
       window: S.timing ? ($('timingPreview')?.textContent || '') : '', windowBusy: S.timing && $('timingPeriods').classList.contains('loading'),
-      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region), here: hereNow() }, location.origin);
+      days, manualReady: manualSeen, hourcast: supportsTiming(), manualRegion: manualRegion(S.region), here: hereNow(), spread: shown('summary') ? spreadNow() : null }, location.origin);
   }, 120);
 }
 // ?export=1 (from the archive's Export menu): open the export dialog once the linked run is on screen
